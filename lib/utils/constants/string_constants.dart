@@ -1,0 +1,32 @@
+class StringConstants {
+  static const String appName = 'Digital Darsi';
+  static const String login = 'Login';
+  static const String signup = 'Sign Up';
+  static const String otp = 'OTP';
+  static const String home = 'Home';
+  static const String categories = 'Categories';
+  static const String cart = 'Cart';
+  static const String profile = 'Profile';
+  static const String logout = 'Logout';
+  static const String enterMobile = 'Enter your mobile number';
+  static const String enterOTP = 'Enter OTP';
+  static const String sendOTP = 'Send OTP';
+  static const String verifyOTP = 'Verify OTP';
+  static const String resendOTP = 'Resend OTP';
+  static const String welcome = 'Welcome to Digital Darsi';
+  static const String loginSuccess = 'Login successful';
+  static const String loginError = 'Login failed';
+  static const String otpSent = 'OTP sent successfully';
+  static const String otpVerified = 'OTP verified successfully';
+  static const String invalidOTP = 'Invalid OTP';
+  static const String searchProducts = 'Search products, brands...';
+  static const String featuredProducts = 'Featured Products';
+  static const String topCategories = 'Top Categories';
+  static const String bestDeals = 'Best Deals';
+  static const String addToCart = 'Add to Cart';
+  static const String buyNow = 'Buy Now';
+  static const String myOrders = 'My Orders';
+  static const String wishlist = 'Wishlist';
+  static const String myAddresses = 'My Addresses';
+  static const String emptyCart = 'Your cart is empty';
+}

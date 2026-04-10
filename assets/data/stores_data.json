@@ -1,0 +1,2009 @@
+{
+  "stores": [
+    {
+      "id": "build_store",
+      "name": "Build Store",
+      "nameLocal": "బిల్డ్ స్టోర్",
+      "description": "Construction and building materials",
+      "logo": "https://buildstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+      "banner": "https://buildstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+      "baseUrl": "https://buildstore.digitaldarsi.in",
+      "icon": "construction",
+      "color": "#FF6B35",
+      "categories": [
+        {
+          "id": "cement",
+          "name": "Cement",
+          "nameLocal": "సిమెంట్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007418_nagarjuna-cement-ppc_415.png",
+          "subcategories": [
+            {"id": "opc_cement", "name": "53 Grade Cement (OPC)", "nameLocal": "53 గ్రేడ్ సిమెంట్ (OPC)"},
+            {"id": "ppc_cement", "name": "PPC Cement", "nameLocal": "PPC సిమెంట్"}
+          ],
+          "products": [
+            {
+              "id": "bs_p001",
+              "name": "Nagarjuna Cement (PPC)",
+              "nameLocal": "నాగార్జున సిమెంట్ (PPC)",
+              "price": 300.00,
+              "oldPrice": 349.00,
+              "discount": "15%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007418_nagarjuna-cement-ppc_415.png",
+              "subcategoryId": "ppc_cement"
+            },
+            {
+              "id": "bs_p002",
+              "name": "Suvarna Cement Grade 53 (OPC)",
+              "nameLocal": "సువర్ణ సిమెంట్ గ్రేడ్ 53(OPC)",
+              "price": 300.00,
+              "oldPrice": 449.00,
+              "discount": "34%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007419_suvarna-cement-grade-53opc_415.png",
+              "subcategoryId": "opc_cement"
+            },
+            {
+              "id": "bs_p003",
+              "name": "UltraTech Cement (PPC)",
+              "nameLocal": "అల్ట్రాటెక్ సిమెంట్ (PPC)",
+              "price": 340.00,
+              "oldPrice": 379.00,
+              "discount": "11%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0006440_ultratech-cement-ppc_415.jpeg",
+              "subcategoryId": "ppc_cement"
+            },
+            {
+              "id": "bs_p004",
+              "name": "KCP Cement PPC",
+              "nameLocal": "కెసిపి సిమెంట్ పిపిసి",
+              "price": 330.00,
+              "oldPrice": 379.00,
+              "discount": "13%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0006442_kcp-cement-ppc_415.png",
+              "subcategoryId": "ppc_cement"
+            },
+            {
+              "id": "bs_p005",
+              "name": "UltraTech Cement (OPC) 43 & 53 Grade",
+              "nameLocal": "అల్ట్రాటెక్ సిమెంట్ (OPC) 43 మరియు 53 గ్రేడ్",
+              "price": 380.00,
+              "oldPrice": 399.00,
+              "discount": "5%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0006439_ultratech-cement-opc-53-grade_415.jpeg",
+              "subcategoryId": "opc_cement"
+            },
+            {
+              "id": "bs_p006",
+              "name": "KCP OPC Cement",
+              "nameLocal": "KCP OPC సిమెంట్",
+              "price": 370.00,
+              "oldPrice": 399.00,
+              "discount": "8%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0006441_kcp-opc-cement_415.png",
+              "subcategoryId": "opc_cement"
+            }
+          ]
+        },
+        {
+          "id": "electrical_items",
+          "name": "Electrical Items",
+          "nameLocal": "ఎలక్ట్రికల్ ఐటమ్స్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0006114_havells-lifeline-cable-whffdnba14x0-4-sq-mm-wire-blue_415.jpeg",
+          "subcategories": [
+            {"id": "switches_sockets", "name": "Switches & Sockets", "nameLocal": "స్విచ్‌లు & సాకెట్లు"},
+            {"id": "wires_cables", "name": "Wires & Cables", "nameLocal": "వైర్లు & కేబుల్స్"}
+          ],
+          "products": [
+            {
+              "id": "bs_p007",
+              "name": "Havells Lifeline Cable 4 Sq MM Wire (Blue)",
+              "nameLocal": "హావెల్స్ లైఫ్‌లైన్ కేబుల్ 4 చదరపు మిమీ వైర్ (నీలం)",
+              "price": 5507.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0006114_havells-lifeline-cable-whffdnba14x0-4-sq-mm-wire-blue_415.jpeg",
+              "subcategoryId": "wires_cables"
+            },
+            {
+              "id": "bs_p008",
+              "name": "Polycab Optima Plus FR-LF 1 SQ-MM 90M Wire",
+              "nameLocal": "పాలిక్యాబ్ ఆప్టిమా ప్లస్ FR-LF 1 SQ-MM, 90 మీటర్ల వైర్",
+              "price": 1402.00,
+              "oldPrice": 2225.00,
+              "discount": "37%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007578_polycab-optima-plus-fr-lf-1-sq-mm-90-meters-pvc-insulated-copper-wire-single-core-flexible-house-cab_415.jpeg",
+              "subcategoryId": "wires_cables"
+            },
+            {
+              "id": "bs_p009",
+              "name": "Polycab Optima Plus 90M 1.5 SQ MM Cable",
+              "nameLocal": "పాలీక్యాబ్ ఆప్టిమా ప్లస్ 90మీ, 1.5చ.మీ. కేబుల్",
+              "price": 2051.00,
+              "oldPrice": 3255.00,
+              "discount": "37%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007579_polycab-optima-plus-90m-15sqmm-heat-resistant-eco-friendly-pvc-insulated-copper-cable-energy-saving-_415.jpeg",
+              "subcategoryId": "wires_cables"
+            },
+            {
+              "id": "bs_p010",
+              "name": "Polycab Optima Plus 90M 2.5 SQ MM Cable",
+              "nameLocal": "పాలీక్యాబ్ ఆప్టిమా ప్లస్ 90మీ, 2.5చ.మీ. కేబుల్",
+              "price": 3213.00,
+              "oldPrice": 5100.00,
+              "discount": "37%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007580_polycab-optima-plus-90m-25sqmm-heat-resistant-eco-friendly-pvc-insulated-copper-cable-energy-saving-_415.jpeg",
+              "subcategoryId": "wires_cables"
+            },
+            {
+              "id": "bs_p011",
+              "name": "Polycab Optima Plus FR-LF 4 SQ-MM 90M Wire",
+              "nameLocal": "పాలిక్యాబ్ ఆప్టిమా ప్లస్ FR-LF 4 SQ-MM, 90 మీటర్ల వైర్",
+              "price": 4694.00,
+              "oldPrice": 7450.00,
+              "discount": "37%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007581_polycab-optima-plus-fr-lf-4-sq-mm-90-meters-pvc-insulated-copper-wire-single-core-flexible-house-cab_415.jpeg",
+              "subcategoryId": "wires_cables"
+            },
+            {
+              "id": "bs_p012",
+              "name": "Havells Lifeline 1 Sq MM Black 90M PVC Wire",
+              "nameLocal": "హావెల్స్ లైఫ్‌లైన్ 1 చదరపు మిమీ నలుపు 90 మీ PVC వైర్",
+              "price": 1610.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007636_havells-lifeline-1-sq-mm-black-90-m-pvc-insulated-wire_415.jpeg",
+              "subcategoryId": "wires_cables"
+            }
+          ]
+        },
+        {
+          "id": "paints_finishes",
+          "name": "Paints & Finishes",
+          "nameLocal": "పెయింట్లు & ఫినిషెస్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007922_berger-weathercoat-long-life-7-exterior-emulsion-paint_415.png",
+          "subcategories": [
+            {"id": "interior_paints", "name": "Interior Paints", "nameLocal": "ఇంటీరియర్ పెయింట్లు"},
+            {"id": "exterior_paints", "name": "Exterior Paints", "nameLocal": "ఎక్స్‌టీరియర్ పెయింట్లు"},
+            {"id": "wall_care", "name": "Wall Care Putty", "nameLocal": "వాల్ కేర్ పుట్టీ"}
+          ],
+          "products": [
+            {
+              "id": "bs_p013",
+              "name": "Berger Dampstop Advanced 1L",
+              "nameLocal": "1 లీటర్ బెర్గర్ డ్యాంప్‌స్టాప్ అడ్వాన్స్‌డ్",
+              "price": 446.00,
+              "oldPrice": 450.00,
+              "discount": "1%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005507_1-l-berger-dampstop-advanced_415.webp",
+              "subcategoryId": "wall_care"
+            },
+            {
+              "id": "bs_p014",
+              "name": "Berger Weathercoat Long Life 7 Exterior Emulsion Paint",
+              "nameLocal": "బెర్గర్ వెదర్ కోట్ లాంగ్ లైఫ్ 7 ఎక్స్‌టీరియర్ ఎమల్షన్ పెయింట్",
+              "price": 9641.00,
+              "oldPrice": 12865.00,
+              "discount": "26%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007922_berger-weathercoat-long-life-7-exterior-emulsion-paint_415.png",
+              "subcategoryId": "exterior_paints"
+            },
+            {
+              "id": "bs_p015",
+              "name": "Sheenlac D13X Paint Thinner 1L",
+              "nameLocal": "1 లీటర్ షీన్‌లాక్ D13X పెయింట్ థిన్నర్",
+              "price": 150.00,
+              "oldPrice": 260.00,
+              "discount": "43%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005490_1-l-sheenlac-d13x-paint-thinner_415.png",
+              "subcategoryId": "interior_paints"
+            },
+            {
+              "id": "bs_p016",
+              "name": "Yellow Bison Acrylic Interior Emulsion Paint 900ml",
+              "nameLocal": "ఎల్లో బైసన్ యాక్రిలిక్ ఇంటీరియర్ ఎమల్షన్ పెయింట్ 900 మి.లీ.",
+              "price": 190.00,
+              "oldPrice": 199.00,
+              "discount": "5%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005494_yellow-bison-acrylic-interior-emulsion-paint-packaging-size-900-ml_415.webp",
+              "subcategoryId": "interior_paints"
+            },
+            {
+              "id": "bs_p017",
+              "name": "Phoenix Acrylic Spray Paint 500ml",
+              "nameLocal": "ఫీనిక్స్ యాక్రిలిక్ స్ప్రే పెయింట్ 500మి.లీ.",
+              "price": 240.00,
+              "oldPrice": 249.00,
+              "discount": "4%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005495_phoenix-acrylic-spray-paint-500ml_415.webp",
+              "subcategoryId": "interior_paints"
+            },
+            {
+              "id": "bs_p018",
+              "name": "Berger Weather Coat Antidust Exterior Emulsion Paint 1L",
+              "nameLocal": "1లీటర్ బెర్గర్ వెదర్ కోట్ యాంటీడస్ట్ ఎక్స్‌టీరియర్ ఎమల్షన్ పెయింట్",
+              "price": 534.00,
+              "oldPrice": 600.00,
+              "discount": "11%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005510_1l-berger-weather-coat-antidust-exterior-emulsion-paint-packaging_415.webp",
+              "subcategoryId": "exterior_paints"
+            },
+            {
+              "id": "bs_p059",
+              "name": "Berger Silk Glamor Luxury Interior Emulsion White",
+              "nameLocal": "బెర్గర్ సిల్క్ గ్లామర్",
+              "price": 12090.00,
+              "oldPrice": 16120.00,
+              "discount": "25%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007923_berger-silk-glamor-luxury-interior-emulsion-white_415.png",
+              "subcategoryId": "interior_paints"
+            },
+            {
+              "id": "bs_p060",
+              "name": "Berger Easy Clean POBS",
+              "nameLocal": "బెర్గర్ ఈజీ క్లీన్",
+              "price": 9487.00,
+              "oldPrice": 12800.00,
+              "discount": "26%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007927_berger-easy-clean-pobs_415.png",
+              "subcategoryId": "interior_paints"
+            }
+          ]
+        },
+        {
+          "id": "tiles",
+          "name": "Tiles",
+          "nameLocal": "టైల్స్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007550_light-land-ceramic-parking-tiles-per-ft_415.png",
+          "subcategories": [
+            {"id": "floor_tiles", "name": "Floor Tiles", "nameLocal": "ఫ్లోర్ టైల్స్"},
+            {"id": "parking_tiles", "name": "Parking Tiles", "nameLocal": "పార్కింగ్ టైల్స్"}
+          ],
+          "products": [
+            {
+              "id": "bs_p019",
+              "name": "Light Land Ceramic Parking Tiles (Per Ft)",
+              "nameLocal": "లైట్ ల్యాండ్ సిరామిక్ పార్కింగ్ టైల్స్",
+              "price": 45.00,
+              "oldPrice": 50.00,
+              "discount": "10%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007550_light-land-ceramic-parking-tiles-per-ft_415.png",
+              "subcategoryId": "parking_tiles"
+            },
+            {
+              "id": "bs_p020",
+              "name": "Cera Floor Tiles 2/4 (1 Ft)",
+              "nameLocal": "సేరా ఫ్లోర్ టైల్స్ 2/4 (1 అడుగు)",
+              "price": 44.00,
+              "oldPrice": 45.00,
+              "discount": "3%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007503_cera-floor-tiles-241ft_415.jpeg",
+              "subcategoryId": "floor_tiles"
+            },
+            {
+              "id": "bs_p021",
+              "name": "Cera Floor Tiles 2/4 (Per Ft)",
+              "nameLocal": "సేరా ఫ్లోర్ టైల్స్ 2/4 (ప్రతి అడుగు)",
+              "price": 44.00,
+              "oldPrice": 45.00,
+              "discount": "3%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007552_cera-floor-tiles-24-per-ft_415.jpeg",
+              "subcategoryId": "floor_tiles"
+            },
+            {
+              "id": "bs_p022",
+              "name": "Light Land Ceramic Parking Tiles V2 (Per Ft)",
+              "nameLocal": "లైట్ ల్యాండ్ సిరామిక్ పార్కింగ్ టైల్స్ V2",
+              "price": 45.00,
+              "oldPrice": 50.00,
+              "discount": "10%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007551_light-land-ceramic-parking-tiles-per-ft_415.png",
+              "subcategoryId": "parking_tiles"
+            }
+          ]
+        },
+        {
+          "id": "bricks_blocks",
+          "name": "Bricks & Blocks",
+          "nameLocal": "ఇటుకలు & దిమ్మెలు",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007594_red-bricks-length-9height-3width-4_415.png",
+          "subcategories": [
+            {"id": "red_bricks", "name": "Red Bricks", "nameLocal": "ఎర్ర ఇటుకలు"},
+            {"id": "cement_bricks", "name": "Cement Bricks", "nameLocal": "సిమెంట్ ఇటుకలు"}
+          ],
+          "products": [
+            {
+              "id": "bs_p023",
+              "name": "Red Bricks (9x3x4) 2000 pieces",
+              "nameLocal": "ఎర్ర ఇటుకలు (9x3x4) 2000 ముక్కలు",
+              "price": 17000.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010429_red-bricks-length-9height-3width-4-2000-piece_415.png",
+              "subcategoryId": "red_bricks"
+            },
+            {
+              "id": "bs_p024",
+              "name": "Red Bricks (9x3x4) Each",
+              "nameLocal": "ఎర్ర ఇటుకలు (9x3x4) ఒక్కొక్కటి",
+              "price": 8.50,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007594_red-bricks-length-9height-3width-4_415.png",
+              "subcategoryId": "red_bricks"
+            },
+            {
+              "id": "bs_p025",
+              "name": "Clay Elevation Red Brick 12 Inch Each",
+              "nameLocal": "క్లే ఎలివేషన్ రెడ్ బ్రిక్ 12 అంగుళాలు",
+              "price": 500.00,
+              "oldPrice": 600.00,
+              "discount": "17%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010451_clay-elevation-red-brick-12-inch-each-100-bricks_415.jpeg",
+              "subcategoryId": "red_bricks"
+            },
+            {
+              "id": "bs_p026",
+              "name": "Cement Bricks 4 Inches",
+              "nameLocal": "సిమెంట్ ఇటుకలు 4 అంగుళాలు",
+              "price": 8.00,
+              "oldPrice": 9.00,
+              "discount": "12%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007589_cement-bricks-4-inches_415.webp",
+              "subcategoryId": "cement_bricks"
+            },
+            {
+              "id": "bs_p027",
+              "name": "Cement Blocks 6 Inches",
+              "nameLocal": "సిమెంట్ దిమ్మెలు 6 అంగుళాలు",
+              "price": 10.00,
+              "oldPrice": 11.00,
+              "discount": "10%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007587_cement-blocks-6-inches_415.jpeg",
+              "subcategoryId": "cement_bricks"
+            },
+            {
+              "id": "bs_p028",
+              "name": "Cement Blocks 9 Inches",
+              "nameLocal": "సిమెంట్ దిమ్మెలు 9 అంగుళాలు",
+              "price": 15.00,
+              "oldPrice": 16.00,
+              "discount": "7%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007588_cement-blocks-9-inches_415.png",
+              "subcategoryId": "cement_bricks"
+            }
+          ]
+        },
+        {
+          "id": "wooden_products",
+          "name": "Wooden Products",
+          "nameLocal": "చెక్క ఉత్పత్తులు",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007762_woden-doors_415.png",
+          "subcategories": [
+            {"id": "doors", "name": "Doors", "nameLocal": "తలుపులు"},
+            {"id": "plywood", "name": "Plywood", "nameLocal": "ప్లైవుడ్"}
+          ],
+          "products": [
+            {
+              "id": "bs_p029",
+              "name": "Wooden Doors",
+              "nameLocal": "చెక్క తలుపులు",
+              "price": 2250.00,
+              "oldPrice": 2300.00,
+              "discount": "3%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007762_woden-doors_415.png",
+              "subcategoryId": "doors"
+            },
+            {
+              "id": "bs_p030",
+              "name": "Bathroom Doors 20 CNS",
+              "nameLocal": "బాత్రూమ్ తలుపులు 20 CNS",
+              "price": 1500.00,
+              "oldPrice": 1600.00,
+              "discount": "7%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010387_bathroom-doors-20-cns_415.jpeg",
+              "subcategoryId": "doors"
+            },
+            {
+              "id": "bs_p031",
+              "name": "Commercial Plywood Board 8x4 Ft",
+              "nameLocal": "కమర్షియల్ ప్లైవుడ్ బోర్డ్ 8x4 అడుగులు",
+              "price": 896.00,
+              "oldPrice": 1024.00,
+              "discount": "13%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007805_commercial-plywood-board-8x4-ft_415.png",
+              "subcategoryId": "plywood"
+            },
+            {
+              "id": "bs_p032",
+              "name": "Bamboo Design Door",
+              "nameLocal": "వెదురు డిజైన్ డోర్",
+              "price": 2925.00,
+              "oldPrice": 2999.00,
+              "discount": "3%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007763_wooden-designing-door_415.png",
+              "subcategoryId": "doors"
+            },
+            {
+              "id": "bs_p033",
+              "name": "Blackberry MR 8x4 Plywood",
+              "nameLocal": "బ్లాక్‌బెర్రీ MR 8X4 ప్లైవుడ్",
+              "price": 1024.00,
+              "oldPrice": 1088.00,
+              "discount": "6%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007808_blackberry-mr-8x4-plywood_415.jpeg",
+              "subcategoryId": "plywood"
+            },
+            {
+              "id": "bs_p034",
+              "name": "Trenox 17mm Interior Pre Laminated MDF Board",
+              "nameLocal": "ట్రెనాక్స్ 17mm ఇంటీరియర్ ప్రీ లామినేటెడ్ MDF బోర్డు",
+              "price": 117.00,
+              "oldPrice": 120.00,
+              "discount": "3%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007769_trenox-17mm-interior-pre-laminated-mdf-board_415.webp",
+              "subcategoryId": "plywood"
+            }
+          ]
+        },
+        {
+          "id": "sand_aggregates",
+          "name": "Sand & Aggregates",
+          "nameLocal": "ఇసుక & కంకర",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007858_nellore-sand_415.png",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "bs_p035",
+              "name": "Red Soil 1 Track",
+              "nameLocal": "ఎర్ర మట్టి 1 ట్రాక్",
+              "price": 2500.00,
+              "oldPrice": 3000.00,
+              "discount": "17%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007586_red-soil-1track-_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p036",
+              "name": "40mm Crushed Stone Aggregate 1 Truck",
+              "nameLocal": "40mm పిండిచేసిన రాయి మొత్తం 1 ట్రాక్",
+              "price": 3500.00,
+              "oldPrice": 4000.00,
+              "discount": "13%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007851_40mm-crushed-stone-aggregate-1truck_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p037",
+              "name": "20mm Stone Aggregate",
+              "nameLocal": "20 mm కంకర",
+              "price": 3600.00,
+              "oldPrice": 4000.00,
+              "discount": "10%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007853_20-mm-crushed-stone-aggregates_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p038",
+              "name": "Stone Aggregate 40mm 1 Tipper 6 Units",
+              "nameLocal": "స్టోన్ మొత్తం నిర్మాణం 40 మిమీ 1 టిప్పర్ 6 యూనిట్లు",
+              "price": 19000.00,
+              "oldPrice": 20000.00,
+              "discount": "5%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007854_stone-aggregate-construction-40-mm-1tipper-6-units_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p039",
+              "name": "Stone Aggregate 20mm 1 Tipper",
+              "nameLocal": "నిర్మాణం కోసం స్టోన్ కంకర 20mm 1 టిప్పర్",
+              "price": 21600.00,
+              "oldPrice": 22000.00,
+              "discount": "2%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007856_stone-aggregate-for-construction-20mm-1-tipper_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p040",
+              "name": "Nellore Sand",
+              "nameLocal": "నెల్లూరు ఇసుక",
+              "price": 4500.00,
+              "oldPrice": 5000.00,
+              "discount": "10%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007858_nellore-sand_415.png",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "granite_stones",
+          "name": "Granite & Stones",
+          "nameLocal": "గ్రానైట్ & రాళ్లు",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0002807_black-galaxy-granite_415.jpeg",
+          "subcategories": [
+            {"id": "granites", "name": "Granites", "nameLocal": "గ్రానైట్లు"},
+            {"id": "marbles", "name": "Marbles", "nameLocal": "మార్బుల్స్"}
+          ],
+          "products": [
+            {
+              "id": "bs_p041",
+              "name": "Black Galaxy Granite",
+              "nameLocal": "బ్లాక్ గెలాక్సీ గ్రానైట్",
+              "price": 130.00,
+              "oldPrice": 149.00,
+              "discount": "13%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0002807_black-galaxy-granite_415.jpeg",
+              "subcategoryId": "granites"
+            },
+            {
+              "id": "bs_p042",
+              "name": "Black Limestone Cobbles 6 Feet",
+              "nameLocal": "నల్ల సున్నపురాయి గులకరాళ్లు 6 అడుగులు",
+              "price": 250.00,
+              "oldPrice": 280.00,
+              "discount": "11%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010452_black-limestone-cobbles-naparai-6-feet_415.jpeg",
+              "subcategoryId": "granites"
+            },
+            {
+              "id": "bs_p043",
+              "name": "P White Granite",
+              "nameLocal": "పి వైట్ గ్రానైట్",
+              "price": 115.00,
+              "oldPrice": 190.00,
+              "discount": "40%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005599_p-white-granite_415.jpeg",
+              "subcategoryId": "granites"
+            },
+            {
+              "id": "bs_p044",
+              "name": "Honey Blue Granite Slab 20mm",
+              "nameLocal": "హనీ బ్లూ గ్రానైట్ స్లాబ్ 20 మి.మీ",
+              "price": 85.00,
+              "oldPrice": 99.00,
+              "discount": "15%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005601_honey-blue-granite-slab-20-mm-85sq-ft_415.webp",
+              "subcategoryId": "granites"
+            },
+            {
+              "id": "bs_p045",
+              "name": "Makrana White Marble 20mm Slab",
+              "nameLocal": "మక్రానా వైట్ మార్బుల్ 20 మిమీ స్లాబ్",
+              "price": 1000.00,
+              "oldPrice": 1500.00,
+              "discount": "34%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005610_makrana-white-marble-thickness-20-mm-form-slab-1000square-feet_415.webp",
+              "subcategoryId": "marbles"
+            },
+            {
+              "id": "bs_p046",
+              "name": "Grey White Maharana Marble 13-15mm",
+              "nameLocal": "గ్రే వైట్ మహారాణా మార్బుల్ 13-15 మిమీ",
+              "price": 42.00,
+              "oldPrice": 50.00,
+              "discount": "16%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0005611_grey-white-maharana-marble-thickness-13-15-mm-42square-feet_415.jpeg",
+              "subcategoryId": "marbles"
+            }
+          ]
+        },
+        {
+          "id": "hardware_fixtures",
+          "name": "Hardware & Fixtures",
+          "nameLocal": "హార్డ్‌వేర్ & ఫిక్చర్స్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010388_rab-hand-kit-d-dot-stainless-steel-cabinetdrawer-handle-size-2x20mm_415.jpeg",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "bs_p047",
+              "name": "SS Cabinet/Drawer Handle (2x20mm)",
+              "nameLocal": "SS క్యాబినెట్/డ్రాయర్ హ్యాండిల్ (2x20mm)",
+              "price": 50.00,
+              "oldPrice": 60.00,
+              "discount": "17%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010388_rab-hand-kit-d-dot-stainless-steel-cabinetdrawer-handle-size-2x20mm_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p048",
+              "name": "Stainless Steel 14mm 10 Inch SS Aldrop",
+              "nameLocal": "స్టెయిన్‌లెస్ స్టీల్ 14 మిమీ 10 అంగుళాలు SS ఆల్‌డ్రాప్",
+              "price": 199.00,
+              "oldPrice": 200.00,
+              "discount": "1%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007784_stainless-steel-14mm10-inch-ss-aldrop_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p049",
+              "name": "SS Tower Bolts (2x30mm)",
+              "nameLocal": "SS టవర్ బోల్ట్లు (2x30mm)",
+              "price": 60.00,
+              "oldPrice": 80.00,
+              "discount": "25%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010389_stainless-steel-tower-bolts-size-2x30mm_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p050",
+              "name": "6 Inch SS Door T Hinges 3x50mm",
+              "nameLocal": "6 అంగుళాల SS డోర్ T హింగ్స్ 3x50mm",
+              "price": 160.00,
+              "oldPrice": 170.00,
+              "discount": "6%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0010393_6-stainless-steel-door-t-hinges-thickness-3x50mm_415.jpeg",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "lighting_fixtures",
+          "name": "Lighting & Fixtures",
+          "nameLocal": "లైటింగ్ & ఫిక్చర్స్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0002983_crompton-led-lamp-40w-cool-day-light-b22-base-6500-kelvin-1-year-warranty-pack-of-1_415.jpeg",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "bs_p051",
+              "name": "Crompton LED Lamp 40W Cool Day Light",
+              "nameLocal": "క్రాంప్టన్ LED ల్యాంప్ 40W",
+              "price": 349.00,
+              "oldPrice": 399.00,
+              "discount": "13%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0002983_crompton-led-lamp-40w-cool-day-light-b22-base-6500-kelvin-1-year-warranty-pack-of-1_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p052",
+              "name": "Lexa Eco LED 36W Street Light",
+              "nameLocal": "లెక్సా ఎకో LED 36W స్ట్రీట్ లైట్",
+              "price": 1160.00,
+              "oldPrice": 1450.00,
+              "discount": "20%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007679_lexa-eco-led-36w-street-light_415.webp",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p053",
+              "name": "Havells Flexion Profile Strip 60W",
+              "nameLocal": "హావెల్స్ ఫ్లెక్షన్ ప్రొఫైల్ స్ట్రిప్ 60W",
+              "price": 1499.00,
+              "oldPrice": 1800.00,
+              "discount": "17%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007632_havells-flexion-profile-strip-60w-240d-w_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p054",
+              "name": "Havells Flexion Profile Strip 36W",
+              "nameLocal": "హావెల్స్ ఫ్లెక్షన్ ప్రొఫైల్ స్ట్రిప్ 36W",
+              "price": 749.00,
+              "oldPrice": 1000.00,
+              "discount": "26%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007633_havells-flexion-profile-strip-36w-120d-ww_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p055",
+              "name": "Havells Nimbus I Shape 12W LED Panel",
+              "nameLocal": "హావెల్స్ నింబస్ I ఆకారం 12W LED ప్యానెల్",
+              "price": 540.00,
+              "oldPrice": 770.00,
+              "discount": "30%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007642_havells-nimbus-i-shape-12-w-6500-k-led-panel_415.webp",
+              "subcategoryId": null
+            },
+            {
+              "id": "bs_p056",
+              "name": "Havells Nimbus L Shape 12W LED Panel",
+              "nameLocal": "హావెల్స్ నింబస్ L ఆకారం 12W LED ప్యానెల్",
+              "price": 590.00,
+              "oldPrice": 870.00,
+              "discount": "33%",
+              "image": "https://buildstore.digitaldarsi.in/images/thumbs/0007643_havells-nimbus-l-shape-12-w-3000-k-led-panel_415.webp",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "plumbing_sanitary",
+          "name": "Plumbing & Sanitary Items",
+          "nameLocal": "ప్లంబింగ్ & శానిటరీ ఐటమ్స్",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+          "subcategories": [
+            {"id": "cpvc_pipes", "name": "CPVC Pipes & Fittings", "nameLocal": "CPVC పైపులు & ఫిట్టింగ్స్"},
+            {"id": "upvc_pipes", "name": "UPVC Pipes & Fittings", "nameLocal": "UPVC పైపులు & ఫిట్టింగ్స్"},
+            {"id": "faucets_showers", "name": "Faucets & Showers", "nameLocal": "ఫాసెట్లు & షవర్లు"},
+            {"id": "sanitaryware", "name": "Sanitaryware", "nameLocal": "శానిటరీవేర్"}
+          ],
+          "products": []
+        },
+        {
+          "id": "tmt_steel",
+          "name": "TMT Steel Bars",
+          "nameLocal": "TMT ఉక్కు బార్లు",
+          "image": "https://buildstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+          "subcategories": [
+            {"id": "fe500", "name": "Fe-500 Grade TMT Bars", "nameLocal": "Fe-500 గ్రేడ్ TMT బార్లు"}
+          ],
+          "products": []
+        }
+      ]
+    },
+    {
+      "id": "food_store",
+      "name": "Food Store",
+      "nameLocal": "ఫుడ్ స్టోర్",
+      "description": "Groceries, staples, fruits & vegetables",
+      "logo": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+      "banner": "https://foodstore.digitaldarsi.in/images/thumbs/0002496_footer-logo.png",
+      "baseUrl": "https://foodstore.digitaldarsi.in",
+      "icon": "restaurant",
+      "color": "#4CAF50",
+      "categories": [
+        {
+          "id": "staples",
+          "name": "Staples",
+          "nameLocal": "స్టేపుల్స్",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009714_aashirvaaad-atta-1kg_415.jpeg",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "fs_p001",
+              "name": "Aashirvaad Atta 1kg",
+              "nameLocal": "ఆశీర్వాద్ అట్టా 1 కిలో",
+              "price": 65.00,
+              "oldPrice": 74.00,
+              "discount": "13%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009714_aashirvaaad-atta-1kg_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p002",
+              "name": "Aashirvaad Atta 1kg (Loose)",
+              "nameLocal": "ఆశీర్వాద్ అట్టా 1 కిలో (వదులుగా)",
+              "price": 48.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009171_aashirvaaad-atta-1kg-loose_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p003",
+              "name": "Aashirvaad Wheat Flour 2kg",
+              "nameLocal": "ఆశీర్వాద్ గోధుమ పిండి 2 కిలో",
+              "price": 130.00,
+              "oldPrice": 135.00,
+              "discount": "4%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0001751_aashirvad-godhuma-pindi-2kg_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p004",
+              "name": "Finger Millet (Ragulu) 1kg",
+              "nameLocal": "రాగులు (ఫింగర్ మిల్లెట్) 1kg",
+              "price": 55.00,
+              "oldPrice": 60.00,
+              "discount": "9%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008026_finger-millet-ragulu-1kg_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p005",
+              "name": "Polished Toor Dal 1kg",
+              "nameLocal": "మెరుగుపెట్టిన కందిపప్పు 1kg",
+              "price": 120.00,
+              "oldPrice": 125.00,
+              "discount": "4%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009168_kandipappu-polished-toorarhar-dal1-kg_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p006",
+              "name": "Unpolished Toor Dal 1kg",
+              "nameLocal": "పాలిష్ చేయని కందిపప్పు 1kg",
+              "price": 129.00,
+              "oldPrice": 140.00,
+              "discount": "8%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008014_kandipappu-unpolished-toordal1-kg_415.jpeg",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "rice_products",
+          "name": "Rice & Rice Products",
+          "nameLocal": "బియ్యం & బియ్యం ఉత్పత్తులు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008056_bpt-rice-25-kg-6-months-old_415.png",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "fs_p007",
+              "name": "BPT Rice 25kg (6 months old)",
+              "nameLocal": "BPT బియ్యం 25 కిలో (6 నెలలు)",
+              "price": 1300.00,
+              "oldPrice": 1400.00,
+              "discount": "8%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008056_bpt-rice-25-kg-6-months-old_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p008",
+              "name": "BPT Rice 25kg (6 months old) V2",
+              "nameLocal": "BPT బియ్యం 25 కిలో (6 నెలలు) V2",
+              "price": 1250.00,
+              "oldPrice": 1400.00,
+              "discount": "11%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0010433_bpt-rice-25-kg-6-months-old-_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p009",
+              "name": "BPT Rice 25kg (1 year old)",
+              "nameLocal": "BPT బియ్యం 25 కిలో (1 సంవత్సరం)",
+              "price": 1280.00,
+              "oldPrice": 1500.00,
+              "discount": "15%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008057_bpt-rice-25-kg1-year-old_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p010",
+              "name": "Papad (Appadalau) Packet",
+              "nameLocal": "అప్పడాలు ప్యాకెట్",
+              "price": 13.00,
+              "oldPrice": 20.00,
+              "discount": "35%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0010474_papadappadalu-packet-1_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p011",
+              "name": "Poha/Atukulu 500gm",
+              "nameLocal": "అటుకులు 500 గ్రా",
+              "price": 44.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0011108_poha-flatted-riceatukulu-500gm_415.webp",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "snacks_beverages",
+          "name": "Snacks & Beverages",
+          "nameLocal": "స్నాక్స్ & పానీయాలు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0010335_bru-instant-aromatic-coffee-from-south-indian-plantations-premium-blend-of-robusta-arabica-beans-100_415.png",
+          "subcategories": [
+            {"id": "chips_namkeens", "name": "Chips, Namkeens & Snacks", "nameLocal": "చిప్స్, నమ్‌కీన్లు & స్నాక్స్"},
+            {"id": "cold_beverages", "name": "Cold Beverages", "nameLocal": "చల్లని పానీయాలు"},
+            {"id": "tea_coffee", "name": "Tea & Coffee", "nameLocal": "టీ & కాఫీ"},
+            {"id": "biscuits", "name": "Biscuits", "nameLocal": "బిస్కెట్లు"},
+            {"id": "chocolates", "name": "Chocolates & Sweets", "nameLocal": "చాక్లెట్లు & స్వీట్లు"},
+            {"id": "pickles", "name": "Pickles", "nameLocal": "పచ్చళ్లు"}
+          ],
+          "products": [
+            {
+              "id": "fs_p012",
+              "name": "Bru Instant Aromatic Coffee 100g",
+              "nameLocal": "బ్రూ ఇన్‌స్టంట్ కాఫీ 100 గ్రా",
+              "price": 270.00,
+              "oldPrice": 300.00,
+              "discount": "10%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0010335_bru-instant-aromatic-coffee-from-south-indian-plantations-premium-blend-of-robusta-arabica-beans-100_415.png",
+              "subcategoryId": "tea_coffee"
+            },
+            {
+              "id": "fs_p013",
+              "name": "Britannia Bourbon Cream Biscuit 500g",
+              "nameLocal": "బ్రిటానియా బోర్బన్ క్రీం బిస్కెట్ 500 గ్రా",
+              "price": 280.00,
+              "oldPrice": 300.00,
+              "discount": "7%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0001903_britannia-the-original-bourbon-creme-biscuit-with-chocolate-buy-4-get-1-free-500gm-chocolatey-indulg_415.jpeg",
+              "subcategoryId": "biscuits"
+            },
+            {
+              "id": "fs_p014",
+              "name": "Hajmola Digestive Tablets Imli 120 Tabs",
+              "nameLocal": "హజ్మోలా డైజెస్టివ్ ట్యాబ్లెట్స్ ఇమ్లి 120",
+              "price": 170.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000161_hajmola-digestive-tablets-imli-120-tabs_415.webp",
+              "subcategoryId": "chips_namkeens"
+            },
+            {
+              "id": "fs_p015",
+              "name": "Britannia Treat Jim Jam Biscuits 138g",
+              "nameLocal": "బ్రిటానియా ట్రీట్ జిమ్ జామ్ బిస్కెట్లు 138 గ్రా",
+              "price": 35.00,
+              "oldPrice": 40.00,
+              "discount": "13%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0001893_britannia-treat-jim-jam-biscuits-138g_415.jpeg",
+              "subcategoryId": "biscuits"
+            },
+            {
+              "id": "fs_p016",
+              "name": "Parle Hide and Seek Chocolate Chip Cookies 200g",
+              "nameLocal": "పార్లే హైడ్ అండ్ సీక్ చాక్లెట్ చిప్ కుకీస్ 200 గ్రా",
+              "price": 33.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0011079_parle-hide-and-seek-chocolate-chip-cookies-200g_415.jpeg",
+              "subcategoryId": "biscuits"
+            }
+          ]
+        },
+        {
+          "id": "dairy_eggs",
+          "name": "Dairy & Eggs",
+          "nameLocal": "పాల & గుడ్లు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008030_sugarpanchadhara-1-kg_415.jpeg",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "fs_p017",
+              "name": "Heritage Toned Milk 500ml",
+              "nameLocal": "హెరిటేజ్ టోన్డ్ మిల్క్ 500 మి.లీ.",
+              "price": 31.00,
+              "oldPrice": 43.00,
+              "discount": "28%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p018",
+              "name": "Sangam Curd Pouch 450g",
+              "nameLocal": "సంగం పెరుగు పౌచ్ 450 గ్రా",
+              "price": 33.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p019",
+              "name": "Dodla Royal Kesar Ice Cream 700ml",
+              "nameLocal": "డోడ్లా రాయల్ కేసర్ ఐస్ క్రీమ్ 700 మి.లీ.",
+              "price": 349.00,
+              "oldPrice": 350.00,
+              "discount": "1%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p020",
+              "name": "Patanjali Pure Cow Ghee 1 Liter",
+              "nameLocal": "పతంజలి స్వచ్ఛమైన ఆవు నెయ్యి 1 లీటర్",
+              "price": 690.00,
+              "oldPrice": 800.00,
+              "discount": "14%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p021",
+              "name": "Sangam Curd STM 1kg Bucket",
+              "nameLocal": "సంగం పెరుగు STM 1 కిలో బకెట్",
+              "price": 95.00,
+              "oldPrice": 100.00,
+              "discount": "5%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "fruits_vegetables",
+          "name": "Fruits & Vegetables",
+          "nameLocal": "పండ్లు & కూరగాయలు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0007723_bangala-dumpaaalu-fresh-potato-1kg_415.webp",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "fs_p022",
+              "name": "Cashew/Godambi Whole 100g",
+              "nameLocal": "జీడిపప్పు 100 గ్రా",
+              "price": 100.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0010351_cashewgodambi-whole-100-g_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p023",
+              "name": "Cashew/Godambi Whole 250gm",
+              "nameLocal": "జీడిపప్పు 250 గ్రా",
+              "price": 250.00,
+              "oldPrice": 270.00,
+              "discount": "8%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009802_cashewgodambi-whole-250gm_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p024",
+              "name": "Fresh Potatoes 1kg",
+              "nameLocal": "బంగాళాదుంపలు 1 కిలో",
+              "price": 29.00,
+              "oldPrice": 30.00,
+              "discount": "4%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0007723_bangala-dumpaaalu-fresh-potato-1kg_415.webp",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p025",
+              "name": "Pomegranate Large 1kg",
+              "nameLocal": "దానిమ్మ పండ్లు (పెద్ద) 1 కిలో",
+              "price": 199.00,
+              "oldPrice": 210.00,
+              "discount": "6%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009145_farm-fresh-pomegranate-1-kg_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p026",
+              "name": "Hybrid Pomegranate Big 1kg",
+              "nameLocal": "హైబ్రిడ్ దానిమ్మ పండ్లు 1 కిలో",
+              "price": 250.00,
+              "oldPrice": 270.00,
+              "discount": "8%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008500_hybrid-pomegranate-big-size-1-kg_415.jpeg",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "sugar_jaggery_salt",
+          "name": "Sugar, Jaggery & Salt",
+          "nameLocal": "చక్కెర, బెల్లం & ఉప్పు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008030_sugarpanchadhara-1-kg_415.jpeg",
+          "subcategories": [],
+          "products": [
+            {
+              "id": "fs_p027",
+              "name": "Sugar (Panchadhara) 1kg",
+              "nameLocal": "చక్కెర (పంచధార) 1 కిలో",
+              "price": 47.00,
+              "oldPrice": 50.00,
+              "discount": "6%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008030_sugarpanchadhara-1-kg_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p028",
+              "name": "Sugar 1kg",
+              "nameLocal": "చక్కెర 1 కిలో",
+              "price": 27.00,
+              "oldPrice": 45.00,
+              "discount": "40%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009215_sugarpanchadhara-1kg_415.png",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p029",
+              "name": "Tata Iodized Salt 1kg",
+              "nameLocal": "టాటా అయోడైజ్డ్ సాల్ట్ 1 కిలో",
+              "price": 28.00,
+              "oldPrice": 55.00,
+              "discount": "50%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0001945_tata-iodised-salt-1kg-iodized-salt-1-kg_415.webp",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p030",
+              "name": "Aashirvaad Crystal Iodized Salt 1kg",
+              "nameLocal": "ఆషీర్వాద్ క్రిస్టల్ అయోడైజ్డ్ ఉప్పు 1 కిలో",
+              "price": 22.00,
+              "oldPrice": 25.00,
+              "discount": "12%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0001949_aashirvaad-crystal-iodized-salt-1-kg_415.jpeg",
+              "subcategoryId": null
+            },
+            {
+              "id": "fs_p031",
+              "name": "Jaggery 500g",
+              "nameLocal": "బెల్లం 500 గ్రా",
+              "price": 30.00,
+              "oldPrice": 50.00,
+              "discount": "40%",
+              "image": "https://foodstore.digitaldarsi.in/images/thumbs/0010316_jaggerybellam-500g_415.png",
+              "subcategoryId": null
+            }
+          ]
+        },
+        {
+          "id": "pulses",
+          "name": "Pulses",
+          "nameLocal": "పప్పు ధాన్యాలు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009168_kandipappu-polished-toorarhar-dal1-kg_415.png",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "oils_ghee",
+          "name": "Oils & Ghee",
+          "nameLocal": "నెయ్యి & నూనెలు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "flour_powders",
+          "name": "Flour & Powders",
+          "nameLocal": "అట్టా & పిండి",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0009714_aashirvaaad-atta-1kg_415.jpeg",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "millets",
+          "name": "Millets",
+          "nameLocal": "మిల్లెట్స్",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0008026_finger-millet-ragulu-1kg_415.png",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "daily_essentials",
+          "name": "Daily Essentials",
+          "nameLocal": "రోజువారీ అవసరాలు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "biscuits_fs",
+          "name": "Biscuits",
+          "nameLocal": "బిస్కెట్లు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0001903_britannia-the-original-bourbon-creme-biscuit-with-chocolate-buy-4-get-1-free-500gm-chocolatey-indulg_415.jpeg",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "home_products",
+          "name": "Home Products",
+          "nameLocal": "గృహోపకరణాలు",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+          "subcategories": [
+            {"id": "cleaning_materials", "name": "Cleaning Materials", "nameLocal": "శుభ్రపరిచే సామగ్రి"},
+            {"id": "fabric_conditioners", "name": "Fabric Conditioners", "nameLocal": "ఫ్యాబ్రిక్ కండీషనర్లు"}
+          ],
+          "products": []
+        },
+        {
+          "id": "women_beauty_fs",
+          "name": "Women & Beauty",
+          "nameLocal": "మహిళలు మరియు అందం",
+          "image": "https://foodstore.digitaldarsi.in/images/thumbs/0000087_late222-removebg-preview.png",
+          "subcategories": [
+            {"id": "beauty_care", "name": "Beauty Care", "nameLocal": "అందం సంరక్షణ"},
+            {"id": "hair_care", "name": "Hair Care", "nameLocal": "జుట్టు సంరక్షణ"},
+            {"id": "personal_hygiene", "name": "Personal Hygiene", "nameLocal": "వ్యక్తిగత పరిశుభ్రత"}
+          ],
+          "products": []
+        }
+      ]
+    },
+    {
+      "id": "local_store",
+      "name": "Local Store",
+      "nameLocal": "లోకల్ స్టోర్",
+      "description": "Electronics, fashion, home & furniture, jewelry",
+      "logo": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+      "banner": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+      "baseUrl": "https://store.digitaldarsi.in",
+      "icon": "store",
+      "color": "#2196F3",
+      "categories": [
+        {
+          "id": "mobiles",
+          "name": "Mobiles",
+          "nameLocal": "మొబైల్స్",
+          "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0005976_infinix-hot-20-5g-blaster-green-64-gb-4-gb-ram_415.png",
+          "subcategories": [
+            {"id": "mi", "name": "Mi", "nameLocal": "Mi"},
+            {"id": "poco", "name": "Poco", "nameLocal": "Poco"},
+            {"id": "infinix", "name": "Infinix", "nameLocal": "Infinix"},
+            {"id": "iqoo", "name": "iQOO", "nameLocal": "iQOO"},
+            {"id": "oneplus", "name": "OnePlus", "nameLocal": "OnePlus"},
+            {"id": "samsung", "name": "Samsung", "nameLocal": "Samsung"},
+            {"id": "oppo", "name": "Oppo", "nameLocal": "Oppo"},
+            {"id": "realme", "name": "Realme", "nameLocal": "Realme"},
+            {"id": "vivo", "name": "Vivo", "nameLocal": "Vivo"},
+            {"id": "apple", "name": "Apple", "nameLocal": "Apple"}
+          ],
+          "products": [
+            {
+              "id": "ls_p001",
+              "name": "Infinix Hot 20 5G (Blaster Green, 64GB, 4GB RAM)",
+              "nameLocal": "ఇన్ఫినిక్స్ హాట్ 20 5G",
+              "price": 8999.00,
+              "oldPrice": 17999.00,
+              "discount": "50%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0005976_infinix-hot-20-5g-blaster-green-64-gb-4-gb-ram_415.png",
+              "subcategoryId": "infinix"
+            },
+            {
+              "id": "ls_p002",
+              "name": "IQOO Neo 7 Pro (Dark Storm, 256GB, 12GB RAM)",
+              "nameLocal": "IQOO నియో 7 ప్రో",
+              "price": 26999.00,
+              "oldPrice": 42999.00,
+              "discount": "37%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0003305_iqoo-neo-7-pro-dark-storm-256-gb-12-gb-ram_415.jpeg",
+              "subcategoryId": "iqoo"
+            },
+            {
+              "id": "ls_p003",
+              "name": "OnePlus Nord 4 5G (Mercurial Silver, 8GB, 256GB)",
+              "nameLocal": "వన్‌ప్లస్ నార్డ్ 4 5G",
+              "price": 29939.00,
+              "oldPrice": 32999.00,
+              "discount": "9%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006241_oneplus-nord-4-5g-mercurial-silver-8gb-ram-256gb-storage_415.jpeg",
+              "subcategoryId": "oneplus"
+            },
+            {
+              "id": "ls_p004",
+              "name": "Samsung Galaxy A16 5G (Blue Black, 128GB, 6GB RAM)",
+              "nameLocal": "సామ్‌సంగ్ గెలాక్సీ A16 5G",
+              "price": 15999.00,
+              "oldPrice": 19999.00,
+              "discount": "20%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0005979_samsung-galaxy-a16-5g-blue-black-128-gb-6-gb-ram_415.jpeg",
+              "subcategoryId": "samsung"
+            },
+            {
+              "id": "ls_p005",
+              "name": "Infinix Hot 11S (Polar Black, 128GB, 4GB RAM)",
+              "nameLocal": "ఇన్ఫినిక్స్ హాట్ 11S",
+              "price": 11999.00,
+              "oldPrice": 14999.00,
+              "discount": "20%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0007083_infinix-hot-11s-polar-black-128-gb-4-gb-ram_415.png",
+              "subcategoryId": "infinix"
+            },
+            {
+              "id": "ls_p006",
+              "name": "IQOO Z10 5G (Black, 256GB, 8GB RAM)",
+              "nameLocal": "IQOO Z10 5G",
+              "price": 15257.00,
+              "oldPrice": 27999.00,
+              "discount": "45%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0003589_iqoo-z10-5g-black-256-gb-8-gb-ram_415.jpeg",
+              "subcategoryId": "iqoo"
+            }
+          ]
+        },
+        {
+          "id": "electronics",
+          "name": "Electronics",
+          "nameLocal": "ఎలక్ట్రానిక్స్",
+          "image": "https://store.digitaldarsi.in/images/thumbs/0006732_bajaj-dx4-neo-dry-iron-whitelavender-1000-watt-1000-watts-stainless-steel_415.jpeg",
+          "subcategories": [
+            {"id": "mobile_accessories", "name": "Mobile Accessories", "nameLocal": "మొబైల్ అక్సెసరీలు"},
+            {"id": "home_appliances_elec", "name": "Home Appliances", "nameLocal": "గృహోపకరణాలు"},
+            {"id": "ceiling_fans", "name": "Ceiling Fans", "nameLocal": "సీలింగ్ ఫ్యాన్లు"},
+            {"id": "water_heaters", "name": "Water Heaters", "nameLocal": "వాటర్ హీటర్లు"},
+            {"id": "mixers_grinders", "name": "Mixers & Grinders", "nameLocal": "మిక్సర్లు & గ్రైండర్లు"},
+            {"id": "cookers", "name": "Cookers", "nameLocal": "కుక్కర్లు"}
+          ],
+          "products": [
+            {
+              "id": "ls_p007",
+              "name": "Bajaj DX4 NEO Dry Iron 1000W",
+              "nameLocal": "బజాజ్ DX4 NEO డ్రై ఐరన్ 1000 వాట్",
+              "price": 849.00,
+              "oldPrice": 1380.00,
+              "discount": "38%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0006732_bajaj-dx4-neo-dry-iron-whitelavender-1000-watt-1000-watts-stainless-steel_415.jpeg",
+              "subcategoryId": "home_appliances_elec"
+            },
+            {
+              "id": "ls_p008",
+              "name": "Butterfly Magix Juicer Mixer Grinder",
+              "nameLocal": "బటర్‌ఫ్లై మ్యాజిక్స్ జ్యూసర్ మిక్సర్ గ్రైండర్",
+              "price": 2540.00,
+              "oldPrice": 4099.00,
+              "discount": "38%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0006671_butterfly-magix-juicer-500-juicer-mixer-grinder-2-jars-white-purple_415.jpeg",
+              "subcategoryId": "mixers_grinders"
+            },
+            {
+              "id": "ls_p009",
+              "name": "Crompton Hydrajet 3L Water Heater",
+              "nameLocal": "క్రాంప్టన్ హైడ్రాజెట్ 3-లీటర్ వాటర్ హీటర్",
+              "price": 3498.00,
+              "oldPrice": 5499.00,
+              "discount": "36%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0006664_crompton-hydrajet-3-litre-3000w-instant-water-heater_415.webp",
+              "subcategoryId": "water_heaters"
+            },
+            {
+              "id": "ls_p010",
+              "name": "Deepak Ceiling Fans",
+              "nameLocal": "దీపక్ సీలింగ్ ఫ్యాన్స్",
+              "price": 1600.00,
+              "oldPrice": 1999.00,
+              "discount": "20%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0006824_deepak-ceiling-fans_415.webp",
+              "subcategoryId": "ceiling_fans"
+            },
+            {
+              "id": "ls_p011",
+              "name": "Havells Delite Alkaline Plus Water Purifier",
+              "nameLocal": "హవెల్స్ డిలైట్ ఆల్కలైన్ ప్లస్ వాటర్ ప్యూరిఫయర్",
+              "price": 18000.00,
+              "oldPrice": 27749.00,
+              "discount": "35%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0007666_havells-delite-alkaline-plus-65-l-ro-uv-water-purifier-white-sky-blue_415.jpeg",
+              "subcategoryId": "home_appliances_elec"
+            },
+            {
+              "id": "ls_p012",
+              "name": "Havells Delite Kopere Alkaline HR Water Purifier",
+              "nameLocal": "హవెల్స్ డిలైట్ కోపెరే ఆల్కలైన్ HR వాటర్ ప్యూరిఫయర్",
+              "price": 18500.00,
+              "oldPrice": 32000.00,
+              "discount": "42%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0007660_havells-delite-kopere-alkaline-hr-high-recovery-water-purifier_415.jpeg",
+              "subcategoryId": "home_appliances_elec"
+            }
+          ]
+        },
+        {
+          "id": "fashion",
+          "name": "Fashion",
+          "nameLocal": "ఫ్యాషన్",
+          "image": "https://store.digitaldarsi.in/images/thumbs/0004553_walkaroo-sndals-for-womensstylish-light-weight-and-comfortablecasual-wearwl7132_415.jpeg",
+          "subcategories": [
+            {"id": "smart_watches", "name": "Smart Watches", "nameLocal": "స్మార్ట్ వాచ్‌లు"},
+            {"id": "mens_clothing", "name": "Men's Clothing", "nameLocal": "పురుషుల దుస్తులు"},
+            {"id": "womens_clothing", "name": "Women's Traditional Clothing", "nameLocal": "మహిళల సంప్రదాయ దుస్తులు"},
+            {"id": "mens_footwear", "name": "Men's Footwear", "nameLocal": "పురుషుల పాదరక్షలు"},
+            {"id": "womens_footwear", "name": "Women's Footwear", "nameLocal": "మహిళల పాదరక్షలు"}
+          ],
+          "products": [
+            {
+              "id": "ls_p013",
+              "name": "WALKAROO Women's Sandals WL7132",
+              "nameLocal": "వాకరూ మహిళల చెప్పులు WL7132",
+              "price": 239.00,
+              "oldPrice": 299.00,
+              "discount": "20%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0004553_walkaroo-sndals-for-womensstylish-light-weight-and-comfortablecasual-wearwl7132_415.jpeg",
+              "subcategoryId": "womens_footwear"
+            },
+            {
+              "id": "ls_p014",
+              "name": "Fire-Boltt Destiny Smartwatch 1.39\" Display",
+              "nameLocal": "ఫైర్-బోల్ట్ డెస్టినీ స్మార్ట్‌వాచ్ 1.39\" డిస్ప్లే",
+              "price": 1900.00,
+              "oldPrice": 2499.00,
+              "discount": "24%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006800_fire-boltt-boltt-fire-destiny-smartwatch-139-display-stainless-steel-bluetooth-calling-123-sports-mo_415.jpeg",
+              "subcategoryId": "smart_watches"
+            },
+            {
+              "id": "ls_p015",
+              "name": "WALKAROO W172 Women's Fashion Sandals",
+              "nameLocal": "వాకరూ W172 మహిళల ఫ్యాషన్ చెప్పులు",
+              "price": 259.00,
+              "oldPrice": 399.00,
+              "discount": "35%",
+              "image": "https://store.digitaldarsi.in/images/thumbs/0004554_walkaroo-w172-womens-fashion-sandals-for-casual-wear-and-regular-use_415.jpeg",
+              "subcategoryId": "womens_footwear"
+            },
+            {
+              "id": "ls_p016",
+              "name": "Fire-Boltt Ninja Call Pro Plus Smart Watch",
+              "nameLocal": "ఫైర్-బోల్ట్ నింజా కాల్ ప్రో ప్లస్ స్మార్ట్ వాచ్",
+              "price": 1499.00,
+              "oldPrice": 1999.00,
+              "discount": "25%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006802_fire-boltt-ninja-call-pro-plus-smart-watch-183-inch-with-bluetooth-calling-ai-voice-assistance-100-s_415.jpeg",
+              "subcategoryId": "smart_watches"
+            },
+            {
+              "id": "ls_p017",
+              "name": "Pink-Purple Gradient Saree",
+              "nameLocal": "పింక్-పర్పుల్ గ్రాడియెంట్ సారీ",
+              "price": 249.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0004658_a-pink-purple-beautifully-folded-saree-each-featuring-a-gradient-or-ombre-effect-which-gives-them-a-_415.jpeg",
+              "subcategoryId": "womens_clothing"
+            }
+          ]
+        },
+        {
+          "id": "baby_kids",
+          "name": "Baby & Kids",
+          "nameLocal": "బేబీ & పిల్లలు",
+          "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "toys", "name": "Toys", "nameLocal": "బొమ్మలు"},
+            {"id": "boys_clothing", "name": "Boys' Clothing", "nameLocal": "అబ్బాయిల దుస్తులు"},
+            {"id": "girls_clothing", "name": "Girls' Clothing", "nameLocal": "అమ్మాయిల దుస్తులు"},
+            {"id": "kids_footwear", "name": "Children's Footwear", "nameLocal": "పిల్లల పాదరక్షలు"}
+          ],
+          "products": [
+            {
+              "id": "ls_p018",
+              "name": "Walkaroo Kids Sandals WK700",
+              "nameLocal": "వాకరూ పిల్లల చెప్పులు WK700",
+              "price": 245.00,
+              "oldPrice": 249.00,
+              "discount": "2%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "kids_footwear"
+            },
+            {
+              "id": "ls_p019",
+              "name": "Walkaroo Kids Clogs WK388",
+              "nameLocal": "వాకరూ పిల్లల క్లాగ్స్ WK388",
+              "price": 205.00,
+              "oldPrice": 209.00,
+              "discount": "2%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "kids_footwear"
+            },
+            {
+              "id": "ls_p020",
+              "name": "White Jeggings",
+              "nameLocal": "వైట్ జెగ్గింగ్స్",
+              "price": 250.00,
+              "oldPrice": 299.00,
+              "discount": "16%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "girls_clothing"
+            }
+          ]
+        },
+        {
+          "id": "home_furniture",
+          "name": "Home & Furniture",
+          "nameLocal": "ఇల్లు & ఫర్నిచర్",
+          "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006670_blowhot-heavy-brass-burner-4-burner-manual-gas-stove-toughened-glass-cook-top-stainless-steel-frame-_415.jpeg",
+          "subcategories": [
+            {"id": "living_room", "name": "Living Room Furniture", "nameLocal": "లివింగ్ రూమ్ ఫర్నిచర్"},
+            {"id": "beds", "name": "Beds & Mattresses", "nameLocal": "బెడ్‌లు & మ్యాట్రెస్‌లు"},
+            {"id": "home_decor", "name": "Home Decor", "nameLocal": "హోమ్ డెకర్"},
+            {"id": "kitchen_items", "name": "Kitchen Items", "nameLocal": "కిచెన్ ఐటమ్స్"}
+          ],
+          "products": [
+            {
+              "id": "ls_p021",
+              "name": "BLOWHOT Heavy Brass 4 Burner Gas Stove",
+              "nameLocal": "BLOWHOT హెవీ బ్రాస్ 4 బర్నర్ గ్యాస్ స్టవ్",
+              "price": 6490.00,
+              "oldPrice": 12990.00,
+              "discount": "50%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006670_blowhot-heavy-brass-burner-4-burner-manual-gas-stove-toughened-glass-cook-top-stainless-steel-frame-_415.jpeg",
+              "subcategoryId": "kitchen_items"
+            },
+            {
+              "id": "ls_p022",
+              "name": "Nilkamal Sleep Lite Dual Comfort 5\" Mattress (Single)",
+              "nameLocal": "నీల్కమల్ స్లీప్ లైట్ డ్యూయల్ కంఫర్ట్ 5 ఇంచ్ (సింగిల్)",
+              "price": 4500.00,
+              "oldPrice": 5999.00,
+              "discount": "25%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006617_nilkamal-sleep-lite-dual-comfort-5-inch-mattress-single-size-72-x-30-_415.jpeg",
+              "subcategoryId": "beds"
+            },
+            {
+              "id": "ls_p023",
+              "name": "Sleepwell Ortho Mattress",
+              "nameLocal": "స్లీప్ వెల్ ఆర్థో మ్యాట్రెస్",
+              "price": 9575.00,
+              "oldPrice": 12099.00,
+              "discount": "21%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006031_sleepwell-ortho-mattress-high-density-resitec-hr-foam-medium-firm-memory-foam-breathable-fabric-doub_415.jpeg",
+              "subcategoryId": "beds"
+            },
+            {
+              "id": "ls_p024",
+              "name": "Wardrobes (Cabinets)",
+              "nameLocal": "వార్డ్‌రోబ్‌లు (కబోర్డ్‌లు)",
+              "price": 8000.00,
+              "oldPrice": 9000.00,
+              "discount": "11%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0009993_wardrobes-coboads_415.jpeg",
+              "subcategoryId": "living_room"
+            },
+            {
+              "id": "ls_p025",
+              "name": "Divine Tirupati Balaji Photo Frame",
+              "nameLocal": "దివ్య తిరుమల తిరుపతి బాలాజీ ఫోటో ఫ్రేమ్",
+              "price": 799.00,
+              "oldPrice": 1300.00,
+              "discount": "38%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0009384_divine-tirumala-tirupati-balaji-swamy-photo-frame-sri-venkateswara-srinivasa-govinda-with-golden-ala_415.png",
+              "subcategoryId": "home_decor"
+            },
+            {
+              "id": "ls_p026",
+              "name": "Nilkamal Sleep Lite Dual Comfort 5\" Mattress (Double)",
+              "nameLocal": "నీల్కమల్ స్లీప్ లైట్ డ్యూయల్ కంఫర్ట్ 5 ఇంచ్ (డబుల్)",
+              "price": 11000.00,
+              "oldPrice": 14999.00,
+              "discount": "27%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0006624_nilkamal-sleep-lite-dual-comfort-5-inch-mattress-double-size-75-x-48-x-5_415.jpeg",
+              "subcategoryId": "beds"
+            }
+          ]
+        },
+        {
+          "id": "jewelry",
+          "name": "Jewelry",
+          "nameLocal": "నగలు",
+          "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0008566_metal-pearl-studded-earrings-1pc-studs_415.png",
+          "subcategories": [
+            {"id": "artificial_jewelry", "name": "Artificial Jewelry", "nameLocal": "ఆర్టిఫిషల్ నగలు"},
+            {"id": "silver_jewelry", "name": "Silver Jewelry", "nameLocal": "వెండి నగలు"},
+            {"id": "gold_jewelry", "name": "1 Gram Gold Jewelry", "nameLocal": "1 గ్రాము బంగారు నగలు"}
+          ],
+          "products": [
+            {
+              "id": "ls_p027",
+              "name": "Metal Pearl Studded Earrings (Studs)",
+              "nameLocal": "మెటల్ పెర్ల్ స్టడెడ్ ఇయర్‌రింగ్స్",
+              "price": 10.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0008566_metal-pearl-studded-earrings-1pc-studs_415.png",
+              "subcategoryId": "artificial_jewelry"
+            },
+            {
+              "id": "ls_p028",
+              "name": "Rose Petal Flower Studs",
+              "nameLocal": "రోజ్ పెటల్ ఫ్లవర్ స్టడ్స్",
+              "price": 20.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0008574_rose-petal-flower-studs-1pc_415.png",
+              "subcategoryId": "artificial_jewelry"
+            },
+            {
+              "id": "ls_p029",
+              "name": "Gold Tone Floral Pendant Chain (Mangalsutra Style)",
+              "nameLocal": "గోల్డ్ టోన్ ఫ్లోరల్ పెండెంట్ చెయిన్",
+              "price": 250.00,
+              "oldPrice": 400.00,
+              "discount": "38%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0008577_elegant-gold-tone-floral-pendant-chain-with-multicolor-stonesmangalsutra-style-chain_415.png",
+              "subcategoryId": "gold_jewelry"
+            },
+            {
+              "id": "ls_p030",
+              "name": "Gold Plated Temple Style Chandbali Earrings",
+              "nameLocal": "గోల్డ్ ప్లేటెడ్ టెంపుల్ చంద్‌బాలీ ఇయర్‌రింగ్స్",
+              "price": 150.00,
+              "oldPrice": 250.00,
+              "discount": "40%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0008578_gold-plated-temple-style-chandbali-earrings-pair_415.png",
+              "subcategoryId": "gold_jewelry"
+            },
+            {
+              "id": "ls_p031",
+              "name": "AD Stone Necklace with Ear Rings Set",
+              "nameLocal": "AD స్టోన్ నెక్లెస్ & ఇయర్ రింగ్స్ సెట్",
+              "price": 699.00,
+              "oldPrice": 899.00,
+              "discount": "22%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0005148_ad-stone-neklace-with-ear-rings-set-for-women-bridal-jewellery-perfect-for-bride_415.jpeg",
+              "subcategoryId": "artificial_jewelry"
+            },
+            {
+              "id": "ls_p032",
+              "name": "Pink Stone Necklace & Ear Rings Set",
+              "nameLocal": "పింక్ స్టోన్ నెక్లెస్ & ఇయర్ రింగ్స్ సెట్",
+              "price": 899.00,
+              "oldPrice": 999.00,
+              "discount": "10%",
+              "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0005149_pink-stone-necklace-and-ear-rings-set-for-women-girls-for-occasions-suitable-for-all-age-groups_415.jpeg",
+              "subcategoryId": "artificial_jewelry"
+            }
+          ]
+        },
+        {
+          "id": "education",
+          "name": "Education",
+          "nameLocal": "విద్య",
+          "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "training", "name": "Training", "nameLocal": "శిక్షణ"},
+            {"id": "books", "name": "Books", "nameLocal": "పుస్తకాలు"}
+          ],
+          "products": []
+        },
+        {
+          "id": "women_beauty",
+          "name": "Women & Beauty",
+          "nameLocal": "మహిళలు మరియు అందం",
+          "image": "https://onlinestore.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "beauty_care_ls", "name": "Beauty Care", "nameLocal": "అందం సంరక్షణ"},
+            {"id": "hair_care_ls", "name": "Hair Care", "nameLocal": "జుట్టు సంరక్షణ"},
+            {"id": "face_makeup", "name": "Face Makeup", "nameLocal": "ఫేస్ మేకప్"}
+          ],
+          "products": []
+        }
+      ]
+    },
+    {
+      "id": "local_services",
+      "name": "Local Services",
+      "nameLocal": "లోకల్ సర్వీసెస్",
+      "description": "Home repair, salon, cleaning & transport services",
+      "logo": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+      "banner": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+      "baseUrl": "https://services.digitaldarsi.in",
+      "icon": "home_repair_service",
+      "color": "#9C27B0",
+      "categories": [
+        {
+          "id": "home_appliances_repair",
+          "name": "Home Appliances Repair",
+          "nameLocal": "గృహోపకరణాల మరమ్మతు",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "ac_repair", "name": "AC/Air Conditioner", "nameLocal": "AC/ఎయిర్ కండీషనర్"},
+            {"id": "washing_machine_repair", "name": "Washing Machines", "nameLocal": "వాషింగ్ మెషీన్లు"},
+            {"id": "tv_repair", "name": "Televisions", "nameLocal": "టెలివిజన్లు"},
+            {"id": "laptop_repair", "name": "Laptop & Desktops", "nameLocal": "ల్యాప్‌టాప్ & డెస్క్‌టాప్‌లు"},
+            {"id": "geyser_repair", "name": "Geyser", "nameLocal": "గీజర్"}
+          ],
+          "products": []
+        },
+        {
+          "id": "kitchen_appliances_repair",
+          "name": "Kitchen Appliances Repair",
+          "nameLocal": "వంటగది ఉపకరణాల మరమ్మతు",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "water_purifier_repair", "name": "Water Purifier", "nameLocal": "వాటర్ ప్యూరిఫయర్"},
+            {"id": "refrigerator_repair", "name": "Refrigerator", "nameLocal": "రిఫ్రిజిరేటర్"},
+            {"id": "stove_repair", "name": "Stove", "nameLocal": "స్టవ్"},
+            {"id": "microwave_repair", "name": "Microwave", "nameLocal": "మైక్రోవేవ్"}
+          ],
+          "products": []
+        },
+        {
+          "id": "mens_salon",
+          "name": "Men's Salon & Massage",
+          "nameLocal": "పురుషుల సెలూన్ & మసాజ్",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0005934_head-neck-shoulder-massage_415.png",
+          "subcategories": [
+            {"id": "salon_men", "name": "Salon for Men", "nameLocal": "పురుషుల సెలూన్"},
+            {"id": "massage_men", "name": "Massage for Men", "nameLocal": "పురుషుల మసాజ్"}
+          ],
+          "products": [
+            {
+              "id": "sv_p001",
+              "name": "Head, Neck & Shoulder Massage",
+              "nameLocal": "తల, మెడ & భుజం మసాజ్",
+              "price": 298.00,
+              "oldPrice": 349.00,
+              "discount": "15%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005934_head-neck-shoulder-massage_415.png",
+              "subcategoryId": "massage_men"
+            },
+            {
+              "id": "sv_p002",
+              "name": "Haircut for Men",
+              "nameLocal": "పురుషులకు హెయిర్‌కట్",
+              "price": 259.00,
+              "oldPrice": 299.00,
+              "discount": "14%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007607_haircut-for-men_415.png",
+              "subcategoryId": "salon_men"
+            },
+            {
+              "id": "sv_p003",
+              "name": "Neck & Shoulder Massage",
+              "nameLocal": "మెడ & భుజం మసాజ్",
+              "price": 199.00,
+              "oldPrice": 249.00,
+              "discount": "21%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005935_neck-shoulder-massage_415.png",
+              "subcategoryId": "massage_men"
+            },
+            {
+              "id": "sv_p004",
+              "name": "Haircut for Kids",
+              "nameLocal": "పిల్లలకు హెయిర్‌కట్",
+              "price": 60.00,
+              "oldPrice": 80.00,
+              "discount": "25%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007611_haircut-for-kids_415.png",
+              "subcategoryId": "salon_men"
+            },
+            {
+              "id": "sv_p005",
+              "name": "Head Massage",
+              "nameLocal": "తల మసాజ్",
+              "price": 109.00,
+              "oldPrice": 149.00,
+              "discount": "27%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005936_head-massage_415.png",
+              "subcategoryId": "massage_men"
+            }
+          ]
+        },
+        {
+          "id": "womens_salon",
+          "name": "Women's Salon & Spa",
+          "nameLocal": "మహిళల సెలూన్ & స్పా",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0005985_basic-makeup_415.png",
+          "subcategories": [
+            {"id": "salon_women", "name": "Salon for Women", "nameLocal": "మహిళల సెలూన్"},
+            {"id": "spa_women", "name": "Spa for Women", "nameLocal": "మహిళల స్పా"},
+            {"id": "makeup_styling", "name": "Makeup & Styling", "nameLocal": "మేకప్ & స్టైలింగ్"}
+          ],
+          "products": [
+            {
+              "id": "sv_p006",
+              "name": "Basic Makeup",
+              "nameLocal": "ప్రాథమిక అలంకరణ",
+              "price": 1599.00,
+              "oldPrice": 1600.00,
+              "discount": "1%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005985_basic-makeup_415.png",
+              "subcategoryId": "makeup_styling"
+            },
+            {
+              "id": "sv_p007",
+              "name": "Hair Colour/Mehendi (Application Only)",
+              "nameLocal": "జుట్టు రంగు/మెహందీ (అప్లికేషన్ మాత్రమే)",
+              "price": 249.00,
+              "oldPrice": 299.00,
+              "discount": "17%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005965_hair-colourmehendi-only-application_415.png",
+              "subcategoryId": "salon_women"
+            },
+            {
+              "id": "sv_p008",
+              "name": "Head Massage (Women)",
+              "nameLocal": "తల మసాజ్ (మహిళలు)",
+              "price": 349.00,
+              "oldPrice": 350.00,
+              "discount": "1%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005974_head-massage_415.png",
+              "subcategoryId": "spa_women"
+            },
+            {
+              "id": "sv_p009",
+              "name": "Makeup & Hair Styling",
+              "nameLocal": "మేకప్ & హెయిర్ స్టైలింగ్",
+              "price": 1599.00,
+              "oldPrice": 1600.00,
+              "discount": "1%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005990_makeup-hairstyling_415.png",
+              "subcategoryId": "makeup_styling"
+            },
+            {
+              "id": "sv_p010",
+              "name": "Hair Straightening",
+              "nameLocal": "హెయిర్ స్ట్రెయిటెనింగ్",
+              "price": 499.00,
+              "oldPrice": 500.00,
+              "discount": "1%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005975_hair-straightening_415.png",
+              "subcategoryId": "salon_women"
+            },
+            {
+              "id": "sv_p011",
+              "name": "Makeup Only",
+              "nameLocal": "అలంకరణ మాత్రమే",
+              "price": 1299.00,
+              "oldPrice": 1300.00,
+              "discount": "1%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005994_makeup-only_415.png",
+              "subcategoryId": "makeup_styling"
+            }
+          ]
+        },
+        {
+          "id": "home_repair",
+          "name": "Home Repair & Installations",
+          "nameLocal": "ఇంటి మరమ్మతు & ఇన్‌స్టాలేషన్లు",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0005812_bed-support-repair_415.jpeg",
+          "subcategories": [
+            {"id": "electrician", "name": "Electrician", "nameLocal": "ఎలక్ట్రీషియన్"},
+            {"id": "plumber", "name": "Plumber", "nameLocal": "ప్లంబర్"},
+            {"id": "carpenter", "name": "Carpenter", "nameLocal": "వడ్రంగి"},
+            {"id": "painter", "name": "Painter", "nameLocal": "పెయింటర్"},
+            {"id": "welder", "name": "Welder", "nameLocal": "వెల్డర్"},
+            {"id": "renovation", "name": "Renovation Works", "nameLocal": "నవీకరణ పనులు"}
+          ],
+          "products": [
+            {
+              "id": "sv_p012",
+              "name": "Bed Support Repair",
+              "nameLocal": "బెడ్ సపోర్ట్ రిపేర్",
+              "price": 319.00,
+              "oldPrice": 349.00,
+              "discount": "9%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005812_bed-support-repair_415.jpeg",
+              "subcategoryId": "carpenter"
+            },
+            {
+              "id": "sv_p013",
+              "name": "Concrete Breaking",
+              "nameLocal": "కాంక్రీట్ బ్రేకింగ్",
+              "price": 2500.00,
+              "oldPrice": 3000.00,
+              "discount": "17%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007620_concrete-breaking_415.png",
+              "subcategoryId": "renovation"
+            },
+            {
+              "id": "sv_p014",
+              "name": "Full Home Paint Work (Per Unit)",
+              "nameLocal": "పూర్తి ఇంటి పెయింట్ పని (ప్రతి యూనిట్)",
+              "price": 4000.00,
+              "oldPrice": 5000.00,
+              "discount": "20%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007619_full-home-paint-work-per-unit-_415.png",
+              "subcategoryId": "painter"
+            },
+            {
+              "id": "sv_p015",
+              "name": "Zinc Pipe Gate Work (Per 1kg)",
+              "nameLocal": "జింక్ పైప్ గేట్ వర్క్ (ప్రతి 1 కిలో)",
+              "price": 115.00,
+              "oldPrice": 120.00,
+              "discount": "5%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007107_zinc-pipe-gate-work-per-1kg_415.png",
+              "subcategoryId": "welder"
+            },
+            {
+              "id": "sv_p016",
+              "name": "Bed Legs/Headboard Repair",
+              "nameLocal": "బెడ్ లెగ్స్/హెడ్‌బోర్డ్ రిపేర్",
+              "price": 199.00,
+              "oldPrice": 299.00,
+              "discount": "34%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0005813_bed-legsheadboard-repair_415.png",
+              "subcategoryId": "carpenter"
+            },
+            {
+              "id": "sv_p017",
+              "name": "Breaking Down Doors and Windows",
+              "nameLocal": "తలుపులు & కిటికీల తొలగింపు",
+              "price": 300.00,
+              "oldPrice": 500.00,
+              "discount": "40%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007621_breaking-down-doors-and-windows_415.png",
+              "subcategoryId": "renovation"
+            }
+          ]
+        },
+        {
+          "id": "cleaning_pest_control",
+          "name": "Cleaning & Pest Control",
+          "nameLocal": "శుభ్రపరచడం & పెస్ట్ కంట్రోల్",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0007774_full-home-cleaning_415.png",
+          "subcategories": [
+            {"id": "full_home_cleaning", "name": "Full Home Cleaning", "nameLocal": "పూర్తి ఇంటి శుభ్రపరచడం"},
+            {"id": "bathroom_cleaning", "name": "Bathroom & Kitchen Cleaning", "nameLocal": "బాత్రూమ్ & కిచెన్ శుభ్రపరచడం"},
+            {"id": "pest_control", "name": "Pest Control", "nameLocal": "పెస్ట్ కంట్రోల్"}
+          ],
+          "products": [
+            {
+              "id": "sv_p018",
+              "name": "Bathroom Cleaning",
+              "nameLocal": "బాత్రూమ్ శుభ్రపరచడం",
+              "price": 400.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007775_bathroom-cleaning_415.png",
+              "subcategoryId": "bathroom_cleaning"
+            },
+            {
+              "id": "sv_p019",
+              "name": "Full Home Cleaning",
+              "nameLocal": "పూర్తి ఇంటి శుభ్రపరచడం",
+              "price": 500.00,
+              "oldPrice": null,
+              "discount": null,
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007774_full-home-cleaning_415.png",
+              "subcategoryId": "full_home_cleaning"
+            },
+            {
+              "id": "sv_p020",
+              "name": "Water Tank Cleaning",
+              "nameLocal": "నీటి ట్యాంక్ శుభ్రపరచడం",
+              "price": 300.00,
+              "oldPrice": 350.00,
+              "discount": "15%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0007781_water-tank-cleaning_415.png",
+              "subcategoryId": "full_home_cleaning"
+            }
+          ]
+        },
+        {
+          "id": "transport_services",
+          "name": "Transport Services",
+          "nameLocal": "రవాణా సేవలు",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "auto_services", "name": "Auto Rickshaw Services", "nameLocal": "ఆటో రిక్షా సేవలు"}
+          ],
+          "products": [
+            {
+              "id": "sv_p021",
+              "name": "Local Goods Service (Darsi Local Only)",
+              "nameLocal": "లోకల్ గూడ్స్ సర్వీస్ (దర్శి లోకల్ మాత్రమే)",
+              "price": 149.00,
+              "oldPrice": 250.00,
+              "discount": "41%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "auto_services"
+            },
+            {
+              "id": "sv_p022",
+              "name": "Non-Local 1 Trip (Rs.18 per km)",
+              "nameLocal": "నాన్ లోకల్ 1 ట్రిప్ (కి.మీ.కు Rs.18)",
+              "price": 18.00,
+              "oldPrice": 20.00,
+              "discount": "10%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "auto_services"
+            },
+            {
+              "id": "sv_p023",
+              "name": "Local Darsi Only",
+              "nameLocal": "లోకల్ దర్శి మాత్రమే",
+              "price": 99.00,
+              "oldPrice": 150.00,
+              "discount": "34%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "auto_services"
+            },
+            {
+              "id": "sv_p024",
+              "name": "Non-Local Darsi (Rs.15 per km)",
+              "nameLocal": "నాన్ లోకల్ దర్శి (కి.మీ.కు Rs.15)",
+              "price": 15.00,
+              "oldPrice": 20.00,
+              "discount": "25%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "auto_services"
+            },
+            {
+              "id": "sv_p025",
+              "name": "Canvas Local Darsi (6AM to 6PM)",
+              "nameLocal": "కాన్వాస్ లోకల్ దర్శి (6AM to 6PM)",
+              "price": 1700.00,
+              "oldPrice": 2000.00,
+              "discount": "15%",
+              "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+              "subcategoryId": "auto_services"
+            }
+          ]
+        },
+        {
+          "id": "mineral_water",
+          "name": "Mineral Water Supply",
+          "nameLocal": "మినరల్ వాటర్ సప్లై",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [],
+          "products": []
+        },
+        {
+          "id": "painting_waterproofing",
+          "name": "Painting & Waterproofing",
+          "nameLocal": "పెయింటింగ్ & వాటర్‌ప్రూఫింగ్",
+          "image": "https://services.digitaldarsi.in/images/thumbs/0002046_storelogo.png",
+          "subcategories": [
+            {"id": "full_home_painting", "name": "Full Home Painting", "nameLocal": "పూర్తి ఇంటి పెయింటింగ్"},
+            {"id": "few_walls", "name": "Few Walls & Rooms", "nameLocal": "కొన్ని గోడలు & గదులు"}
+          ],
+          "products": []
+        }
+      ]
+    }
+  ]
+}
