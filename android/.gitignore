@@ -1,8 +1,8 @@
-# Flutter/Dart
+# Flutter
 .dart_tool/
 build/
-.flutter-plugins-dependencies
 .metadata
+.flutter-plugins-dependencies
 
 # Android
 android/.gradle/
@@ -17,5 +17,5 @@ ios/Pods/
 *.iml
 
 # Misc
-*.log
 .claude/
+*.log
