@@ -1,7 +1,6 @@
 # Digital Darsi App
 
-A modern Flutter learning application built with the same architecture as trice-consumer-app.
-
+A modern Flutter application for finding the local stores near you.!
 ## Features
 
 - ✅ Splash Screen with app branding
