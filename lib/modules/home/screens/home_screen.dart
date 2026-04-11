@@ -662,9 +662,9 @@ class _HomePageState extends State<_HomePage> {
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        childAspectRatio: 0.68,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 0.64,
       ),
       itemCount: _products.length,
       itemBuilder: (context, index) {
@@ -683,124 +683,254 @@ class _ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasDiscount = product.discountPercent > 0;
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderColor),
+        border: Border.all(
+          color: AppColors.borderColor.withValues(alpha: 0.6),
+          width: 0.8,
+        ),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Image
+          // ── Image Section ──
           Expanded(
-            flex: 3,
-            child: Stack(
-              children: [
-                ClipRRect(
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(12)),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: product.baseImage != null
-                        ? CachedNetworkImage(
-                            imageUrl: product.baseImage!,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(
-                              color: Colors.grey[100],
-                              child: const Center(
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            ),
-                            errorWidget: (_, url, error) {
-                              debugPrint('[IMG] Failed to load: $url — $error');
-                              return Container(
-                                color: Colors.grey[100],
-                                child: const Center(
-                                  child: Icon(Icons.broken_image_outlined,
-                                      size: 40,
-                                      color: AppColors.secondaryTextColor),
+            flex: 5,
+            child: Container(
+              width: double.infinity,
+              color: const Color(0xFFF5F5F5),
+              child: Stack(
+                children: [
+                  // Product image — centered, no stretch
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: product.baseImage != null
+                          ? CachedNetworkImage(
+                              imageUrl: product.baseImage!,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.center,
+                              placeholder: (_, __) => Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.primaryColor
+                                        .withValues(alpha: 0.5),
+                                  ),
                                 ),
-                              );
-                            },
-                          )
-                        : Container(
-                            color: Colors.grey[100],
-                            child: const Center(
-                              child: Icon(Icons.image_outlined,
-                                  size: 40, color: AppColors.borderColor),
+                              ),
+                              errorWidget: (_, url, error) {
+                                debugPrint(
+                                    '[IMG] Failed to load: $url — $error');
+                                return const Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 32,
+                                  color: AppColors.secondaryTextColor,
+                                );
+                              },
+                            )
+                          : const Icon(
+                              Icons.image_outlined,
+                              size: 32,
+                              color: AppColors.borderColor,
                             ),
-                          ),
+                    ),
                   ),
-                ),
-                if (product.discountPercent > 0)
-                  Positioned(
-                    top: 6,
-                    left: 6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.red,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '${product.discountPercent}% OFF',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+
+                  // Discount badge — top-left ribbon style
+                  if (hasDiscount)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFE53935),
+                          borderRadius: BorderRadius.only(
+                            topRight: Radius.circular(4),
+                            bottomRight: Radius.circular(4),
+                          ),
+                        ),
+                        child: Text(
+                          '${product.discountPercent}% OFF',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
+
+                  // Wishlist heart button — top right
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.favorite_border,
+                        size: 16,
+                        color: AppColors.secondaryTextColor,
+                      ),
+                    ),
                   ),
-              ],
+
+                  // Out of stock overlay
+                  if (!product.inStock)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.white.withValues(alpha: 0.7),
+                        alignment: Alignment.center,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[800],
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'OUT OF STOCK',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
 
-          // Details
+          // ── Details Section ──
           Expanded(
-            flex: 2,
+            flex: 3,
             child: Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    product.name,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textColor,
+                  // Product name
+                  Flexible(
+                    child: Text(
+                      product.name,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textColor,
+                        height: 1.3,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  const Spacer(),
+
+                  const SizedBox(height: 6),
+
+                  // Price + Add button row
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
-                        '₹${product.effectivePrice.toStringAsFixed(0)}',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryColor,
+                      // Price column
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  '\u20B9${product.effectivePrice.toStringAsFixed(0)}',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textColor,
+                                  ),
+                                ),
+                                if (product.oldPrice != null) ...[
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      '\u20B9${product.oldPrice!.toStringAsFixed(0)}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.secondaryTextColor,
+                                        decoration: TextDecoration.lineThrough,
+                                        decorationColor:
+                                            AppColors.secondaryTextColor,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (hasDiscount)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  '${product.discountPercent}% off',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF388E3C),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      if (product.oldPrice != null) ...[
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            '₹${product.oldPrice!.toStringAsFixed(0)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.secondaryTextColor,
-                              decoration: TextDecoration.lineThrough,
+
+                      // Add button
+                      SizedBox(
+                        height: 30,
+                        child: Material(
+                          color: AppColors.primaryColor,
+                          borderRadius: BorderRadius.circular(8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {},
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Center(
+                                child: Text(
+                                  'ADD',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
                             ),
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ],

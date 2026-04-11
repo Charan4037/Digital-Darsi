@@ -3,7 +3,8 @@
     "allow": [
       "Bash(flutter analyze:*)",
       "Bash(mysql:*)",
-      "Bash(dotnet:*)"
+      "Bash(dotnet:*)",
+      "Bash(dart analyze:*)"
     ]
   }
 }
