@@ -1,26 +1,15 @@
-# Flutter/Dart
+# Flutter
 .dart_tool/
-.packages
-.pub/
 build/
+.metadata
+.flutter-plugins-dependencies
 
 # Android
 android/.gradle/
-android/app/build/
 android/local.properties
 
 # iOS
 ios/Pods/
-ios/.symlinks/
-ios/Flutter/
-ios/Runner.xcworkspace/
-
-# macOS
-macos/Pods/
-
-# Linux/Windows
-linux/flutter/ephemeral/
-windows/flutter/ephemeral/
 
 # IDE
 .idea/
@@ -28,9 +17,5 @@ windows/flutter/ephemeral/
 *.iml
 
 # Misc
-*.log
-*.lock
-.DS_Store
-.flutter-plugins-dependencies
-.metadata
 .claude/
+*.log
