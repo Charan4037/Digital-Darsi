@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../cart/bloc/cart_bloc.dart';
+import '../../cart/bloc/cart_event.dart';
+import '../../cart/bloc/cart_state.dart';
+import '../../cart/screens/cart_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -17,7 +23,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   final PageController _pageController = PageController();
-  int _cartItemCount = 3;
 
   @override
   void dispose() {
@@ -25,70 +30,111 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  static const int _cartTabIndex = 2;
+
   void _onTabTapped(int index) {
     setState(() {
       _currentIndex = index;
     });
     _pageController.jumpToPage(index);
+    // Note: CartLoadRequested is dispatched from onPageChanged, not here,
+    // to avoid double-firing the reload on a single tab tap.
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
-      body: PageView(
-        controller: _pageController,
-        onPageChanged: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
-        },
-        children: const [
-          _HomePage(),
-          _CategoriesPage(),
-          _CartPage(),
-          ProfileScreen(),
+      body: MultiBlocListener(
+        listeners: [
+          BlocListener<CartBloc, CartState>(
+            listenWhen: (p, c) =>
+                p.errorMessage != c.errorMessage && c.errorMessage != null,
+            listener: (context, state) {
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  content: Text(state.errorMessage ?? 'Something went wrong'),
+                  backgroundColor: AppColors.errorColor,
+                  behavior: SnackBarBehavior.floating,
+                ));
+            },
+          ),
+          BlocListener<CartBloc, CartState>(
+            listenWhen: (p, c) => p.lastActionId != c.lastActionId,
+            listener: (context, state) {
+              final msg = state.lastActionMessage;
+              if (msg == null || msg.isEmpty) return;
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  content: Text(msg),
+                  duration: const Duration(seconds: 2),
+                  behavior: SnackBarBehavior.floating,
+                ));
+            },
+          ),
         ],
+        child: PageView(
+          controller: _pageController,
+          onPageChanged: (index) {
+            setState(() {
+              _currentIndex = index;
+            });
+            if (index == _cartTabIndex) {
+              context.read<CartBloc>().add(const CartLoadRequested());
+            }
+          },
+          children: const [
+            _HomePage(),
+            _CategoriesPage(),
+            CartScreen(),
+            ProfileScreen(),
+          ],
+        ),
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: AppColors.surfaceColor,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 10,
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 12,
               offset: const Offset(0, -2),
             ),
           ],
         ),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildBottomNavItem(
                   icon: Icons.home_outlined,
-                  activeIcon: Icons.home,
+                  activeIcon: Icons.home_rounded,
                   label: StringConstants.home,
                   index: 0,
                 ),
                 _buildBottomNavItem(
-                  icon: Icons.category_outlined,
-                  activeIcon: Icons.category,
+                  icon: Icons.grid_view_outlined,
+                  activeIcon: Icons.grid_view_rounded,
                   label: StringConstants.categories,
                   index: 1,
                 ),
-                _buildBottomNavItem(
-                  icon: Icons.shopping_cart_outlined,
-                  activeIcon: Icons.shopping_cart,
-                  label: StringConstants.cart,
-                  index: 2,
-                  badgeCount: _cartItemCount,
+                BlocBuilder<CartBloc, CartState>(
+                  buildWhen: (p, c) => p.itemCount != c.itemCount,
+                  builder: (context, state) => _buildBottomNavItem(
+                    icon: Icons.shopping_bag_outlined,
+                    activeIcon: Icons.shopping_bag_rounded,
+                    label: StringConstants.cart,
+                    index: 2,
+                    badgeCount: state.itemCount,
+                  ),
                 ),
                 _buildBottomNavItem(
-                  icon: Icons.person_outline,
-                  activeIcon: Icons.person,
+                  icon: Icons.person_outline_rounded,
+                  activeIcon: Icons.person_rounded,
                   label: StringConstants.profile,
                   index: 3,
                 ),
@@ -111,14 +157,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return GestureDetector(
       onTap: () => _onTabTapped(index),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isActive
-              ? AppColors.primaryColor.withValues(alpha: 0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 64,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -144,15 +185,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         : AppColors.secondaryTextColor,
                     size: 24,
                   ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11,
                 color: isActive
                     ? AppColors.primaryColor
                     : AppColors.secondaryTextColor,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -172,7 +213,7 @@ class _HomePage extends StatefulWidget {
   _HomePageState createState() => _HomePageState();
 }
 
-class _HomePageState extends State<_HomePage> {
+class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   final ApiService _api = ApiService();
 
   List<CategoryModel> _mainCategories = [];
@@ -185,10 +226,60 @@ class _HomePageState extends State<_HomePage> {
   bool _loadingProducts = false;
   String? _productError;
 
+  // Theme animation
+  late AnimationController _themeAnimController;
+  late Animation<Color?> _primaryColorAnim;
+  late Animation<Color?> _primaryDarkColorAnim;
+  CategoryTheme _currentTheme = CategoryTheme.themes[0];
+
   @override
   void initState() {
     super.initState();
+    _themeAnimController = AnimationController(
+      duration: const Duration(milliseconds: 400),
+      vsync: this,
+    );
+    _primaryColorAnim = ColorTween(
+      begin: _currentTheme.primary,
+      end: _currentTheme.primary,
+    ).animate(CurvedAnimation(
+      parent: _themeAnimController,
+      curve: Curves.easeInOut,
+    ));
+    _primaryDarkColorAnim = ColorTween(
+      begin: _currentTheme.primaryDark,
+      end: _currentTheme.primaryDark,
+    ).animate(CurvedAnimation(
+      parent: _themeAnimController,
+      curve: Curves.easeInOut,
+    ));
     _loadMainCategories();
+  }
+
+  @override
+  void dispose() {
+    _themeAnimController.dispose();
+    super.dispose();
+  }
+
+  void _animateToTheme(CategoryTheme newTheme) {
+    _primaryColorAnim = ColorTween(
+      begin: _currentTheme.primary,
+      end: newTheme.primary,
+    ).animate(CurvedAnimation(
+      parent: _themeAnimController,
+      curve: Curves.easeInOut,
+    ));
+    _primaryDarkColorAnim = ColorTween(
+      begin: _currentTheme.primaryDark,
+      end: newTheme.primaryDark,
+    ).animate(CurvedAnimation(
+      parent: _themeAnimController,
+      curve: Curves.easeInOut,
+    ));
+    _themeAnimController.forward(from: 0).then((_) {
+      _currentTheme = newTheme;
+    });
   }
 
   Future<void> _loadMainCategories() async {
@@ -214,6 +305,9 @@ class _HomePageState extends State<_HomePage> {
   }
 
   void _onMainCategorySelected(int index) {
+    if (index == _selectedMainCategoryIndex && _subCategories.isNotEmpty) return;
+    final newTheme = CategoryTheme.getTheme(index);
+    _animateToTheme(newTheme);
     setState(() {
       _selectedMainCategoryIndex = index;
       _subCategories = _mainCategories[index].children;
@@ -227,9 +321,9 @@ class _HomePageState extends State<_HomePage> {
       _productError = null;
     });
     try {
-      final response = await _api.getCategoryProducts(categoryId, limit: 20);
+      final products = await _api.getAllCategoryProducts(categoryId);
       setState(() {
-        _products = response.products;
+        _products = products;
         _loadingProducts = false;
       });
     } catch (e) {
@@ -243,201 +337,234 @@ class _HomePageState extends State<_HomePage> {
   IconData _getStoreIcon(String? slug) {
     switch (slug) {
       case 'build-store':
-        return Icons.construction;
+        return Icons.construction_rounded;
       case 'food-store':
-        return Icons.restaurant;
+        return Icons.restaurant_rounded;
       case 'local-store':
-        return Icons.store;
+        return Icons.storefront_rounded;
       case 'local-services':
-        return Icons.home_repair_service;
+        return Icons.home_repair_service_rounded;
       default:
-        return Icons.category;
+        return Icons.category_rounded;
     }
-  }
-
-  Color _getStoreColor(int index) {
-    const colors = [
-      Color(0xFFFF6B35),
-      Color(0xFF4CAF50),
-      Color(0xFF2196F3),
-      Color(0xFF9C27B0),
-    ];
-    return colors[index % colors.length];
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          // Fixed header area
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return AnimatedBuilder(
+      animation: _themeAnimController,
+      builder: (context, _) {
+        final primaryColor = _primaryColorAnim.value ?? _currentTheme.primary;
+        final primaryDark =
+            _primaryDarkColorAnim.value ?? _currentTheme.primaryDark;
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+          ),
+          child: Column(
+            children: [
+              // ── THEMED HEADER ──
+              _buildHeader(primaryColor, primaryDark),
+
+              // ── SCROLLABLE BODY ──
+              Expanded(
+                child: RefreshIndicator(
+                  color: primaryColor,
+                  onRefresh: _loadMainCategories,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
                     children: [
-                      const Text(
-                        'Digital Darsi',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textColor,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Find the best deals for you',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.secondaryTextColor,
-                        ),
-                      ),
+                      if (_subCategories.isNotEmpty)
+                        _buildSubCategoriesGrid(primaryColor),
+                      _buildProductsSection(primaryColor),
+                      const SizedBox(height: 24),
                     ],
                   ),
                 ),
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.notifications_outlined,
-                    color: AppColors.primaryColor,
-                    size: 22,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Search Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderColor),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.search,
-                      color: AppColors.secondaryTextColor),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      StringConstants.searchProducts,
-                      style: TextStyle(
-                        color: AppColors.secondaryTextColor,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
-                  const Icon(Icons.tune,
-                      color: AppColors.secondaryTextColor, size: 20),
-                ],
-              ),
-            ),
+            ],
           ),
+        );
+      },
+    );
+  }
 
-          const SizedBox(height: 16),
-
-          // Main Category Tabs
-          _buildMainCategoryTabs(),
-
-          const SizedBox(height: 4),
-
-          // Scrollable content
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _loadMainCategories,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  // ═══════════════════════════════════════════════════════════
+  //  HEADER  — location / search / store tabs
+  // ═══════════════════════════════════════════════════════════
+  Widget _buildHeader(Color primaryColor, Color primaryDark) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [primaryDark, primaryColor],
+        ),
+        borderRadius: const BorderRadius.only(
+          bottomLeft: Radius.circular(20),
+          bottomRight: Radius.circular(20),
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── Location row ──
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 12, 0),
+                child: Row(
                   children: [
-                    const SizedBox(height: 12),
-
-                    // Sub Categories
-                    if (_subCategories.isNotEmpty) ...[
-                      _buildSectionHeader('Sub Categories', null),
-                      const SizedBox(height: 10),
-                      _buildSubCategoriesGrid(),
-                      const SizedBox(height: 20),
-                    ],
-
-                    // Products
-                    _buildSectionHeader(
-                      _mainCategories.isNotEmpty
-                          ? '${_mainCategories[_selectedMainCategoryIndex].name} Products'
-                          : 'Products',
-                      null,
+                    const Icon(Icons.location_on_rounded,
+                        color: Colors.white, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {},
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Delivery in 15 mins',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Color(0xBBFFFFFF),
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Home — Select address',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    color: Colors.white,
+                                    size: 18),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    _buildProductsSection(),
-
-                    const SizedBox(height: 24),
+                    _headerIcon(Icons.notifications_none_rounded),
+                    const SizedBox(width: 6),
+                    _headerIcon(Icons.person_outline_rounded),
                   ],
                 ),
               ),
-            ),
+
+              const SizedBox(height: 12),
+
+              // ── Search bar (white) ──
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: GestureDetector(
+                  onTap: () {},
+                  child: Container(
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search_rounded,
+                            color: primaryColor, size: 22),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Search products, brands & more',
+                            style: TextStyle(
+                              color: AppColors.secondaryTextColor,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        Container(
+                            width: 1,
+                            height: 20,
+                            color: AppColors.borderColor),
+                        const SizedBox(width: 10),
+                        Icon(Icons.mic_none_rounded,
+                            color: primaryColor, size: 20),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // ── Store tabs (horizontal pill chips) ──
+              _buildStoreTabs(primaryColor),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildMainCategoryTabs() {
+  Widget _headerIcon(IconData icon) {
+    return GestureDetector(
+      onTap: () {},
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: Colors.white, size: 20),
+      ),
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  //  STORE TABS  — horizontal pill chips
+  // ═══════════════════════════════════════════════════════════
+  Widget _buildStoreTabs(Color primaryColor) {
     if (_loadingCategories) {
       return const SizedBox(
-        height: 56,
+        height: 38,
         child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
+            child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white))),
       );
     }
-
     if (_categoryError != null) {
       return SizedBox(
-        height: 56,
+        height: 38,
         child: Center(
           child: GestureDetector(
             onTap: _loadMainCategories,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.refresh, size: 18, color: AppColors.errorColor),
-                const SizedBox(width: 6),
-                Text(
-                  'Tap to retry',
-                  style: TextStyle(
-                    color: AppColors.errorColor,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
+            child: const Text('Tap to retry',
+                style: TextStyle(color: Colors.white, fontSize: 13)),
           ),
         ),
       );
     }
 
     return SizedBox(
-      height: 56,
+      height: 38,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -446,46 +573,38 @@ class _HomePageState extends State<_HomePage> {
         itemBuilder: (context, index) {
           final cat = _mainCategories[index];
           final isSelected = index == _selectedMainCategoryIndex;
-          final color = _getStoreColor(index);
 
           return GestureDetector(
             onTap: () => _onMainCategorySelected(index),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: isSelected ? color : AppColors.surfaceColor,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? color : AppColors.borderColor,
-                  width: isSelected ? 1.5 : 1,
-                ),
-                boxShadow: isSelected
-                    ? [
-                        BoxShadow(
-                          color: color.withValues(alpha: 0.3),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        )
-                      ]
-                    : null,
+                color:
+                    isSelected ? Colors.white : Colors.white.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(20),
               ),
+              alignment: Alignment.center,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     _getStoreIcon(cat.slug),
-                    size: 20,
-                    color: isSelected ? Colors.white : color,
+                    size: 18,
+                    color: isSelected
+                        ? primaryColor
+                        : Colors.white,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Text(
                     cat.name,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w500,
-                      color: isSelected ? Colors.white : AppColors.textColor,
+                      color: isSelected
+                          ? primaryColor
+                          : Colors.white,
                     ),
                   ),
                 ],
@@ -497,189 +616,261 @@ class _HomePageState extends State<_HomePage> {
     );
   }
 
-  Widget _buildSectionHeader(String title, String? actionText) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textColor,
-            ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (actionText != null)
-          Text(
-            actionText,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primaryColor,
-            ),
-          ),
-      ],
-    );
-  }
+  // ═══════════════════════════════════════════════════════════
+  //  SUB-CATEGORIES GRID
+  // ═══════════════════════════════════════════════════════════
+  static const List<Color> _tileBgColors = [
+    Color(0xFFFFF3E0),
+    Color(0xFFE8F5E9),
+    Color(0xFFE3F2FD),
+    Color(0xFFFCE4EC),
+    Color(0xFFF3E5F5),
+    Color(0xFFFFF8E1),
+    Color(0xFFE0F2F1),
+    Color(0xFFEDE7F6),
+    Color(0xFFFBE9E7),
+    Color(0xFFE8EAF6),
+    Color(0xFFF1F8E9),
+    Color(0xFFFFECB3),
+  ];
 
-  Widget _buildSubCategoriesGrid() {
-    return SizedBox(
-      height: 100,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _subCategories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
-        itemBuilder: (context, index) {
-          final sub = _subCategories[index];
-          final color = _getStoreColor(_selectedMainCategoryIndex);
-          return GestureDetector(
-            onTap: () => _loadProducts(sub.id),
-            child: SizedBox(
-              width: 80,
-              child: Column(
-                children: [
-                  Container(
-                    width: 58,
-                    height: 58,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: color.withValues(alpha: 0.2),
-                      ),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(15),
-                      child: sub.logoPath != null
-                          ? CachedNetworkImage(
-                              imageUrl: sub.logoPath!,
-                              fit: BoxFit.cover,
-                              placeholder: (_, __) => Icon(
-                                Icons.image_outlined,
-                                color: color,
-                                size: 26,
-                              ),
-                              errorWidget: (_, __, ___) => Icon(
-                                Icons.category,
-                                color: color,
-                                size: 26,
-                              ),
-                            )
-                          : Icon(
-                              Icons.category,
-                              color: color,
-                              size: 26,
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    sub.name,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textColor,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildSubCategoriesGrid(Color primaryColor) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    // 4 columns, 16px side padding, 10px gap between items
+    final tileWidth = (screenWidth - 32 - 30) / 4; // ~78px on a 360 screen
+    final tileHeight = tileWidth + 30; // tile image + 30 for text
+    final itemCount = _subCategories.length > 8 ? 8 : _subCategories.length;
+    final rowCount = (itemCount / 4).ceil();
+    final gridHeight = rowCount * tileHeight + (rowCount - 1) * 10;
 
-  Widget _buildProductsSection() {
-    if (_loadingProducts) {
-      return const SizedBox(
-        height: 200,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    if (_productError != null) {
-      return SizedBox(
-        height: 200,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Section header
+          Row(
             children: [
-              const Icon(Icons.error_outline,
-                  size: 40, color: AppColors.secondaryTextColor),
-              const SizedBox(height: 8),
-              Text(
-                'Failed to load products',
-                style: TextStyle(color: AppColors.secondaryTextColor),
+              const Expanded(
+                child: Text(
+                  'Shop by Category',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textColor,
+                  ),
+                ),
               ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () {
-                  if (_mainCategories.isNotEmpty) {
-                    _loadProducts(
-                        _mainCategories[_selectedMainCategoryIndex].id);
-                  }
-                },
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_products.isEmpty) {
-      return SizedBox(
-        height: 200,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.inventory_2_outlined,
-                  size: 48, color: AppColors.secondaryTextColor),
-              const SizedBox(height: 8),
-              Text(
-                'No products available yet',
-                style: TextStyle(
-                  color: AppColors.secondaryTextColor,
-                  fontSize: 14,
+              GestureDetector(
+                onTap: () {},
+                child: Text(
+                  'See all >',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: primaryColor,
+                  ),
                 ),
               ),
             ],
           ),
-        ),
-      );
-    }
+          const SizedBox(height: 12),
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 0.64,
+          // Grid — fixed height to avoid overflow
+          SizedBox(
+            height: gridHeight,
+            child: GridView.builder(
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: tileHeight,
+              ),
+              itemCount: itemCount,
+              itemBuilder: (context, index) {
+                final sub = _subCategories[index];
+                final bgColor = _tileBgColors[index % _tileBgColors.length];
+
+                return GestureDetector(
+                  onTap: () => _loadProducts(sub.id),
+                  child: Column(
+                    children: [
+                      // Square tile
+                      Container(
+                        width: tileWidth,
+                        height: tileWidth,
+                        decoration: BoxDecoration(
+                          color: bgColor,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        padding: const EdgeInsets.all(10),
+                        child: sub.logoPath != null
+                            ? CachedNetworkImage(
+                                imageUrl: sub.logoPath!,
+                                fit: BoxFit.contain,
+                                placeholder: (_, __) => Icon(
+                                  Icons.image_outlined,
+                                  color: primaryColor.withValues(alpha: 0.2),
+                                  size: tileWidth * 0.4,
+                                ),
+                                errorWidget: (_, __, ___) => Icon(
+                                  Icons.category_rounded,
+                                  color: primaryColor.withValues(alpha: 0.4),
+                                  size: tileWidth * 0.45,
+                                ),
+                              )
+                            : Icon(
+                                Icons.category_rounded,
+                                color: primaryColor.withValues(alpha: 0.4),
+                                size: tileWidth * 0.45,
+                              ),
+                      ),
+                      const SizedBox(height: 4),
+                      // Name — exactly 2 lines max
+                      SizedBox(
+                        height: 26,
+                        child: Text(
+                          sub.name,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textColor,
+                            height: 1.2,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
-      itemCount: _products.length,
-      itemBuilder: (context, index) {
-        return _ProductCard(product: _products[index]);
-      },
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  //  PRODUCTS SECTION  (title + grid)
+  // ═══════════════════════════════════════════════════════════
+  Widget _buildProductsSection(Color primaryColor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Title
+          Text(
+            _mainCategories.isNotEmpty
+                ? '${_mainCategories[_selectedMainCategoryIndex].name} Products'
+                : 'Products',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Content
+          if (_loadingProducts)
+            const SizedBox(
+              height: 200,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_productError != null)
+            SizedBox(
+              height: 200,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline_rounded,
+                        size: 40, color: AppColors.secondaryTextColor),
+                    const SizedBox(height: 8),
+                    const Text('Failed to load products',
+                        style:
+                            TextStyle(color: AppColors.secondaryTextColor)),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () {
+                        if (_mainCategories.isNotEmpty) {
+                          _loadProducts(
+                              _mainCategories[_selectedMainCategoryIndex].id);
+                        }
+                      },
+                      child:
+                          Text('Retry', style: TextStyle(color: primaryColor)),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (_products.isEmpty)
+            const SizedBox(
+              height: 160,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.inventory_2_outlined,
+                        size: 40, color: AppColors.secondaryTextColor),
+                    SizedBox(height: 8),
+                    Text('No products available yet',
+                        style: TextStyle(
+                            color: AppColors.secondaryTextColor,
+                            fontSize: 14)),
+                  ],
+                ),
+              ),
+            )
+          else
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 0.65,
+              ),
+              itemCount: _products.length,
+              itemBuilder: (context, index) => _ProductCard(
+                product: _products[index],
+                accentColor: primaryColor,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-// ==================== PRODUCT CARD ====================
-
+// ═══════════════════════════════════════════════════════════
+//  PRODUCT CARD
+// ═══════════════════════════════════════════════════════════
 class _ProductCard extends StatelessWidget {
   final ProductModel product;
+  final Color accentColor;
 
-  const _ProductCard({Key? key, required this.product}) : super(key: key);
+  const _ProductCard({
+    Key? key,
+    required this.product,
+    required this.accentColor,
+  }) : super(key: key);
+
+  void _onAddToCart(BuildContext context) {
+    context
+        .read<CartBloc>()
+        .add(CartItemAdded(productId: product.id, quantity: 1));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -689,72 +880,59 @@ class _ProductCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: AppColors.borderColor.withValues(alpha: 0.6),
-          width: 0.8,
-        ),
+        border: Border.all(color: AppColors.borderColor.withValues(alpha: 0.5)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Image Section ──
+          // ── Image ──
           Expanded(
             flex: 5,
             child: Container(
               width: double.infinity,
-              color: const Color(0xFFF5F5F5),
+              color: const Color(0xFFF8F8F8),
               child: Stack(
                 children: [
-                  // Product image — centered, no stretch
                   Positioned.fill(
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(10),
                       child: product.baseImage != null
                           ? CachedNetworkImage(
                               imageUrl: product.baseImage!,
                               fit: BoxFit.contain,
-                              alignment: Alignment.center,
                               placeholder: (_, __) => Center(
                                 child: SizedBox(
-                                  width: 22,
-                                  height: 22,
+                                  width: 20,
+                                  height: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: AppColors.primaryColor
-                                        .withValues(alpha: 0.5),
+                                    color:
+                                        accentColor.withValues(alpha: 0.3),
                                   ),
                                 ),
                               ),
                               errorWidget: (_, url, error) {
-                                debugPrint(
-                                    '[IMG] Failed to load: $url — $error');
-                                return const Icon(
-                                  Icons.broken_image_outlined,
-                                  size: 32,
-                                  color: AppColors.secondaryTextColor,
-                                );
+                                debugPrint('[IMG] Failed: $url — $error');
+                                return const Icon(Icons.broken_image_outlined,
+                                    size: 28,
+                                    color: AppColors.secondaryTextColor);
                               },
                             )
-                          : const Icon(
-                              Icons.image_outlined,
-                              size: 32,
-                              color: AppColors.borderColor,
-                            ),
+                          : const Icon(Icons.image_outlined,
+                              size: 28, color: AppColors.borderColor),
                     ),
                   ),
-
-                  // Discount badge — top-left ribbon style
                   if (hasDiscount)
                     Positioned(
-                      top: 8,
+                      top: 6,
                       left: 0,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFE53935),
-                          borderRadius: BorderRadius.only(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: accentColor,
+                          borderRadius: const BorderRadius.only(
                             topRight: Radius.circular(4),
                             bottomRight: Radius.circular(4),
                           ),
@@ -762,41 +940,32 @@ class _ProductCard extends StatelessWidget {
                         child: Text(
                           '${product.discountPercent}% OFF',
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
-
-                  // Wishlist heart button — top right
                   Positioned(
                     top: 6,
                     right: 6,
                     child: Container(
-                      width: 30,
-                      height: 30,
+                      width: 28,
+                      height: 28,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 3,
                           ),
                         ],
                       ),
-                      child: const Icon(
-                        Icons.favorite_border,
-                        size: 16,
-                        color: AppColors.secondaryTextColor,
-                      ),
+                      child: const Icon(Icons.favorite_border_rounded,
+                          size: 14, color: AppColors.secondaryTextColor),
                     ),
                   ),
-
-                  // Out of stock overlay
                   if (!product.inStock)
                     Positioned.fill(
                       child: Container(
@@ -804,20 +973,16 @@ class _ProductCard extends StatelessWidget {
                         alignment: Alignment.center,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
+                              horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
                             color: Colors.grey[800],
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: const Text(
-                            'OUT OF STOCK',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
+                          child: const Text('OUT OF STOCK',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700)),
                         ),
                       ),
                     ),
@@ -826,115 +991,104 @@ class _ProductCard extends StatelessWidget {
             ),
           ),
 
-          // ── Details Section ──
-          Expanded(
-            flex: 3,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Product name
-                  Flexible(
-                    child: Text(
-                      product.name,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textColor,
-                        height: 1.3,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+          // ── Details ──
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  product.name,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textColor,
+                    height: 1.25,
                   ),
-
-                  const SizedBox(height: 6),
-
-                  // Price + Add button row
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      // Price column
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  '\u20B9${product.effectivePrice.toStringAsFixed(0)}',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textColor,
-                                  ),
-                                ),
-                                if (product.oldPrice != null) ...[
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      '\u20B9${product.oldPrice!.toStringAsFixed(0)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.secondaryTextColor,
-                                        decoration: TextDecoration.lineThrough,
-                                        decorationColor:
-                                            AppColors.secondaryTextColor,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 6),
+                // Price + ADD
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '\u20B9${product.effectivePrice.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textColor,
                             ),
-                            if (hasDiscount)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(
-                                  '${product.discountPercent}% off',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF388E3C),
-                                  ),
-                                ),
+                          ),
+                          if (product.oldPrice != null)
+                            Text(
+                              '\u20B9${product.oldPrice!.toStringAsFixed(0)}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.secondaryTextColor,
+                                decoration: TextDecoration.lineThrough,
+                                decorationColor: AppColors.secondaryTextColor,
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-
-                      // Add button
-                      SizedBox(
-                        height: 30,
-                        child: Material(
-                          color: AppColors.primaryColor,
-                          borderRadius: BorderRadius.circular(8),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {},
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 12),
-                              child: Center(
-                                child: Text(
-                                  'ADD',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.5,
-                                  ),
+                    ),
+                    BlocBuilder<CartBloc, CartState>(
+                      buildWhen: (p, c) {
+                        final wasAdding = p.addingProductId == product.id;
+                        final isAdding = c.addingProductId == product.id;
+                        return wasAdding != isAdding;
+                      },
+                      builder: (context, state) {
+                        final isAdding = state.addingProductId == product.id;
+                        final disabled = !product.inStock || isAdding;
+                        return SizedBox(
+                          height: 28,
+                          child: Material(
+                            color: disabled
+                                ? accentColor.withValues(alpha: 0.5)
+                                : accentColor,
+                            borderRadius: BorderRadius.circular(6),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: disabled
+                                  ? null
+                                  : () => _onAddToCart(context),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                                child: Center(
+                                  child: isAdding
+                                      ? const SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Text(
+                                          'ADD',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -1001,44 +1155,45 @@ class _CategoriesPageState extends State<_CategoriesPage> {
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final cat = _categories[index];
+                      final theme = CategoryTheme.getTheme(index);
                       return ExpansionTile(
                         tilePadding:
                             const EdgeInsets.symmetric(horizontal: 16),
                         childrenPadding: const EdgeInsets.only(
                             left: 32, right: 16, bottom: 8),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: AppColors.borderColor),
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                              color: theme.primary.withValues(alpha: 0.2)),
                         ),
                         collapsedShape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           side: const BorderSide(color: AppColors.borderColor),
                         ),
                         backgroundColor: AppColors.surfaceColor,
                         collapsedBackgroundColor: AppColors.surfaceColor,
                         leading: Container(
-                          width: 42,
-                          height: 42,
+                          width: 44,
+                          height: 44,
                           decoration: BoxDecoration(
-                            color: AppColors.primaryColor
-                                .withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
+                            color: theme.primary.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: cat.logoPath != null
                               ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(12),
                                   child: CachedNetworkImage(
                                     imageUrl: cat.logoPath!,
                                     fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) => const Icon(
-                                      Icons.category,
-                                      color: AppColors.primaryColor,
+                                    errorWidget: (_, __, ___) => Icon(
+                                      Icons.category_rounded,
+                                      color: theme.primary,
                                     ),
                                   ),
                                 )
-                              : const Icon(
-                                  Icons.category,
-                                  color: AppColors.primaryColor,
+                              : Icon(
+                                  Icons.category_rounded,
+                                  color: theme.primary,
                                 ),
                         ),
                         title: Text(
@@ -1051,7 +1206,7 @@ class _CategoriesPageState extends State<_CategoriesPage> {
                         ),
                         subtitle: Text(
                           '${cat.childCount} subcategories',
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 13,
                             color: AppColors.secondaryTextColor,
                           ),
@@ -1059,8 +1214,8 @@ class _CategoriesPageState extends State<_CategoriesPage> {
                         children: cat.children.map((sub) {
                           return ListTile(
                             dense: true,
-                            leading: const Icon(Icons.subdirectory_arrow_right,
-                                size: 18, color: AppColors.secondaryTextColor),
+                            leading: Icon(Icons.subdirectory_arrow_right,
+                                size: 18, color: theme.primary),
                             title: Text(
                               sub.name,
                               style: const TextStyle(fontSize: 14),
@@ -1078,190 +1233,3 @@ class _CategoriesPageState extends State<_CategoriesPage> {
   }
 }
 
-// ==================== CART PAGE ====================
-
-class _CartPage extends StatelessWidget {
-  const _CartPage({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    final cartItems = [
-      {
-        'name': 'Wireless Earbuds',
-        'price': '\u20B91,299',
-        'qty': '1',
-        'icon': Icons.headphones,
-      },
-      {
-        'name': 'Running Shoes',
-        'price': '\u20B92,199',
-        'qty': '1',
-        'icon': Icons.directions_run,
-      },
-      {
-        'name': 'Cotton T-Shirt',
-        'price': '\u20B9499',
-        'qty': '2',
-        'icon': Icons.checkroom,
-      },
-    ];
-
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              'My Cart',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textColor,
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: cartItems.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final item = cartItems[index];
-                return Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceColor,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.borderColor),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          color:
-                              AppColors.accentColor.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          item['icon'] as IconData,
-                          color: AppColors.primaryColor,
-                          size: 32,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item['name'] as String,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textColor,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              item['price'] as String,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primaryColor,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Qty: ${item['qty']}',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.secondaryTextColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline,
-                            color: AppColors.errorColor, size: 22),
-                        onPressed: () {},
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceColor,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Total (3 items)',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: AppColors.secondaryTextColor,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const Text(
-                      '\u20B94,496',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textColor,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: () {},
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryColor,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text(
-                      'Proceed to Checkout',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
