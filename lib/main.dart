@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'modules/auth/screens/splash_screen.dart';
+import 'modules/cart/bloc/cart_bloc.dart';
+import 'modules/cart/bloc/cart_event.dart';
 import 'utils/theme/app_colors.dart';
 
 void main() {
@@ -12,6 +15,13 @@ class DigitalDarsiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => CartBloc()..add(const CartLoadRequested()),
+      child: _buildApp(context),
+    );
+  }
+
+  Widget _buildApp(BuildContext context) {
     return MaterialApp(
       title: 'Digital Darsi',
       debugShowCheckedModeBanner: false,
