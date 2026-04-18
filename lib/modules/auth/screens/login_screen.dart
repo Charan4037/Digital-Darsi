@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart';
 import 'otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -17,6 +19,7 @@ class _LoginScreenState extends State<LoginScreen>
   final TextEditingController _mobileController = TextEditingController();
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
+  bool _isGuestLoading = false;
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
   late Animation<Offset> _slideAnim;
@@ -87,15 +90,34 @@ class _LoginScreenState extends State<LoginScreen>
     CoreUtils.showSnackBar(context, StringConstants.otpSent);
   }
 
+  Future<void> _continueAsGuest() async {
+    setState(() {
+      _isGuestLoading = true;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('is_logged_in', true);
+    await prefs.setBool('is_guest', true);
+    await prefs.setString('user_name', 'Guest User');
+
+    if (!mounted) return;
+
+    setState(() {
+      _isGuestLoading = false;
+    });
+
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final topPadding = MediaQuery.of(context).padding.top;
-
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       body: Container(
-        width: double.infinity,
-        height: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -107,31 +129,44 @@ class _LoginScreenState extends State<LoginScreen>
             ],
           ),
         ),
-        child: SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: screenHeight,
-            ),
-            child: Padding(
-              padding: EdgeInsets.only(top: topPadding),
-              child: Column(
-                children: [
-                  // Top section — branding
-                  SizedBox(height: screenHeight * 0.06),
-                  _buildBranding(),
-                  SizedBox(height: screenHeight * 0.04),
-
-                  // Bottom section — form card
-                  FadeTransition(
-                    opacity: _fadeAnim,
-                    child: SlideTransition(
-                      position: _slideAnim,
-                      child: _buildFormCard(context),
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final topSpace = (constraints.maxHeight * 0.06)
+                  .clamp(12.0, 48.0);
+              final midSpace = (constraints.maxHeight * 0.04)
+                  .clamp(12.0, 32.0);
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => FocusScope.of(context).unfocus(),
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      children: [
+                        SizedBox(height: topSpace),
+                        _buildBranding(),
+                        SizedBox(height: midSpace),
+                        FadeTransition(
+                          opacity: _fadeAnim,
+                          child: SlideTransition(
+                            position: _slideAnim,
+                            child: _buildFormCard(context),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -337,7 +372,7 @@ class _LoginScreenState extends State<LoginScreen>
               width: double.infinity,
               height: 52,
               child: ElevatedButton(
-                onPressed: _isLoading ? null : _sendOTP,
+                onPressed: (_isLoading || _isGuestLoading) ? null : _sendOTP,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryColor,
                   foregroundColor: Colors.white,
@@ -376,19 +411,22 @@ class _LoginScreenState extends State<LoginScreen>
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // Divider
+            // Divider with "OR"
             Row(
               children: [
                 Expanded(child: Divider(color: AppColors.borderColor)),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(
-                    'Secure & fast login',
+                    'OR',
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.secondaryTextColor.withValues(alpha: 0.6),
+                      fontWeight: FontWeight.w700,
+                      color:
+                          AppColors.secondaryTextColor.withValues(alpha: 0.6),
+                      letterSpacing: 1.2,
                     ),
                   ),
                 ),
@@ -396,7 +434,73 @@ class _LoginScreenState extends State<LoginScreen>
               ],
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+
+            // Continue as Guest Button
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: (_isLoading || _isGuestLoading)
+                    ? null
+                    : _continueAsGuest,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.textColor,
+                  backgroundColor: AppColors.backgroundColor,
+                  disabledForegroundColor:
+                      AppColors.textColor.withValues(alpha: 0.5),
+                  side: BorderSide(
+                    color: AppColors.borderColor.withValues(alpha: 0.7),
+                    width: 1.2,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  padding: EdgeInsets.zero,
+                ),
+                icon: _isGuestLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                              AppColors.textColor),
+                        ),
+                      )
+                    : const Icon(
+                        Icons.person_outline_rounded,
+                        size: 20,
+                        color: AppColors.textColor,
+                      ),
+                label: const Text(
+                  'Continue as Guest',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                    color: AppColors.textColor,
+                  ),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // Guest note
+            Center(
+              child: Text(
+                'Browse without an account — sign in anytime to save your cart and orders.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.secondaryTextColor.withValues(alpha: 0.75),
+                  height: 1.4,
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 22),
 
             // Trust indicators
             Row(
@@ -410,7 +514,7 @@ class _LoginScreenState extends State<LoginScreen>
               ],
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
 
             // Terms
             Center(

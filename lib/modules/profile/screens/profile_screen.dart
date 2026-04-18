@@ -3,8 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
+import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../auth/screens/login_screen.dart';
+import '../../orders/screens/my_orders_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({Key? key}) : super(key: key);
@@ -18,6 +20,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _mobileNumber;
   String? _email;
   String? _profileImage;
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -26,13 +30,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadUserData() async {
-    final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _userName = prefs.getString('user_name') ?? 'John Doe';
-      _mobileNumber = prefs.getString('mobile_number') ?? '+91 1234567890';
-      _email = prefs.getString('user_email') ?? 'john.doe@example.com';
-      _profileImage = prefs.getString('profile_image');
+      _loading = true;
+      _error = null;
     });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _userName = prefs.getString('user_name') ?? 'John Doe';
+        _mobileNumber = prefs.getString('mobile_number') ?? '+91 1234567890';
+        _email = prefs.getString('user_email') ?? 'john.doe@example.com';
+        _profileImage = prefs.getString('profile_image');
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
   }
 
   Future<void> _pickImage() async {
@@ -88,21 +106,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            _buildProfileHeader(),
-            const SizedBox(height: 24),
-            _buildProfileInfo(),
-            const SizedBox(height: 24),
-            _buildMenuItems(),
-            const SizedBox(height: 24),
-            _buildLogoutButton(),
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
+      body: _loading
+          ? const _ProfileShimmer()
+          : _error != null
+              ? ErrorStateView(
+                  message: 'We couldn\'t load your profile.',
+                  onRetry: _loadUserData,
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _buildProfileHeader(),
+                      const SizedBox(height: 24),
+                      _buildProfileInfo(),
+                      const SizedBox(height: 24),
+                      _buildMenuItems(),
+                      const SizedBox(height: 24),
+                      _buildLogoutButton(),
+                      const SizedBox(height: 20),
+                    ],
+                  ),
+                ),
     );
   }
 
@@ -340,7 +365,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               size: 16,
               color: AppColors.secondaryTextColor,
             ),
-            onTap: () {},
+            onTap: () {
+              final title = item['title'] as String;
+              if (title == StringConstants.myOrders) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const MyOrdersScreen(),
+                  ),
+                );
+              }
+            },
           );
         },
       ),
@@ -373,6 +407,102 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileShimmer extends StatelessWidget {
+  const _ProfileShimmer();
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: AppShimmer(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceColor,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: const [
+                  ShimmerCircle(size: 100),
+                  SizedBox(height: 16),
+                  ShimmerBox(width: 160, height: 18),
+                  SizedBox(height: 8),
+                  ShimmerBox(width: 200, height: 14),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceColor,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: List.generate(3, (i) {
+                  return Padding(
+                    padding: EdgeInsets.only(top: i == 0 ? 0 : 18),
+                    child: Row(
+                      children: const [
+                        ShimmerBox(width: 40, height: 40, radius: 8),
+                        SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ShimmerBox(width: 100, height: 10),
+                              SizedBox(height: 8),
+                              ShimmerBox(width: 180, height: 14),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.surfaceColor,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: List.generate(5, (i) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 14),
+                    child: Row(
+                      children: const [
+                        ShimmerBox(width: 40, height: 40, radius: 8),
+                        SizedBox(width: 16),
+                        Expanded(
+                          child: ShimmerBox(
+                              width: double.infinity, height: 14),
+                        ),
+                        SizedBox(width: 12),
+                        ShimmerBox(width: 16, height: 16, radius: 4),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const ShimmerBox(
+                width: double.infinity, height: 50, radius: 12),
+            const SizedBox(height: 20),
           ],
         ),
       ),

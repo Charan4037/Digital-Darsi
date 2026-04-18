@@ -32,6 +32,12 @@ class _OTPScreenState extends State<OTPScreen> {
   void initState() {
     super.initState();
     _startTimer();
+    // Ensure the first OTP box is focused and keyboard is shown once the
+    // push transition settles — Pinput's autofocus alone can miss on some
+    // Android builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pinFocusNode.requestFocus();
+    });
   }
 
   @override
@@ -182,6 +188,7 @@ class _OTPScreenState extends State<OTPScreen> {
                             controller: _pinController,
                             focusNode: _pinFocusNode,
                             length: 5,
+                            autofocus: true,
                             defaultPinTheme: defaultPinTheme,
                             focusedPinTheme: focusedPinTheme,
                             keyboardType: TextInputType.number,

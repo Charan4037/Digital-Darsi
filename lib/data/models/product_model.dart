@@ -48,7 +48,9 @@ class ProductModel {
       description: json['description'] as String?,
       price: (json['price'] as num?)?.toDouble(),
       specialPrice: (json['specialPrice'] as num?)?.toDouble(),
-      formattedPrice: json['formattedPrice'] as String?,
+      formattedPrice: (json['price'] as num?) != null
+          ? '\u20B9${((json['specialPrice'] as num?) != null && (json['specialPrice'] as num) > 0 ? (json['specialPrice'] as num) : (json['price'] as num)).toStringAsFixed(0)}'
+          : null,
       urlKey: json['urlKey'] as String?,
       baseImage: ApiService.resolveImageUrl(json['baseImage'] as String?),
       images: (json['images'] as List<dynamic>?)
