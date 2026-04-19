@@ -1,5 +1,7 @@
 import '../api/api_service.dart';
 
+String _inr(num v) => '\u20B9${v.toStringAsFixed(0)}';
+
 class CartModel {
   final int id;
   final bool isGuest;
@@ -85,10 +87,12 @@ class CartModel {
       taxTotal: (json['tax_total'] as num?)?.toDouble() ?? 0,
       discountAmount: (json['discount_amount'] as num?)?.toDouble() ?? 0,
       grandTotal: (json['grand_total'] as num?)?.toDouble() ?? 0,
-      formattedSubTotal: json['formatted_sub_total'] as String?,
-      formattedTaxTotal: json['formatted_tax_total'] as String?,
-      formattedDiscountAmount: json['formatted_discount_amount'] as String?,
-      formattedGrandTotal: json['formatted_grand_total'] as String?,
+      formattedSubTotal: _inr((json['sub_total'] as num?)?.toDouble() ?? 0),
+      formattedTaxTotal: _inr((json['tax_total'] as num?)?.toDouble() ?? 0),
+      formattedDiscountAmount:
+          _inr((json['discount_amount'] as num?)?.toDouble() ?? 0),
+      formattedGrandTotal:
+          _inr((json['grand_total'] as num?)?.toDouble() ?? 0),
       couponCode: json['coupon_code'] as String?,
       shippingMethod: json['shipping_method'] as String?,
       paymentMethod: json['payment_method'] as String?,
@@ -169,9 +173,10 @@ class CartItemModel {
       price: (json['price'] as num?)?.toDouble() ?? 0,
       total: (json['total'] as num?)?.toDouble() ?? 0,
       discountAmount: (json['discount_amount'] as num?)?.toDouble() ?? 0,
-      formattedPrice: json['formatted_price'] as String?,
-      formattedTotal: json['formatted_total'] as String?,
-      formattedDiscountAmount: json['formatted_discount_amount'] as String?,
+      formattedPrice: _inr((json['price'] as num?)?.toDouble() ?? 0),
+      formattedTotal: _inr((json['total'] as num?)?.toDouble() ?? 0),
+      formattedDiscountAmount:
+          _inr((json['discount_amount'] as num?)?.toDouble() ?? 0),
       baseImageUrl: ApiService.resolveImageUrl(image),
       productUrlKey: json['product_url_key'] as String?,
     );

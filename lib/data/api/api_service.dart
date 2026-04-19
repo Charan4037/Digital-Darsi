@@ -5,9 +5,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/category_model.dart';
 import '../models/product_model.dart';
 import '../models/cart_model.dart';
+import '../models/checkout_models.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://192.168.0.112:8000';
+  static const String baseUrl = 'http://192.168.0.112:8000'; //PG
+  // static const String baseUrl = 'http://192.168.0.123:8000'; //Office
   static const String _cartTokenKey = 'x_cart_token';
   static const String _cartTokenHeader = 'X-Cart-Token';
 
@@ -392,6 +394,281 @@ class ApiService {
       }
     }
     return null;
+  }
+
+  // ===========================================================================
+  // CHECKOUT APIs
+  // ===========================================================================
+  //
+  // The .NET BagistoApi exposes checkout under `/api/shop/checkout-*` as REST
+  // controllers. The one exception is payment methods — those only exist on
+  // the GraphQL surface, so we POST raw GraphQL-over-HTTP for those two calls
+  // to avoid adding a graphql_flutter dependency.
+
+  /// Storefront key required by the GraphQL endpoint (matches the value in
+  /// BagistoApi `appsettings.json` → `App:StorefrontKey`). If your deployment
+  /// rotates this, update it here.
+  static const String _storefrontKey =
+      'pk_storefront_cjgFEwmK7mwFvcMqjHz2Rtebqj5TWm1H';
+
+  /// Save billing (and optionally shipping) address for the current cart.
+  ///
+  /// Uses the GraphQL `createCheckoutAddress` mutation — same as the
+  /// reference app — because BagistoApi's service layer looks up the cart by
+  /// `X-Session-Token` (not the REST `X-Cart-Token`), and sending the whole
+  /// flow through GraphQL keeps session identification consistent across all
+  /// four steps.
+  Future<void> saveCheckoutAddress(CheckoutAddressData data) async {
+    // BagistoApi .NET schema (from GraphQL/Mutations/AllMutations.cs):
+    //   checkoutAddress(input: CheckoutAddressInput!): CheckoutAddressResponse
+    //   CheckoutAddressResponse { success, message, id, cartToken }
+    // Note: flat result — no nested `checkoutAddress { ... }` wrapper. Input
+    // field names come from the C# record: firstName, lastName, address1,
+    // city, state, country, postcode, phone, email, useForShipping,
+    // defaultAddress.
+    final response = await _graphql(
+      query: r'''
+        mutation CheckoutAddress($input: CheckoutAddressInput!) {
+          checkoutAddress(input: $input) {
+            success
+            message
+            id
+            cartToken
+          }
+        }
+      ''',
+      variables: {
+        'input': {
+          'firstName': data.firstName,
+          'lastName': data.lastName,
+          'address1': data.address,
+          'city': data.city,
+          'state': data.state,
+          'country': data.country,
+          'postcode': data.postcode,
+          'phone': data.phone,
+          'email': data.email,
+          'useForShipping': data.useForShipping,
+          'defaultAddress': false,
+        },
+      },
+    );
+    final payload =
+        response['data']?['checkoutAddress'] as Map<String, dynamic>?;
+    final ok = payload?['success'] as bool? ?? false;
+    if (!ok) {
+      throw Exception(
+          (payload?['message'] as String?) ?? 'Failed to save address');
+    }
+    // Backend returns the cart id as `cartToken` — persist it so the session
+    // header on the next call identifies the same cart.
+    final cartToken = payload?['cartToken'];
+    if (cartToken is String && cartToken.isNotEmpty) {
+      await _saveCartToken(cartToken);
+    }
+  }
+
+  /// Fetch available shipping rates via the GraphQL `collectionShippingRates`
+  /// query — rates only become available AFTER `saveCheckoutAddress` has
+  /// persisted a destination on the cart.
+  Future<List<ShippingMethod>> getShippingMethods() async {
+    final response = await _graphql(
+      query: r'''
+        query CheckoutShippingRates {
+          collectionShippingRates {
+            id
+            code
+            label
+            description
+            method
+            methodTitle
+            price
+            formattedPrice
+            carrier
+            carrierTitle
+          }
+        }
+      ''',
+    );
+    final list = response['data']?['collectionShippingRates']
+            as List<dynamic>? ??
+        const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ShippingMethod.fromJson)
+        .where((m) => m.code.isNotEmpty)
+        .toList();
+  }
+
+  /// Save the user's chosen shipping method. Schema:
+  ///   checkoutShippingMethod(input: ShippingMethodInput!): SimpleIdResult
+  ///   ShippingMethodInput { shipping_method: String }
+  ///   SimpleIdResult { success, message, id }
+  Future<void> saveShippingMethod(String code) async {
+    final response = await _graphql(
+      query: r'''
+        mutation CheckoutShippingMethod($input: ShippingMethodInput!) {
+          checkoutShippingMethod(input: $input) {
+            success
+            message
+            id
+          }
+        }
+      ''',
+      variables: {
+        'input': {'shipping_method': code},
+      },
+    );
+    final payload =
+        response['data']?['checkoutShippingMethod'] as Map<String, dynamic>?;
+    final ok = payload?['success'] as bool? ?? false;
+    if (!ok) {
+      throw Exception((payload?['message'] as String?) ??
+          'Failed to save shipping method');
+    }
+  }
+
+  /// Fetch payment methods. No REST endpoint exists on BagistoApi for this,
+  /// so we talk to the GraphQL endpoint directly.
+  Future<List<PaymentMethod>> getPaymentMethods() async {
+    final response = await _graphql(
+      query: r'''
+        query CheckoutPaymentMethods {
+          collectionPaymentMethods {
+            id
+            method
+            title
+            description
+            icon
+            isAllowed
+          }
+        }
+      ''',
+    );
+    final list = response['data']?['collectionPaymentMethods']
+            as List<dynamic>? ??
+        const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(PaymentMethod.fromJson)
+        .where((p) => p.isAllowed)
+        .toList();
+  }
+
+  /// Save the user's chosen payment method. Schema:
+  ///   checkoutPaymentMethod(input: PaymentMethodInput!): CheckoutPaymentResponse
+  ///   PaymentMethodInput { payment_method: String }
+  ///   CheckoutPaymentResponse { success, message, paymentGatewayUrl, paymentData }
+  Future<void> savePaymentMethod(String method) async {
+    final response = await _graphql(
+      query: r'''
+        mutation CheckoutPaymentMethod($input: PaymentMethodInput!) {
+          checkoutPaymentMethod(input: $input) {
+            success
+            message
+            paymentGatewayUrl
+            paymentData
+          }
+        }
+      ''',
+      variables: {
+        'input': {'payment_method': method},
+      },
+    );
+    final payload =
+        response['data']?['checkoutPaymentMethod'] as Map<String, dynamic>?;
+    final ok = payload?['success'] as bool? ?? false;
+    if (!ok) {
+      final msg = (payload?['message'] as String?) ??
+          'Failed to save payment method';
+      throw Exception(msg);
+    }
+  }
+
+  /// Place the order. Schema:
+  ///   checkoutOrder(input: PlaceOrderInput!): CheckoutOrderResponse
+  ///   PlaceOrderInput { dummy: String }   (all fields optional)
+  ///   CheckoutOrderResponse { success, message, id, orderId, orderIncrementId }
+  /// On success BagistoApi deactivates the cart, so we clear the cached cart
+  /// token too.
+  Future<PlacedOrder> placeOrder() async {
+    final response = await _graphql(
+      query: r'''
+        mutation CheckoutOrder($input: PlaceOrderInput!) {
+          checkoutOrder(input: $input) {
+            success
+            message
+            id
+            orderId
+            orderIncrementId
+          }
+        }
+      ''',
+      variables: {
+        'input': <String, dynamic>{},
+      },
+    );
+    final payload =
+        response['data']?['checkoutOrder'] as Map<String, dynamic>?;
+    if (payload == null) {
+      throw Exception('Failed to place order');
+    }
+    final ok = payload['success'] as bool? ?? false;
+    if (!ok) {
+      throw Exception(
+          (payload['message'] as String?) ?? 'Failed to place order');
+    }
+    final rawId = payload['id'] ?? payload['orderId'];
+    final order = PlacedOrder(
+      id: rawId is num ? rawId.toInt() : null,
+      incrementId: payload['orderIncrementId'] as String?,
+      message: payload['message'] as String?,
+    );
+    await clearCartToken();
+    return order;
+  }
+
+  /// Low-level GraphQL POST. Adds the storefront key + cart token headers
+  /// and decodes the JSON envelope. Throws on transport errors or when the
+  /// GraphQL response contains an `errors` array.
+  Future<Map<String, dynamic>> _graphql({
+    required String query,
+    Map<String, dynamic>? variables,
+  }) async {
+    final headers = Map<String, String>.from(_headers);
+    headers['X-STOREFRONT-KEY'] = _storefrontKey;
+    final token = await _getCartToken();
+    if (token != null && token.isNotEmpty) {
+      // BagistoApi's CheckoutService reads `X-Session-Token` to look up the
+      // guest cart (see AllMutations.cs → checkoutAddress handler). Send the
+      // same value under every header name we're already using for REST so
+      // whichever the GraphQL middleware happens to read will match.
+      headers[_cartTokenHeader] = token;
+      headers['X-Session-Token'] = token;
+      headers['x-session-token'] = token;
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final response = await _post(
+      '$baseUrl/api/graphql',
+      headers: headers,
+      body: {
+        'query': query,
+        if (variables != null) 'variables': variables,
+      },
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('GraphQL HTTP ${response.statusCode}');
+    }
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final errors = json['errors'];
+    if (errors is List && errors.isNotEmpty) {
+      final first = errors.first;
+      final msg = (first is Map && first['message'] is String)
+          ? first['message'] as String
+          : 'GraphQL error';
+      throw Exception(msg);
+    }
+    return json;
   }
 
   Future<CartMutationResult> _parseCartMutation(

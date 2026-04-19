@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+
+import '../../../data/models/checkout_models.dart';
+import '../../../utils/theme/app_colors.dart';
+
+/// Shown after a successful `POST /api/shop/checkout-orders`. Displays the
+/// order increment id and gives the user a single button back to the home
+/// screen. The cart has already been cleared by the checkout bloc's listener
+/// before we land here.
+class OrderSuccessScreen extends StatelessWidget {
+  final PlacedOrder order;
+  const OrderSuccessScreen({super.key, required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.backgroundColor,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const Spacer(),
+              Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  color: AppColors.successColor.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.check_circle,
+                  color: AppColors.successColor,
+                  size: 64,
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'Order Placed!',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textColor,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                order.message ?? 'Thank you for your purchase.',
+                style: const TextStyle(
+                  fontSize: 15,
+                  color: AppColors.secondaryTextColor,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (order.incrementId != null) ...[
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.borderColor),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Order ID',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.secondaryTextColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '#${order.incrementId}',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const Spacer(),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context)
+                      .popUntil((route) => route.isFirst),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Continue Shopping',
+                    style: TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

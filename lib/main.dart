@@ -26,7 +26,6 @@ class DigitalDarsiApp extends StatelessWidget {
       title: 'Digital Darsi',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        primarySwatch: Colors.orange,
         primaryColor: AppColors.primaryColor,
         colorScheme: ColorScheme.fromSeed(
           seedColor: AppColors.primaryColor,
@@ -36,6 +35,7 @@ class DigitalDarsiApp extends StatelessWidget {
           surfaceContainerHighest: AppColors.backgroundColor,
         ),
         scaffoldBackgroundColor: AppColors.backgroundColor,
+        splashFactory: InkRipple.splashFactory,
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.transparent,
           elevation: 0,
@@ -48,40 +48,78 @@ class DigitalDarsiApp extends StatelessWidget {
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primaryColor,
             foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(48),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
-            elevation: 2,
+            textStyle: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+            ),
+            elevation: 0,
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: AppColors.surfaceColor,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.borderColor),
+          ),
+          enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: const BorderSide(color: AppColors.borderColor),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.primaryColor),
+            borderSide:
+                const BorderSide(color: AppColors.primaryColor, width: 1.4),
           ),
           labelStyle: const TextStyle(color: AppColors.secondaryTextColor),
+          hintStyle: const TextStyle(
+            color: AppColors.tertiaryTextColor,
+            fontSize: 14,
+          ),
         ),
         textTheme: const TextTheme(
           headlineLarge: TextStyle(
-            fontSize: 32,
-            fontWeight: FontWeight.bold,
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
             color: AppColors.textColor,
+            letterSpacing: -0.5,
           ),
           headlineMedium: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textColor,
+            letterSpacing: -0.3,
+          ),
+          titleLarge: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textColor,
+          ),
+          titleMedium: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
             color: AppColors.textColor,
           ),
           bodyLarge: TextStyle(
-            fontSize: 16,
+            fontSize: 15,
             color: AppColors.textColor,
+            height: 1.4,
           ),
           bodyMedium: TextStyle(
-            fontSize: 14,
+            fontSize: 13.5,
+            color: AppColors.textColor,
+            height: 1.4,
+          ),
+          labelLarge: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
             color: AppColors.textColor,
           ),
         ),
