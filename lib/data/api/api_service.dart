@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/banner_model.dart';
 import '../models/category_model.dart';
 import '../models/product_model.dart';
 import '../models/cart_model.dart';
@@ -223,6 +224,57 @@ class ApiService {
     }
     debugPrint('[API] Loaded ${all.length} total products for category $categoryId');
     return all;
+  }
+
+  // ===========================================================================
+  // BANNERS
+  // ===========================================================================
+
+  /// Fetch banners for a given placement slot (default: `home`). Banners are
+  /// authored server-side so marketing can swap them without an app release.
+  ///
+  /// Backend contract:
+  ///   GET /api/v1/banners?placement=home
+  ///   200 → { "data": [ BannerModel, ... ] }
+  ///
+  /// If the endpoint isn't deployed yet we return an empty list so the UI
+  /// falls back to its static placeholder banner.
+  Future<List<BannerModel>> getBanners({String placement = 'home'}) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/v1/banners?placement=$placement',
+      );
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        debugPrint(
+            '[API] Banners endpoint not found — falling back to static banner.');
+        return const [];
+      }
+      if (response.statusCode != 200 || response.body.isEmpty) {
+        return const [];
+      }
+      final decoded = jsonDecode(response.body);
+      // Accept `{ data: [...] }`, `{ banners: [...] }`, or a bare array.
+      final List<dynamic> list;
+      if (decoded is List) {
+        list = decoded;
+      } else if (decoded is Map<String, dynamic>) {
+        final d = decoded['data'] ?? decoded['banners'] ?? const [];
+        list = d is List ? d : const [];
+      } else {
+        list = const [];
+      }
+      final banners = list
+          .whereType<Map<String, dynamic>>()
+          .map(BannerModel.fromJson)
+          .where((b) => b.isRenderable)
+          .toList()
+        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      debugPrint('[API] Loaded ${banners.length} banners for "$placement"');
+      return banners;
+    } catch (e) {
+      debugPrint('[API] getBanners error: $e');
+      return const [];
+    }
   }
 
   // ===========================================================================
@@ -585,13 +637,142 @@ class ApiService {
     }
   }
 
+  /// Fetch payment-gateway configuration (public keys, enabled flags) from
+  /// the backend. Lets us swap Razorpay test↔live credentials in the DB
+  /// without shipping a new app build.
+  ///
+  /// Backend contract:
+  ///   GET /api/shop/payment-gateway-config
+  ///   200 → { "razorpay": { "enabled": true, "keyId": "rzp_...", "currency": "INR" } }
+  ///
+  /// If the endpoint isn't deployed yet we return null (caller treats this
+  /// as "online payment disabled" rather than throwing).
+  Future<PaymentGatewayConfig?> getPaymentGatewayConfig() async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/payment-gateway-config',
+        headers: await _cartHeaders(),
+      );
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        debugPrint(
+            '[API] Payment gateway config endpoint not found — falling back.');
+        return null;
+      }
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        return PaymentGatewayConfig.fromJson(json);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getPaymentGatewayConfig failed: $e');
+      return null;
+    }
+  }
+
+  /// Ask the backend to create a server-side Razorpay Order for the current
+  /// cart. The `orderId` it returns is what we pass into the Razorpay SDK so
+  /// the signature verification step works.
+  ///
+  /// Backend contract:
+  ///   POST /api/shop/payment/razorpay/create-order
+  ///   Body: `{ "cartId": 123, "amount": 1500 }`
+  ///   200 → { "orderId": "order_xyz", "amount": 10000, "currency": "INR", "keyId": "rzp_..." }
+  ///
+  /// Returns null if the endpoint isn't deployed so the caller can decide
+  /// whether to fall back to an SDK-only flow (no signature verification).
+  Future<RazorpayOrder?> createRazorpayOrder({
+    required double amount,
+    int? cartId,
+    String currency = 'INR',
+  }) async {
+    try {
+      final body = await _withCartId(<String, dynamic>{
+        'amount': amount,
+        'currency': currency,
+        if (cartId != null) 'cartId': cartId,
+      });
+      final response = await _post(
+        '$baseUrl/api/shop/payment/razorpay/create-order',
+        headers: await _cartHeaders(),
+        body: body,
+      );
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        debugPrint(
+            '[API] Razorpay create-order endpoint not found — falling back.');
+        return null;
+      }
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final order = RazorpayOrder.fromJson(json);
+        if (order.orderId.isEmpty) return null;
+        return order;
+      }
+      throw Exception(
+          'Create Razorpay order failed: HTTP ${response.statusCode}');
+    } catch (e) {
+      debugPrint('[API] createRazorpayOrder error: $e');
+      rethrow;
+    }
+  }
+
+  /// Verify a completed Razorpay payment on the server. Backend recomputes
+  /// the HMAC-SHA256 signature over `{orderId}|{paymentId}` using the secret
+  /// key and returns whether it matches. Do NOT place the order unless this
+  /// returns true.
+  ///
+  /// Backend contract:
+  ///   POST /api/shop/payment/razorpay/verify
+  ///   Body: { "razorpayOrderId": "...", "razorpayPaymentId": "...", "razorpaySignature": "..." }
+  ///   200 → { "verified": true }
+  ///
+  /// Returns null if the endpoint isn't deployed so the caller can decide
+  /// whether to trust the SDK's success callback alone (dev-only mode).
+  Future<bool?> verifyRazorpayPayment(RazorpayPaymentDetails details) async {
+    try {
+      final response = await _post(
+        '$baseUrl/api/shop/payment/razorpay/verify',
+        headers: await _cartHeaders(),
+        body: details.toJson(),
+      );
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        debugPrint(
+            '[API] Razorpay verify endpoint not found — falling back.');
+        return null;
+      }
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = json['data'] is Map<String, dynamic>
+            ? json['data'] as Map<String, dynamic>
+            : json;
+        return (data['verified'] ?? data['success']) as bool? ?? false;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('[API] verifyRazorpayPayment error: $e');
+      return false;
+    }
+  }
+
   /// Place the order. Schema:
   ///   checkoutOrder(input: PlaceOrderInput!): CheckoutOrderResponse
-  ///   PlaceOrderInput { dummy: String }   (all fields optional)
+  ///   PlaceOrderInput { dummy: String, razorpayPaymentId, razorpayOrderId, razorpaySignature }
   ///   CheckoutOrderResponse { success, message, id, orderId, orderIncrementId }
   /// On success BagistoApi deactivates the cart, so we clear the cached cart
   /// token too.
-  Future<PlacedOrder> placeOrder() async {
+  ///
+  /// When [razorpayPayment] is provided the IDs are forwarded so the backend
+  /// can link the payment transaction to the order row. Unknown fields on
+  /// [PlaceOrderInput] are silently ignored by the GraphQL server.
+  Future<PlacedOrder> placeOrder({
+    RazorpayPaymentDetails? razorpayPayment,
+  }) async {
+    final input = <String, dynamic>{
+      if (razorpayPayment != null) ...razorpayPayment.toJson(),
+    };
     final response = await _graphql(
       query: r'''
         mutation CheckoutOrder($input: PlaceOrderInput!) {
@@ -605,7 +786,7 @@ class ApiService {
         }
       ''',
       variables: {
-        'input': <String, dynamic>{},
+        'input': input,
       },
     );
     final payload =

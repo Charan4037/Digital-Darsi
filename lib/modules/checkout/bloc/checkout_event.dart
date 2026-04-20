@@ -43,9 +43,12 @@ class CheckoutPaymentSubmitted extends CheckoutEvent {
   const CheckoutPaymentSubmitted();
 }
 
-/// Final step: place the order.
+/// Final step: place the order. If [razorpayPayment] is supplied the bloc
+/// forwards the payment ids to the backend so it can link the transaction to
+/// the order row. For COD / offline methods this is null.
 class CheckoutPlaceOrderRequested extends CheckoutEvent {
-  const CheckoutPlaceOrderRequested();
+  final RazorpayPaymentDetails? razorpayPayment;
+  const CheckoutPlaceOrderRequested({this.razorpayPayment});
 }
 
 /// Move back one step (e.g., from shipping back to address to fix a typo).

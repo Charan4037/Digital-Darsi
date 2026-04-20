@@ -24,9 +24,30 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       // If the server returns nothing (no token yet, or 404 from a backend
       // that has no working GET-cart endpoint), keep whatever cart we already
       // have in memory from the last mutation — don't wipe it.
+      if (cart == null) {
+        emit(state.copyWith(
+          status: CartStatus.success,
+          cart: state.cart,
+        ));
+        return;
+      }
+      // Preserve productIds tagged locally on prior _onAdd calls. The server
+      // response for GET-cart typically omits product_id, so we stitch it back
+      // in by matching cart item ids to the previous in-memory cart.
+      final prevById = <int, CartItemModel>{
+        for (final i in state.cart?.items ?? const <CartItemModel>[]) i.id: i,
+      };
+      final reconciled = cart.items.map((i) {
+        if (i.productId != null) return i;
+        final prev = prevById[i.id];
+        if (prev?.productId != null) {
+          return i.copyWith(productId: prev!.productId);
+        }
+        return i;
+      }).toList();
       emit(state.copyWith(
         status: CartStatus.success,
-        cart: cart ?? state.cart,
+        cart: cart.copyWithItems(reconciled),
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -52,17 +73,34 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         quantity: event.quantity,
       );
       final incoming = result.cart;
+      // Tag any incoming items missing productId with the one we just added,
+      // so the home screen can match cart items back to products.
+      final taggedIncoming = incoming?.items
+              .map((i) =>
+                  i.productId == null ? i.copyWith(productId: event.productId) : i)
+              .toList() ??
+          const <CartItemModel>[];
       CartModel? merged;
       if (incoming == null) {
         merged = state.cart;
       } else if (state.cart == null) {
-        merged = incoming;
+        merged = incoming.copyWithItems(taggedIncoming);
       } else {
-        final combined = <CartItemModel>[
-          ...state.cart!.items,
-          ...incoming.items,
-        ];
-        merged = state.cart!.copyWithItems(combined);
+        // Merge by productId: if the same product is already in the cart,
+        // sum quantities instead of creating a duplicate line.
+        final existing = [...state.cart!.items];
+        for (final inc in taggedIncoming) {
+          final idx = inc.productId == null
+              ? -1
+              : existing.indexWhere((e) => e.productId == inc.productId);
+          if (idx >= 0) {
+            existing[idx] =
+                existing[idx].copyWith(quantity: existing[idx].quantity + inc.quantity);
+          } else {
+            existing.add(inc);
+          }
+        }
+        merged = state.cart!.copyWithItems(existing);
       }
       emit(state.copyWith(
         status: CartStatus.success,
