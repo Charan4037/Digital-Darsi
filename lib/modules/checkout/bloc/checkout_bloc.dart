@@ -139,7 +139,8 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
       clearError: true,
     ));
     try {
-      final order = await _api.placeOrder();
+      final order =
+          await _api.placeOrder(razorpayPayment: event.razorpayPayment);
       emit(state.copyWith(
         step: CheckoutStep.placed,
         status: CheckoutStatus.success,

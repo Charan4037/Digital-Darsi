@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/models/banner_model.dart';
+import '../../../data/models/cart_model.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/constants/string_constants.dart';
@@ -231,6 +235,13 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   bool _loadingProducts = false;
   String? _productError;
 
+  // ── Banners (server-driven promotional slides) ──
+  List<BannerModel> _banners = const [];
+  bool _loadingBanners = true;
+  final PageController _bannerController = PageController();
+  int _bannerIndex = 0;
+  Timer? _bannerAutoScrollTimer;
+
   // Theme animation
   late AnimationController _themeAnimController;
   late Animation<Color?> _primaryColorAnim;
@@ -259,12 +270,52 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
       curve: Curves.easeInOut,
     ));
     _loadMainCategories();
+    _loadBanners();
   }
 
   @override
   void dispose() {
     _themeAnimController.dispose();
+    _bannerAutoScrollTimer?.cancel();
+    _bannerController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadBanners() async {
+    setState(() => _loadingBanners = true);
+    try {
+      final banners = await _api.getBanners(placement: 'home');
+      if (!mounted) return;
+      setState(() {
+        _banners = banners;
+        _loadingBanners = false;
+        _bannerIndex = 0;
+      });
+      _startBannerAutoScroll();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _banners = const [];
+        _loadingBanners = false;
+      });
+    }
+  }
+
+  /// Rotate banners every 4s when there's more than one. Cancelled automatically
+  /// on dispose or whenever the banner list changes.
+  void _startBannerAutoScroll() {
+    _bannerAutoScrollTimer?.cancel();
+    if (_banners.length < 2) return;
+    _bannerAutoScrollTimer =
+        Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_bannerController.hasClients) return;
+      final next = (_bannerIndex + 1) % _banners.length;
+      _bannerController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+      );
+    });
   }
 
   void _animateToTheme(CategoryTheme newTheme) {
@@ -377,12 +428,17 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
               Expanded(
                 child: RefreshIndicator(
                   color: primaryColor,
-                  onRefresh: _loadMainCategories,
+                  onRefresh: () async {
+                    await Future.wait<void>([
+                      _loadMainCategories(),
+                      _loadBanners(),
+                    ]);
+                  },
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.zero,
                     children: [
-                      _buildPromoBanner(primaryColor),
+                      _buildBannerSection(primaryColor),
                       if (_subCategories.isNotEmpty)
                         _buildSubCategoriesGrid(primaryColor),
                       _buildProductsSection(primaryColor),
@@ -681,8 +737,105 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   //  SUB-CATEGORIES GRID
   // ═══════════════════════════════════════════════════════════
   // ═══════════════════════════════════════════════════════════
-  //  PROMO BANNER
+  //  PROMO BANNER (dynamic, server-driven)
   // ═══════════════════════════════════════════════════════════
+
+  /// Top-of-home banner section. When the backend returns banners we render
+  /// them as a swipeable carousel with page indicators and auto-rotation.
+  /// While loading we render a subtle shimmer placeholder, and if the API
+  /// returns empty we fall back to [_buildPromoBanner] so the home screen
+  /// never looks blank during a backend outage.
+  Widget _buildBannerSection(Color primaryColor) {
+    if (_loadingBanners && _banners.isEmpty) {
+      return _buildBannerSkeleton();
+    }
+    if (_banners.isEmpty) {
+      return _buildPromoBanner(primaryColor);
+    }
+    return _buildBannerCarousel(primaryColor);
+  }
+
+  Widget _buildBannerSkeleton() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+      child: Container(
+        height: 136,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceMuted,
+          borderRadius: BorderRadius.circular(20),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBannerCarousel(Color primaryColor) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 136,
+            child: PageView.builder(
+              controller: _bannerController,
+              itemCount: _banners.length,
+              onPageChanged: (i) => setState(() => _bannerIndex = i),
+              itemBuilder: (context, index) => _DynamicBannerCard(
+                banner: _banners[index],
+                accentColor: primaryColor,
+                onTap: () => _onBannerTapped(_banners[index]),
+              ),
+            ),
+          ),
+          if (_banners.length > 1) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(_banners.length, (i) {
+                final active = i == _bannerIndex;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: active ? 18 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: active
+                        ? primaryColor
+                        : AppColors.dividerColor,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Resolves a banner's `linkType` to an in-app action. Today we only wire
+  /// up `category` navigation — the home tab already hosts categories, so a
+  /// category link just scrolls the main-category tab strip. Product/url links
+  /// are logged for now and can be hooked up once product-detail routing lands.
+  void _onBannerTapped(BannerModel banner) {
+    switch (banner.linkType) {
+      case BannerLinkType.category:
+        final id = int.tryParse(banner.linkRef ?? '');
+        if (id == null) return;
+        final idx = _mainCategories.indexWhere((c) => c.id == id);
+        if (idx >= 0) _onMainCategorySelected(idx);
+        break;
+      case BannerLinkType.product:
+      case BannerLinkType.url:
+      case BannerLinkType.none:
+        debugPrint(
+            '[Home] Banner ${banner.id} tapped (linkType=${banner.linkType.name})');
+        break;
+    }
+  }
+
+  /// Hardcoded fallback banner — displayed only when the backend returns no
+  /// banners for the home placement (e.g. during a misconfig or outage) so
+  /// the top of the home screen never appears blank.
   Widget _buildPromoBanner(Color primaryColor) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
@@ -1274,15 +1427,27 @@ class _ProductCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  // Full-width ADD button
+                  // Full-width ADD button or qty stepper when in cart
                   BlocBuilder<CartBloc, CartState>(
                     buildWhen: (p, c) {
+                      final prevItem = _findCartItem(p.cart, product.id);
+                      final currItem = _findCartItem(c.cart, product.id);
+                      final prevQty = prevItem?.quantity ?? 0;
+                      final currQty = currItem?.quantity ?? 0;
+                      final prevItemId = prevItem?.id;
+                      final currItemId = currItem?.id;
                       final wasAdding = p.addingProductId == product.id;
                       final isAdding = c.addingProductId == product.id;
-                      return wasAdding != isAdding;
+                      return prevQty != currQty ||
+                          prevItemId != currItemId ||
+                          wasAdding != isAdding;
                     },
                     builder: (context, state) {
+                      final cartItem = _findCartItem(state.cart, product.id);
                       final isAdding = state.addingProductId == product.id;
+                      if (cartItem != null && !isAdding) {
+                        return _HomeQuantityStepper(item: cartItem);
+                      }
                       final disabled = !product.inStock || isAdding;
                       return SizedBox(
                         width: double.infinity,
@@ -1342,6 +1507,87 @@ class _ProductCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+CartItemModel? _findCartItem(CartModel? cart, int productId) {
+  if (cart == null) return null;
+  for (final item in cart.items) {
+    if (item.productId == productId) return item;
+  }
+  return null;
+}
+
+class _HomeQuantityStepper extends StatelessWidget {
+  final CartItemModel item;
+
+  const _HomeQuantityStepper({Key? key, required this.item}) : super(key: key);
+
+  void _change(BuildContext context, int delta) {
+    final next = item.quantity + delta;
+    if (next < 1) {
+      context.read<CartBloc>().add(CartItemRemoved(item.id));
+      return;
+    }
+    context
+        .read<CartBloc>()
+        .add(CartItemQuantityChanged(cartItemId: item.id, quantity: next));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 34,
+      child: Material(
+        color: AppColors.textColor,
+        borderRadius: BorderRadius.circular(10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _StepButton(
+              icon: Icons.remove_rounded,
+              onTap: () => _change(context, -1),
+            ),
+            Text(
+              '${item.quantity}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.3,
+              ),
+            ),
+            _StepButton(
+              icon: Icons.add_rounded,
+              onTap: () => _change(context, 1),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _StepButton({Key? key, required this.icon, required this.onTap})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 40,
+        height: 34,
+        alignment: Alignment.center,
+        child: Icon(icon, size: 18, color: Colors.white),
       ),
     );
   }
@@ -1894,6 +2140,178 @@ class _CategoriesSidebarShimmer extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  DYNAMIC BANNER CARD
+// ═══════════════════════════════════════════════════════════
+
+/// Renders a single [BannerModel] as a full-width card inside the carousel.
+/// Falls back progressively:
+///   - If the banner has an image, show it as the background (with a scrim
+///     when there's text on top for legibility).
+///   - If not, use `backgroundColor` when supplied, else the screen accent.
+///   - Text overlays (tagline / title / subtitle / CTA) are all optional.
+class _DynamicBannerCard extends StatelessWidget {
+  final BannerModel banner;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _DynamicBannerCard({
+    required this.banner,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  Color? get _parsedBg {
+    final raw = banner.backgroundColor;
+    if (raw == null || raw.isEmpty) return null;
+    final hex = raw.startsWith('#') ? raw.substring(1) : raw;
+    final parsed = int.tryParse(
+        hex.length == 6 ? 'FF$hex' : hex,
+        radix: 16);
+    return parsed == null ? null : Color(parsed);
+  }
+
+  bool get _hasOverlayText =>
+      (banner.title?.isNotEmpty ?? false) ||
+      (banner.subtitle?.isNotEmpty ?? false) ||
+      (banner.tagline?.isNotEmpty ?? false) ||
+      (banner.ctaLabel?.isNotEmpty ?? false);
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = _parsedBg ?? accentColor;
+    final hasImage = banner.imageUrl != null && banner.imageUrl!.isNotEmpty;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          color: bg,
+          gradient: hasImage
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    bg,
+                    Color.lerp(bg, AppColors.textColor, 0.35)!,
+                  ],
+                ),
+          boxShadow: [
+            BoxShadow(
+              color: bg.withValues(alpha: 0.25),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasImage)
+              CachedNetworkImage(
+                imageUrl: banner.imageUrl!,
+                fit: BoxFit.cover,
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            if (hasImage && _hasOverlayText)
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.45),
+                      Colors.black.withValues(alpha: 0.05),
+                    ],
+                  ),
+                ),
+              ),
+            if (_hasOverlayText)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (banner.tagline?.isNotEmpty ?? false)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          banner.tagline!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                    if (banner.title?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        banner.title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                    if (banner.subtitle?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        banner.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                    if (banner.ctaLabel?.isNotEmpty ?? false) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          banner.ctaLabel!,
+                          style: TextStyle(
+                            color: bg,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

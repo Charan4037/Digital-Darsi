@@ -132,6 +132,111 @@ class PaymentMethod {
   }
 }
 
+/// Gateway configuration fetched from the backend at checkout time. Keeping
+/// the public key server-side means we can swap test↔live credentials in the
+/// database without shipping a new app build.
+///
+/// Backend contract (REST):
+///   GET /api/shop/payment-gateway-config
+///   200 → { "razorpay": { "enabled": true, "keyId": "rzp_...", "currency": "INR" } }
+class PaymentGatewayConfig {
+  final RazorpayConfig? razorpay;
+
+  const PaymentGatewayConfig({this.razorpay});
+
+  factory PaymentGatewayConfig.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map<String, dynamic>
+        ? json['data'] as Map<String, dynamic>
+        : json;
+    final rp = data['razorpay'];
+    return PaymentGatewayConfig(
+      razorpay: rp is Map<String, dynamic> ? RazorpayConfig.fromJson(rp) : null,
+    );
+  }
+}
+
+class RazorpayConfig {
+  final bool enabled;
+  final String keyId;
+  final String currency;
+
+  const RazorpayConfig({
+    required this.enabled,
+    required this.keyId,
+    this.currency = 'INR',
+  });
+
+  factory RazorpayConfig.fromJson(Map<String, dynamic> json) {
+    return RazorpayConfig(
+      enabled: json['enabled'] as bool? ?? (json['keyId'] != null),
+      keyId: (json['keyId'] ?? json['key_id'] ?? '').toString(),
+      currency: (json['currency'] ?? 'INR').toString(),
+    );
+  }
+
+  bool get isUsable => enabled && keyId.isNotEmpty;
+}
+
+/// Response from the backend after it creates a server-side Razorpay Order.
+/// The `orderId` this returns is what the app passes to the Razorpay SDK so
+/// signature verification can succeed later.
+///
+/// Backend contract (REST):
+///   POST /api/shop/payment/razorpay/create-order
+///   Body: `{ "cartId": 123, "amount": 1500 }`
+///   200 → { "orderId": "order_xyz", "amount": 10000, "currency": "INR", "keyId": "rzp_..." }
+class RazorpayOrder {
+  final String orderId;
+  final int amountInPaise;
+  final String currency;
+  final String keyId;
+
+  const RazorpayOrder({
+    required this.orderId,
+    required this.amountInPaise,
+    required this.currency,
+    required this.keyId,
+  });
+
+  factory RazorpayOrder.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map<String, dynamic>
+        ? json['data'] as Map<String, dynamic>
+        : json;
+    return RazorpayOrder(
+      orderId:
+          (data['orderId'] ?? data['order_id'] ?? data['id'] ?? '').toString(),
+      amountInPaise: (data['amount'] as num?)?.toInt() ?? 0,
+      currency: (data['currency'] ?? 'INR').toString(),
+      keyId: (data['keyId'] ?? data['key_id'] ?? '').toString(),
+    );
+  }
+
+  double get amountInRupees => amountInPaise / 100.0;
+}
+
+/// Bundle of Razorpay transaction fields the app collects post-payment and
+/// forwards to the backend for verification + order linking.
+class RazorpayPaymentDetails {
+  final String paymentId;
+  final String? orderId;
+  final String? signature;
+
+  const RazorpayPaymentDetails({
+    required this.paymentId,
+    this.orderId,
+    this.signature,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'razorpayPaymentId': paymentId,
+        'razorpay_payment_id': paymentId,
+        if (orderId != null) 'razorpayOrderId': orderId,
+        if (orderId != null) 'razorpay_order_id': orderId,
+        if (signature != null) 'razorpaySignature': signature,
+        if (signature != null) 'razorpay_signature': signature,
+      };
+}
+
 /// The order returned from `POST /api/shop/checkout-orders`. We only need the
 /// id and increment id for the confirmation screen; the rest is ignored.
 class PlacedOrder {

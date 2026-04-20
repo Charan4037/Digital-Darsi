@@ -107,6 +107,7 @@ class CartModel {
 
 class CartItemModel {
   final int id;
+  final int? productId;
   final int quantity;
   final String? type;
   final String name;
@@ -121,6 +122,7 @@ class CartItemModel {
 
   CartItemModel({
     required this.id,
+    this.productId,
     required this.quantity,
     this.type,
     required this.name,
@@ -134,11 +136,12 @@ class CartItemModel {
     this.productUrlKey,
   });
 
-  CartItemModel copyWith({int? quantity}) {
+  CartItemModel copyWith({int? quantity, int? productId}) {
     final q = quantity ?? this.quantity;
     final newTotal = price * q;
     return CartItemModel(
       id: id,
+      productId: productId ?? this.productId,
       quantity: q,
       type: type,
       name: name,
@@ -165,8 +168,17 @@ class CartItemModel {
       image = rawImage;
     }
 
+    int? productId = (json['product_id'] as num?)?.toInt();
+    if (productId == null) {
+      final nestedProduct = json['product'];
+      if (nestedProduct is Map<String, dynamic>) {
+        productId = (nestedProduct['id'] as num?)?.toInt();
+      }
+    }
+
     return CartItemModel(
       id: (json['id'] as num).toInt(),
+      productId: productId,
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       type: json['type'] as String?,
       name: json['name'] as String? ?? '',

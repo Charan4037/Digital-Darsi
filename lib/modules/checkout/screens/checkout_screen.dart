@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/checkout_models.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../data/storage/order_history_storage.dart';
+import '../../../utils/payment/razorpay_service.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
@@ -12,6 +14,24 @@ import '../bloc/checkout_bloc.dart';
 import '../bloc/checkout_event.dart';
 import '../bloc/checkout_state.dart';
 import 'order_success_screen.dart';
+
+/// Backend identifier Bagisto uses for the "money transfer" payment module.
+/// We treat it as the online-payment slot and route it through Razorpay.
+const String _kOnlinePaymentMethod = 'moneytransfer';
+
+/// Display overrides: the backend returns "Money Transfer" as the method
+/// title but we surface it to the user as "Pay Online" and route the flow
+/// through Razorpay on Place Order.
+String _paymentDisplayTitle(PaymentMethod m) =>
+    m.method == _kOnlinePaymentMethod ? 'Pay Online' : m.title;
+
+String? _paymentDisplaySubtitle(PaymentMethod m) =>
+    m.method == _kOnlinePaymentMethod
+        ? 'Credit/Debit card, UPI, Netbanking, Wallets'
+        : m.description;
+
+bool _isOnlinePayment(PaymentMethod? m) =>
+    m != null && m.method == _kOnlinePaymentMethod;
 
 /// Single-screen checkout with 4 internal sub-steps (Address → Shipping →
 /// Payment → Review). Kept in one screen rather than 4 so the stepper stays
@@ -149,7 +169,9 @@ class _CheckoutView extends StatelessWidget {
       items: items,
       address: addr,
       shippingMethodTitle: state.selectedShipping?.title,
-      paymentMethodTitle: state.selectedPayment?.title,
+      paymentMethodTitle: state.selectedPayment == null
+          ? null
+          : _paymentDisplayTitle(state.selectedPayment!),
     );
 
     // Intentional fire-and-forget — the screen has already navigated away
@@ -553,8 +575,8 @@ class _PaymentStep extends StatelessWidget {
                       onTap: () => context
                           .read<CheckoutBloc>()
                           .add(CheckoutPaymentSelected(m)),
-                      title: m.title,
-                      subtitle: m.description,
+                      title: _paymentDisplayTitle(m),
+                      subtitle: _paymentDisplaySubtitle(m),
                     );
                   },
                 ),
@@ -580,9 +602,165 @@ class _PaymentStep extends StatelessWidget {
 // Step 4 — Review & place order
 // =============================================================================
 
-class _ReviewStep extends StatelessWidget {
+class _ReviewStep extends StatefulWidget {
   final CheckoutState state;
   const _ReviewStep({required this.state});
+
+  @override
+  State<_ReviewStep> createState() => _ReviewStepState();
+}
+
+class _ReviewStepState extends State<_ReviewStep> {
+  /// Local flag for the window between opening Razorpay and receiving its
+  /// callback. The bloc's own loading state doesn't cover this gap since the
+  /// gateway runs outside our async code.
+  bool _gatewayInFlight = false;
+
+  final ApiService _api = ApiService();
+
+  /// Orchestrates the full online-payment flow:
+  ///   1. Fetch the gateway config (public key) from the backend.
+  ///   2. Ask the backend to create a Razorpay Order for this cart.
+  ///   3. Open the Razorpay sheet with the server-issued order id.
+  ///   4. On success, ask the backend to verify the signature.
+  ///   5. Only then dispatch [CheckoutPlaceOrderRequested] with the payment
+  ///      ids so the order is linked to the transaction.
+  ///
+  /// If any of the optional backend endpoints (config / create-order / verify)
+  /// return 404 we fall back gracefully — see inline comments — so the app
+  /// remains functional during the backend rollout. Production must have all
+  /// three wired; fallbacks log a warning.
+  ///
+  /// COD / offline methods skip the gateway entirely and call place-order
+  /// directly.
+  Future<void> _onPlaceOrder() async {
+    final cartState = context.read<CartBloc>().state;
+    final cart = cartState.cart;
+    final state = widget.state;
+
+    if (!_isOnlinePayment(state.selectedPayment) || cart == null) {
+      context
+          .read<CheckoutBloc>()
+          .add(const CheckoutPlaceOrderRequested());
+      return;
+    }
+
+    if (cart.grandTotal <= 0) {
+      _showError('Cart total is zero — nothing to charge.');
+      return;
+    }
+
+    setState(() => _gatewayInFlight = true);
+    try {
+      // Step 1 — fetch the public key. The backend owns the test↔live toggle;
+      // flipping it is a DB change, not an app release.
+      final config = await _api.getPaymentGatewayConfig();
+      final razorpayCfg = config?.razorpay;
+      final keyFromServer = razorpayCfg?.isUsable == true
+          ? razorpayCfg!.keyId
+          : RazorpayService.fallbackTestKey;
+      if (razorpayCfg?.isUsable != true) {
+        debugPrint(
+            '[Checkout] Using fallback Razorpay key — backend did not return a usable config.');
+      }
+
+      // Step 2 — let the backend create the Razorpay Order. The order_id it
+      // returns is what makes server-side signature verification possible.
+      // If the endpoint isn't deployed yet we'll open the sheet without an
+      // order_id (dev-mode only; verification step is also skipped below).
+      RazorpayOrder? serverOrder;
+      try {
+        serverOrder = await _api.createRazorpayOrder(
+          amount: cart.grandTotal,
+          cartId: cart.id,
+          currency: razorpayCfg?.currency ?? 'INR',
+        );
+      } catch (e) {
+        if (!mounted) return;
+        _showError('Could not start payment: ${_clean(e)}');
+        return;
+      }
+
+      // The backend may echo a different keyId in the order response (useful
+      // when the key is tied to the account that owns the order). Prefer it.
+      final effectiveKey = (serverOrder?.keyId.isNotEmpty ?? false)
+          ? serverOrder!.keyId
+          : keyFromServer;
+
+      // Step 3 — pop the gateway.
+      final service = RazorpayService();
+      RazorpayResult result;
+      try {
+        result = await service.pay(
+          keyId: effectiveKey,
+          amount: serverOrder?.amountInRupees ?? cart.grandTotal,
+          currency: serverOrder?.currency ?? razorpayCfg?.currency ?? 'INR',
+          razorpayOrderId: serverOrder?.orderId,
+          orderDescription:
+              'Order for ${cart.itemsCount} item${cart.itemsCount == 1 ? '' : 's'}',
+          name: state.address?.fullName ?? 'Customer',
+          email: state.address?.email ?? '',
+          contact: state.address?.phone ?? '',
+        );
+      } finally {
+        service.dispose();
+      }
+
+      if (!mounted) return;
+      if (!result.ok) {
+        if (!result.isCancelled) {
+          _showError('Payment failed: ${result.message ?? 'unknown'}');
+        }
+        return;
+      }
+
+      final details = RazorpayPaymentDetails(
+        paymentId: result.paymentId ?? '',
+        orderId: result.orderId ?? serverOrder?.orderId,
+        signature: result.signature,
+      );
+
+      // Step 4 — signature verification. If the backend endpoint is missing
+      // we log and skip; if it's deployed and returns false we refuse to
+      // place the order.
+      if (serverOrder != null) {
+        final verified = await _api.verifyRazorpayPayment(details);
+        if (!mounted) return;
+        if (verified == false) {
+          _showError(
+              'Payment verification failed. Please contact support if you were charged.');
+          return;
+        }
+        if (verified == null) {
+          debugPrint(
+              '[Checkout] Skipping verification — backend endpoint missing. Do NOT ship this way.');
+        }
+      }
+
+      // Step 5 — place the order with the razorpay ids attached.
+      if (!mounted) return;
+      context.read<CheckoutBloc>().add(
+            CheckoutPlaceOrderRequested(razorpayPayment: details),
+          );
+    } finally {
+      if (mounted) setState(() => _gatewayInFlight = false);
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.errorColor,
+      ));
+  }
+
+  String _clean(Object e) {
+    final s = e.toString();
+    const prefix = 'Exception: ';
+    return s.startsWith(prefix) ? s.substring(prefix.length) : s;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -590,6 +768,8 @@ class _ReviewStep extends StatelessWidget {
     // totals — rather than duplicating it into CheckoutState.
     final cartState = context.watch<CartBloc>().state;
     final cart = cartState.cart;
+    final state = widget.state;
+    final isOnline = _isOnlinePayment(state.selectedPayment);
     return Column(
       children: [
         Expanded(
@@ -624,21 +804,19 @@ class _ReviewStep extends StatelessWidget {
                 _ReviewCard(
                   title: 'Payment',
                   icon: Icons.payment_outlined,
-                  lines: [state.selectedPayment!.title],
+                  lines: [_paymentDisplayTitle(state.selectedPayment!)],
                 ),
               if (cart != null) _OrderSummary(cart: cart),
             ],
           ),
         ),
         _ContinueBar(
-          label: 'Place Order',
-          isLoading: state.isLoading,
+          label: isOnline ? 'Pay & Place Order' : 'Place Order',
+          isLoading: state.isLoading || _gatewayInFlight,
           onBack: () => context
               .read<CheckoutBloc>()
               .add(const CheckoutBackStepRequested()),
-          onPressed: () => context
-              .read<CheckoutBloc>()
-              .add(const CheckoutPlaceOrderRequested()),
+          onPressed: _onPlaceOrder,
         ),
       ],
     );
