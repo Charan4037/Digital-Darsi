@@ -5,11 +5,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/banner_model.dart';
 import '../models/category_model.dart';
 import '../models/product_model.dart';
+import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://192.168.0.112:8000'; //PG
+  static const String baseUrl = 'http://192.168.0.113:8000'; //PG
   // static const String baseUrl = 'http://192.168.0.123:8000'; //Office
   static const String _cartTokenKey = 'x_cart_token';
   static const String _cartTokenHeader = 'X-Cart-Token';
@@ -211,6 +212,29 @@ class ApiService {
     throw Exception('Failed to load products: ${response.statusCode}');
   }
 
+  /// Fetch a single product's full detail payload (description, image gallery,
+  /// reviews, related products, etc.) by its URL key.
+  ///
+  /// Backend contract:
+  ///   GET /api/v1/products/{urlKey}
+  ///   200 → { data: { id, name, description, images: [...], reviews: [...], ... } }
+  Future<ProductDetailsModel> getProductDetails(String urlKey) async {
+    final encoded = Uri.encodeComponent(urlKey);
+    final response = await _get('$baseUrl/api/v1/products/$encoded');
+
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final details = ProductDetailsModel.fromJson(json);
+      debugPrint(
+          '[API] Loaded product detail for "$urlKey" (id=${details.id}, images=${details.images.length})');
+      return details;
+    }
+    if (response.statusCode == 404) {
+      throw Exception('Product not found');
+    }
+    throw Exception('Failed to load product: ${response.statusCode}');
+  }
+
   /// Get every product in a category by walking pagination until `lastPage`.
   Future<List<ProductModel>> getAllCategoryProducts(
     int categoryId, {
@@ -274,6 +298,46 @@ class ApiService {
     } catch (e) {
       debugPrint('[API] getBanners error: $e');
       return const [];
+    }
+  }
+
+  // ===========================================================================
+  // LEGAL / CMS PAGES
+  // ===========================================================================
+
+  /// Fetch the URLs + titles for the Terms and Privacy pages so ops can point
+  /// them at a different CMS slug without shipping a new app build.
+  ///
+  /// Backend contract (served by `ShopLegalPagesController`, reads overrides
+  /// from `core_config` — keys `app.legal.terms.url`, `app.legal.terms.title`,
+  /// `app.legal.privacy.url`, `app.legal.privacy.title` — and falls back to
+  /// defaults if rows are missing):
+  ///
+  ///   GET /api/shop/legal-pages
+  ///   200 -> {
+  ///     "data": {
+  ///       "terms":   { "url": "...", "title": "Terms & Conditions" },
+  ///       "privacy": { "url": "...", "title": "Privacy Policy" }
+  ///     }
+  ///   }
+  ///
+  /// Returns null on 404/405/transport error so the caller keeps using its
+  /// cached or baked-in values.
+  Future<Map<String, dynamic>?> getLegalPages() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/legal-pages');
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        debugPrint('[API] legal-pages endpoint not deployed — using defaults.');
+        return null;
+      }
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getLegalPages failed: $e');
+      return null;
     }
   }
 
