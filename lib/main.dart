@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'data/services/policy_config_service.dart';
 import 'modules/auth/screens/splash_screen.dart';
 import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
 import 'utils/theme/app_colors.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Hydrate cached policy URLs synchronously, then fire-and-forget a refresh
+  // so a backend change propagates without blocking startup.
+  PolicyConfigService.instance.load().then(
+        (_) => PolicyConfigService.instance.refresh(),
+      );
   runApp(const DigitalDarsiApp());
 }
 
@@ -20,6 +27,7 @@ class DigitalDarsiApp extends StatelessWidget {
       child: _buildApp(context),
     );
   }
+
 
   Widget _buildApp(BuildContext context) {
     return MaterialApp(

@@ -154,13 +154,18 @@ class _CheckoutView extends StatelessWidget {
             email: state.address!.email,
           );
 
+    final double shippingPrice = state.selectedShipping?.price ?? 0;
+    final double grandTotalWithShipping =
+        (cart?.grandTotal ?? 0) + shippingPrice;
+
     final entry = OrderHistoryEntry(
       incrementId: placed.incrementId ?? placed.id?.toString() ?? '—',
       orderId: placed.id,
       placedAt: DateTime.now(),
       status: 'pending',
-      grandTotal: cart?.grandTotal ?? 0,
-      formattedGrandTotal: cart?.formattedGrandTotal,
+      grandTotal: grandTotalWithShipping,
+      formattedGrandTotal:
+          '₹${grandTotalWithShipping.toStringAsFixed(0)}',
       subTotal: cart?.subTotal ?? 0,
       formattedSubTotal: cart?.formattedSubTotal,
       taxTotal: cart?.taxTotal ?? 0,
@@ -645,7 +650,13 @@ class _ReviewStepState extends State<_ReviewStep> {
       return;
     }
 
-    if (cart.grandTotal <= 0) {
+    // Include the selected shipping fee in the Razorpay charge. Cart totals
+    // are recomputed locally (see CartBloc), so cart.grandTotal does not yet
+    // include shipping — we add it here.
+    final double shippingPrice = state.selectedShipping?.price ?? 0;
+    final double payableTotal = cart.grandTotal + shippingPrice;
+
+    if (payableTotal <= 0) {
       _showError('Cart total is zero — nothing to charge.');
       return;
     }
@@ -671,7 +682,7 @@ class _ReviewStepState extends State<_ReviewStep> {
       RazorpayOrder? serverOrder;
       try {
         serverOrder = await _api.createRazorpayOrder(
-          amount: cart.grandTotal,
+          amount: payableTotal,
           cartId: cart.id,
           currency: razorpayCfg?.currency ?? 'INR',
         );
@@ -693,7 +704,7 @@ class _ReviewStepState extends State<_ReviewStep> {
       try {
         result = await service.pay(
           keyId: effectiveKey,
-          amount: serverOrder?.amountInRupees ?? cart.grandTotal,
+          amount: serverOrder?.amountInRupees ?? payableTotal,
           currency: serverOrder?.currency ?? razorpayCfg?.currency ?? 'INR',
           razorpayOrderId: serverOrder?.orderId,
           orderDescription:
@@ -806,7 +817,8 @@ class _ReviewStepState extends State<_ReviewStep> {
                   icon: Icons.payment_outlined,
                   lines: [_paymentDisplayTitle(state.selectedPayment!)],
                 ),
-              if (cart != null) _OrderSummary(cart: cart),
+              if (cart != null)
+                _OrderSummary(cart: cart, shipping: state.selectedShipping),
             ],
           ),
         ),
@@ -1039,13 +1051,17 @@ class _ReviewCard extends StatelessWidget {
 
 class _OrderSummary extends StatelessWidget {
   final CartModel cart;
-  const _OrderSummary({required this.cart});
+  final ShippingMethod? shipping;
+  const _OrderSummary({required this.cart, this.shipping});
 
   String _fmt(double v, String? formatted) =>
       formatted ?? '\u20B9${v.toStringAsFixed(0)}';
 
   @override
   Widget build(BuildContext context) {
+    final double shippingPrice = shipping?.price ?? 0;
+    final double total = cart.grandTotal + shippingPrice;
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1069,12 +1085,13 @@ class _OrderSummary extends StatelessWidget {
               'Discount',
               '- ${_fmt(cart.discountAmount, cart.formattedDiscountAmount)}',
             ),
+          if (shipping != null)
+            _row(
+              shipping!.title.isEmpty ? 'Shipping' : 'Shipping (${shipping!.title})',
+              shippingPrice > 0 ? _fmt(shippingPrice, null) : 'Free',
+            ),
           const Divider(height: 20, color: AppColors.dividerColor),
-          _row(
-            'Total',
-            _fmt(cart.grandTotal, cart.formattedGrandTotal),
-            bold: true,
-          ),
+          _row('Total', _fmt(total, null), bold: true),
         ],
       ),
     );

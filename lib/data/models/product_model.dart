@@ -1,5 +1,17 @@
 import '../api/api_service.dart';
 
+class ProductVariation {
+  final String label;
+  final String value;
+  ProductVariation({required this.label, required this.value});
+
+  factory ProductVariation.fromJson(Map<String, dynamic> json) =>
+      ProductVariation(
+        label: json['label']?.toString() ?? '',
+        value: json['value']?.toString() ?? '',
+      );
+}
+
 class ProductModel {
   final int id;
   final String sku;
@@ -12,6 +24,8 @@ class ProductModel {
   final String? baseImage;
   final List<String> images;
   final bool inStock;
+  final String? vendorName;
+  final List<ProductVariation> variations;
 
   ProductModel({
     required this.id,
@@ -25,6 +39,8 @@ class ProductModel {
     this.baseImage,
     this.images = const [],
     this.inStock = true,
+    this.vendorName,
+    this.variations = const [],
   });
 
   double get effectivePrice => (specialPrice != null && specialPrice! > 0)
@@ -59,6 +75,12 @@ class ProductModel {
               .toList() ??
           [],
       inStock: json['inStock'] as bool? ?? true,
+      vendorName: json['vendorName'] as String?,
+      variations: (json['variations'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(ProductVariation.fromJson)
+              .toList() ??
+          const [],
     );
   }
 }
