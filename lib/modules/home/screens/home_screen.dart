@@ -398,8 +398,10 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   IconData _getStoreIcon(String? slug) {
     switch (slug) {
       case 'build-store':
+      case 'dd-buildstore':
         return Icons.construction_rounded;
       case 'food-store':
+      case 'dd-foodstore':
         return Icons.restaurant_rounded;
       case 'local-store':
         return Icons.storefront_rounded;
@@ -1408,6 +1410,21 @@ class _ProductCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (product.vendorName != null &&
+                      product.vendorName!.isNotEmpty) ...[
+                    Text(
+                      product.vendorName!,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.secondaryTextColor,
+                        letterSpacing: 0.1,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                  ],
                   Text(
                     product.name,
                     style: const TextStyle(
@@ -1665,8 +1682,10 @@ class _CategoriesPageState extends State<_CategoriesPage> {
   IconData _getStoreIcon(String? slug) {
     switch (slug) {
       case 'build-store':
+      case 'dd-buildstore':
         return Icons.construction_rounded;
       case 'food-store':
+      case 'dd-foodstore':
         return Icons.restaurant_rounded;
       case 'local-store':
         return Icons.storefront_rounded;

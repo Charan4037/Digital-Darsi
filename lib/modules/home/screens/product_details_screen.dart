@@ -136,6 +136,29 @@ class _DetailsViewState extends State<_DetailsView> {
                         reviewsCount: product.reviewsCount,
                       ),
                       const SizedBox(height: 12),
+                      if ((product.vendorName ?? '').isNotEmpty) ...[
+                        Row(
+                          children: [
+                            const Icon(Icons.storefront_outlined,
+                                size: 14,
+                                color: AppColors.secondaryTextColor),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                'Sold by ${product.vendorName}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.secondaryTextColor,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                      ],
                       Text(
                         product.name,
                         style: const TextStyle(
@@ -146,6 +169,31 @@ class _DetailsViewState extends State<_DetailsView> {
                           letterSpacing: -0.5,
                         ),
                       ),
+                      if (product.variations.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: product.variations
+                              .map((v) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceMuted,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      '${v.label}: ${v.value}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textColor,
+                                      ),
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      ],
                       if ((product.shortDescription ?? '').isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(

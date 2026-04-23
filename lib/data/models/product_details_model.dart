@@ -1,4 +1,5 @@
 import '../api/api_service.dart';
+import 'product_model.dart';
 
 class ProductDetailsModel {
   final int id;
@@ -18,6 +19,8 @@ class ProductDetailsModel {
   final double averageRating;
   final List<ProductReviewModel> reviews;
   final List<RelatedProductModel> relatedProducts;
+  final String? vendorName;
+  final List<ProductVariation> variations;
 
   ProductDetailsModel({
     required this.id,
@@ -37,6 +40,8 @@ class ProductDetailsModel {
     this.averageRating = 0,
     this.reviews = const [],
     this.relatedProducts = const [],
+    this.vendorName,
+    this.variations = const [],
   });
 
   double get effectivePrice =>
@@ -106,6 +111,12 @@ class ProductDetailsModel {
           .whereType<Map<String, dynamic>>()
           .map(RelatedProductModel.fromJson)
           .toList(),
+      vendorName: data['vendorName'] as String?,
+      variations: (data['variations'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(ProductVariation.fromJson)
+              .toList() ??
+          const [],
     );
   }
 }
