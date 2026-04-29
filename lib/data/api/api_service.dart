@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../utils/locale/locale_service.dart';
 import '../models/banner_model.dart';
 import '../models/category_model.dart';
 import '../models/product_model.dart';
@@ -34,6 +35,7 @@ class ApiService {
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        'Accept-Language': LocaleService.current,
       };
 
   Future<Map<String, String>> _cartHeaders() async {
@@ -233,21 +235,6 @@ class ApiService {
       throw Exception('Product not found');
     }
     throw Exception('Failed to load product: ${response.statusCode}');
-  }
-
-  /// Get every product in a category by walking pagination until `lastPage`.
-  Future<List<ProductModel>> getAllCategoryProducts(
-    int categoryId, {
-    int pageSize = 50,
-  }) async {
-    final first = await getCategoryProducts(categoryId, page: 1, limit: pageSize);
-    final all = <ProductModel>[...first.products];
-    for (var page = 2; page <= first.lastPage; page++) {
-      final next = await getCategoryProducts(categoryId, page: page, limit: pageSize);
-      all.addAll(next.products);
-    }
-    debugPrint('[API] Loaded ${all.length} total products for category $categoryId');
-    return all;
   }
 
   // ===========================================================================

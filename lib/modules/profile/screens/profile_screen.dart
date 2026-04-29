@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/core/state_views.dart';
+import '../../../utils/locale/locale_service.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../orders/screens/my_orders_screen.dart';
@@ -120,6 +121,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       _buildProfileHeader(),
                       const SizedBox(height: 24),
                       _buildProfileInfo(),
+                      const SizedBox(height: 24),
+                      _buildLanguageSection(),
                       const SizedBox(height: 24),
                       _buildMenuItems(),
                       const SizedBox(height: 24),
@@ -310,6 +313,99 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ],
     );
+  }
+
+  Widget _buildLanguageSection() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.language,
+                  color: AppColors.primaryColor,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Language',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ValueListenableBuilder<String>(
+            valueListenable: LocaleService.notifier,
+            builder: (_, current, __) {
+              return Column(
+                children: LocaleService.supported.map((code) {
+                  final selected = current == code;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: selected ? null : () => _onLanguageTap(code),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            selected
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            color: selected
+                                ? AppColors.primaryColor
+                                : AppColors.secondaryTextColor,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              LocaleService.displayName(code),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: AppColors.textColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onLanguageTap(String code) async {
+    await LocaleService.set(code);
+    if (!mounted) return;
+    CoreUtils.showSnackBar(context, 'Language changed to ${LocaleService.displayName(code)}');
   }
 
   Widget _buildMenuItems() {
