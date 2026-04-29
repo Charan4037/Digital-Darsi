@@ -11,13 +11,16 @@ import '../../../data/models/category_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/state_views.dart';
+import '../../../utils/locale/locale_service.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
 import '../../cart/screens/cart_screen.dart';
 import '../../profile/screens/profile_screen.dart';
+import 'category_products_screen.dart';
 import 'product_details_screen.dart';
+import 'variant_picker_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -236,6 +239,13 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   bool _loadingProducts = false;
   String? _productError;
 
+  static const int _productsPerPage = 20;
+  final ScrollController _bodyScrollController = ScrollController();
+  int _productsPage = 1;
+  int _productsLastPage = 1;
+  bool _loadingMoreProducts = false;
+  int? _currentCategoryId;
+
   // ── Banners (server-driven promotional slides) ──
   List<BannerModel> _banners = const [];
   bool _loadingBanners = true;
@@ -270,6 +280,16 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
       parent: _themeAnimController,
       curve: Curves.easeInOut,
     ));
+    _bodyScrollController.addListener(_onBodyScroll);
+    LocaleService.notifier.addListener(_onLocaleChanged);
+    _loadMainCategories();
+    _loadBanners();
+  }
+
+  void _onLocaleChanged() {
+    if (!mounted) return;
+    // Reload categories; the selected store's products will reload via
+    // _onMainCategorySelected inside _loadMainCategories.
     _loadMainCategories();
     _loadBanners();
   }
@@ -279,7 +299,20 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
     _themeAnimController.dispose();
     _bannerAutoScrollTimer?.cancel();
     _bannerController.dispose();
+    _bodyScrollController.removeListener(_onBodyScroll);
+    _bodyScrollController.dispose();
+    LocaleService.notifier.removeListener(_onLocaleChanged);
     super.dispose();
+  }
+
+  void _onBodyScroll() {
+    if (!_bodyScrollController.hasClients) return;
+    final pos = _bodyScrollController.position;
+    if (pos.pixels < pos.maxScrollExtent - 400) return;
+    if (_loadingProducts || _loadingMoreProducts) return;
+    if (_currentCategoryId == null) return;
+    if (_productsPage >= _productsLastPage) return;
+    _loadMoreProducts();
   }
 
   Future<void> _loadBanners() async {
@@ -378,20 +411,55 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
     setState(() {
       _loadingProducts = true;
       _productError = null;
+      _products = const [];
+      _productsPage = 1;
+      _productsLastPage = 1;
+      _currentCategoryId = categoryId;
     });
     try {
-      final products = await _api.getAllCategoryProducts(categoryId);
-      if (!mounted) return;
+      final result = await _api.getCategoryProducts(
+        categoryId,
+        page: 1,
+        limit: _productsPerPage,
+      );
+      if (!mounted || _currentCategoryId != categoryId) return;
       setState(() {
-        _products = products;
+        _products = result.products;
+        _productsPage = result.currentPage;
+        _productsLastPage = result.lastPage;
         _loadingProducts = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _currentCategoryId != categoryId) return;
       setState(() {
         _loadingProducts = false;
         _productError = e.toString();
       });
+    }
+  }
+
+  Future<void> _loadMoreProducts() async {
+    final categoryId = _currentCategoryId;
+    if (categoryId == null) return;
+    if (_loadingMoreProducts || _productsPage >= _productsLastPage) return;
+    setState(() => _loadingMoreProducts = true);
+    final nextPage = _productsPage + 1;
+    try {
+      final result = await _api.getCategoryProducts(
+        categoryId,
+        page: nextPage,
+        limit: _productsPerPage,
+      );
+      if (!mounted || _currentCategoryId != categoryId) return;
+      setState(() {
+        _products = [..._products, ...result.products];
+        _productsPage = result.currentPage;
+        _productsLastPage = result.lastPage;
+        _loadingMoreProducts = false;
+      });
+    } catch (_) {
+      if (!mounted || _currentCategoryId != categoryId) return;
+      setState(() => _loadingMoreProducts = false);
     }
   }
 
@@ -442,6 +510,7 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
                     ]);
                   },
                   child: ListView(
+                    controller: _bodyScrollController,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.zero,
                     children: [
@@ -449,6 +518,17 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
                       if (_subCategories.isNotEmpty)
                         _buildSubCategoriesGrid(primaryColor),
                       _buildProductsSection(primaryColor),
+                      if (_loadingMoreProducts)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2.4),
+                            ),
+                          ),
+                        ),
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -1192,7 +1272,7 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
                 childAspectRatio: 0.54,
               ),
               itemCount: _products.length,
-              itemBuilder: (context, index) => _ProductCard(
+              itemBuilder: (context, index) => ProductCard(
                 product: _products[index],
                 accentColor: primaryColor,
               ),
@@ -1206,17 +1286,23 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
 // ═══════════════════════════════════════════════════════════
 //  PRODUCT CARD
 // ═══════════════════════════════════════════════════════════
-class _ProductCard extends StatelessWidget {
+class ProductCard extends StatelessWidget {
   final ProductModel product;
   final Color accentColor;
 
-  const _ProductCard({
+  const ProductCard({
     Key? key,
     required this.product,
     required this.accentColor,
   }) : super(key: key);
 
   void _onAddToCart(BuildContext context) {
+    // Configurable products force a variant pick — opening a bottom sheet in
+    // place is faster than navigating into the details screen and back.
+    if (product.hasVariants) {
+      VariantPickerSheet.show(context, product);
+      return;
+    }
     context
         .read<CartBloc>()
         .add(CartItemAdded(productId: product.id, quantity: 1));
@@ -1425,19 +1511,29 @@ class _ProductCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                   ],
-                  Text(
-                    product.name,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textColor,
-                      height: 1.3,
-                      letterSpacing: -0.1,
+                  // Name takes whatever vertical space is left between the
+                  // rating chip/vendor row above and the price+button block
+                  // below. Expanded + Align + maxLines:2 means long Telugu
+                  // or English names gracefully ellipsize on any screen width
+                  // instead of blowing past the card bounds.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: Text(
+                        product.name,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textColor,
+                          height: 1.3,
+                          letterSpacing: -0.1,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 4),
                   // Price row
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1859,7 +1955,17 @@ class _SubCategoryCard extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        onTap: () {},
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => CategoryProductsScreen(
+                categoryId: sub.id,
+                categoryName: sub.name,
+                accentColor: accent,
+              ),
+            ),
+          );
+        },
         borderRadius: BorderRadius.circular(14),
         splashColor: accent.withValues(alpha: 0.1),
         highlightColor: accent.withValues(alpha: 0.05),

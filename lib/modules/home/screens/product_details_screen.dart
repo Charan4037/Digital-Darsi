@@ -11,6 +11,7 @@ import '../../../utils/theme/app_colors.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
+import '../../cart/widgets/view_cart_bar.dart';
 
 /// Product detail page. Fed by `GET /api/v1/products/{urlKey}` — we hit that
 /// endpoint on first build and cache the result in state. The list row already
@@ -89,17 +90,55 @@ class _DetailsView extends StatefulWidget {
 class _DetailsViewState extends State<_DetailsView> {
   late final PageController _pageController;
   int _currentImage = 0;
+  int? _selectedVariationIndex;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
+    // Pre-select the first in-stock variant so the price row + add-to-cart
+    // button reflect a real choice on first paint.
+    final variations = widget.product.variations;
+    if (variations.isNotEmpty) {
+      final firstAvailable =
+          variations.indexWhere((v) => v.inStock);
+      _selectedVariationIndex = firstAvailable >= 0 ? firstAvailable : 0;
+    }
   }
 
   @override
   void dispose() {
     _pageController.dispose();
     super.dispose();
+  }
+
+  ProductVariation? get _selectedVariation {
+    final i = _selectedVariationIndex;
+    if (i == null) return null;
+    final variations = widget.product.variations;
+    if (i < 0 || i >= variations.length) return null;
+    return variations[i];
+  }
+
+  /// Price the user is actually paying right now — picks the selected
+  /// variant's price when available, otherwise the parent product price.
+  double get _displayPrice {
+    final variant = _selectedVariation;
+    final variantPrice = variant?.effectivePrice;
+    if (variantPrice != null && variantPrice > 0) return variantPrice;
+    return widget.product.effectivePrice;
+  }
+
+  /// Product id we send to the cart endpoint. Falls back to the parent id
+  /// when the backend didn't ship a per-variant id.
+  int get _addToCartProductId =>
+      _selectedVariation?.productId ?? widget.product.id;
+
+  bool get _addToCartEnabled {
+    if (!widget.product.inStock) return false;
+    final variant = _selectedVariation;
+    if (variant != null && !variant.inStock) return false;
+    return true;
   }
 
   @override
@@ -170,28 +209,12 @@ class _DetailsViewState extends State<_DetailsView> {
                         ),
                       ),
                       if (product.variations.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: product.variations
-                              .map((v) => Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surfaceMuted,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      '${v.label}: ${v.value}',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textColor,
-                                      ),
-                                    ),
-                                  ))
-                              .toList(),
+                        const SizedBox(height: 16),
+                        _VariationsPicker(
+                          variations: product.variations,
+                          selectedIndex: _selectedVariationIndex,
+                          onSelected: (i) =>
+                              setState(() => _selectedVariationIndex = i),
                         ),
                       ],
                       if ((product.shortDescription ?? '').isNotEmpty) ...[
@@ -206,7 +229,10 @@ class _DetailsViewState extends State<_DetailsView> {
                         ),
                       ],
                       const SizedBox(height: 16),
-                      _PriceRow(product: product),
+                      _PriceRow(
+                        product: product,
+                        displayPrice: _displayPrice,
+                      ),
                       const SizedBox(height: 20),
                       _SectionDivider(),
                       if ((product.description ?? '').isNotEmpty) ...[
@@ -271,7 +297,140 @@ class _DetailsViewState extends State<_DetailsView> {
             ),
           ),
         ),
-        _BottomBar(product: product),
+        const Padding(
+          padding: EdgeInsets.only(top: 4, bottom: 6),
+          child: Center(child: ViewCartBar()),
+        ),
+        _BottomBar(
+          product: product,
+          displayPrice: _displayPrice,
+          addToCartProductId: _addToCartProductId,
+          enabled: _addToCartEnabled,
+        ),
+      ],
+    );
+  }
+}
+
+class _VariationsPicker extends StatelessWidget {
+  final List<ProductVariation> variations;
+  final int? selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  const _VariationsPicker({
+    Key? key,
+    required this.variations,
+    required this.selectedIndex,
+    required this.onSelected,
+  }) : super(key: key);
+
+  /// Picks the chip caption. If a value contains the embedded price-bracket
+  /// pattern the backend sometimes sends (e.g. `[500g - ₹17.00]`), we trim
+  /// off the brackets/price so the chip just shows the option ("500g") and
+  /// the price floats out into a small caption below.
+  ({String value, String? embeddedPrice}) _splitValue(String raw) {
+    final match =
+        RegExp(r'^\[\s*(.+?)\s*-\s*(.+?)\s*\]$').firstMatch(raw.trim());
+    if (match != null) {
+      return (
+        value: match.group(1) ?? raw,
+        embeddedPrice: match.group(2),
+      );
+    }
+    return (value: raw, embeddedPrice: null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Variants',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textColor,
+            letterSpacing: -0.1,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: List.generate(variations.length, (i) {
+            final v = variations[i];
+            final selected = i == selectedIndex;
+            final disabled = !v.inStock;
+            final parts = _splitValue(v.value);
+            final priceLabel = v.formattedPrice ??
+                (v.effectivePrice != null
+                    ? '₹${v.effectivePrice!.toStringAsFixed(0)}'
+                    : parts.embeddedPrice);
+
+            final bgColor = selected
+                ? AppColors.textColor
+                : disabled
+                    ? AppColors.surfaceMuted
+                    : AppColors.surfaceColor;
+            final fgColor = selected
+                ? Colors.white
+                : disabled
+                    ? AppColors.tertiaryTextColor
+                    : AppColors.textColor;
+            final borderColor = selected
+                ? AppColors.textColor
+                : AppColors.dividerColor;
+
+            return Material(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: disabled ? null : () => onSelected(i),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: borderColor, width: 1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        parts.value.isEmpty ? v.label : parts.value,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: fgColor,
+                          letterSpacing: -0.1,
+                          decoration: disabled
+                              ? TextDecoration.lineThrough
+                              : TextDecoration.none,
+                        ),
+                      ),
+                      if (priceLabel != null && priceLabel.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          priceLabel,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: selected
+                                ? Colors.white.withValues(alpha: 0.85)
+                                : AppColors.secondaryTextColor,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
       ],
     );
   }
@@ -525,16 +684,27 @@ class _RatingChip extends StatelessWidget {
 
 class _PriceRow extends StatelessWidget {
   final ProductDetailsModel product;
-  const _PriceRow({Key? key, required this.product}) : super(key: key);
+  final double displayPrice;
+  const _PriceRow({
+    Key? key,
+    required this.product,
+    required this.displayPrice,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    // Strike-through old price + discount badge are only meaningful when the
+    // displayed price actually came from the parent product's special-price
+    // discount. A variant-driven price has no comparable "MRP" so we hide
+    // those affordances.
+    final showDiscount = product.oldPrice != null &&
+        displayPrice == product.effectivePrice;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          '₹${product.effectivePrice.toStringAsFixed(0)}',
+          '₹${displayPrice.toStringAsFixed(0)}',
           style: const TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w800,
@@ -542,7 +712,7 @@ class _PriceRow extends StatelessWidget {
             letterSpacing: -0.6,
           ),
         ),
-        if (product.oldPrice != null) ...[
+        if (showDiscount) ...[
           const SizedBox(width: 10),
           Text(
             '₹${product.oldPrice!.toStringAsFixed(0)}',
@@ -747,12 +917,22 @@ class _RelatedList extends StatelessWidget {
 
 class _BottomBar extends StatelessWidget {
   final ProductDetailsModel product;
-  const _BottomBar({Key? key, required this.product}) : super(key: key);
+  final double displayPrice;
+  final int addToCartProductId;
+  final bool enabled;
+
+  const _BottomBar({
+    Key? key,
+    required this.product,
+    required this.displayPrice,
+    required this.addToCartProductId,
+    required this.enabled,
+  }) : super(key: key);
 
   void _onAdd(BuildContext context) {
     context
         .read<CartBloc>()
-        .add(CartItemAdded(productId: product.id, quantity: 1));
+        .add(CartItemAdded(productId: addToCartProductId, quantity: 1));
   }
 
   @override
@@ -788,7 +968,7 @@ class _BottomBar extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '₹${product.effectivePrice.toStringAsFixed(0)}',
+                    '₹${displayPrice.toStringAsFixed(0)}',
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
@@ -804,23 +984,24 @@ class _BottomBar extends StatelessWidget {
               flex: 5,
               child: BlocBuilder<CartBloc, CartState>(
                 buildWhen: (p, c) {
-                  final prevItem = _findCartItem(p.cart, product.id);
-                  final currItem = _findCartItem(c.cart, product.id);
+                  final prevItem = _findCartItem(p.cart, addToCartProductId);
+                  final currItem = _findCartItem(c.cart, addToCartProductId);
                   final prevQty = prevItem?.quantity ?? 0;
                   final currQty = currItem?.quantity ?? 0;
-                  final wasAdding = p.addingProductId == product.id;
-                  final isAdding = c.addingProductId == product.id;
+                  final wasAdding = p.addingProductId == addToCartProductId;
+                  final isAdding = c.addingProductId == addToCartProductId;
                   return prevQty != currQty ||
                       prevItem?.id != currItem?.id ||
                       wasAdding != isAdding;
                 },
                 builder: (context, state) {
-                  final item = _findCartItem(state.cart, product.id);
-                  final isAdding = state.addingProductId == product.id;
+                  final item = _findCartItem(state.cart, addToCartProductId);
+                  final isAdding =
+                      state.addingProductId == addToCartProductId;
                   if (item != null && !isAdding) {
                     return _BottomQuantityStepper(item: item);
                   }
-                  final disabled = !product.inStock || isAdding;
+                  final disabled = !enabled || isAdding;
                   return SizedBox(
                     height: 52,
                     child: Material(
@@ -853,7 +1034,7 @@ class _BottomBar extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      product.inStock
+                                      enabled
                                           ? 'ADD TO CART'
                                           : 'UNAVAILABLE',
                                       style: TextStyle(

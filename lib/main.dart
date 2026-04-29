@@ -5,10 +5,14 @@ import 'data/services/policy_config_service.dart';
 import 'modules/auth/screens/splash_screen.dart';
 import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
+import 'utils/locale/locale_service.dart';
 import 'utils/theme/app_colors.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Load the saved language BEFORE any API calls can fire so the first
+  // request already carries the correct Accept-Language header.
+  await LocaleService.init();
   // Hydrate cached policy URLs synchronously, then fire-and-forget a refresh
   // so a backend change propagates without blocking startup.
   PolicyConfigService.instance.load().then(

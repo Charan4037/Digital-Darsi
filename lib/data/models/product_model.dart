@@ -1,15 +1,75 @@
 import '../api/api_service.dart';
 
+/// A single variation/variant option of a configurable product (e.g. "50g",
+/// "100g"). Most fields are optional because the backend doesn't always
+/// return them — when they're present we use them to drive selection-aware
+/// pricing and add-to-cart, otherwise we degrade gracefully.
 class ProductVariation {
+  /// Human-readable attribute name as returned by the backend (e.g. "Grams").
+  /// Often comes back in the store's default language regardless of the
+  /// request's `Accept-Language`, so screens should prefer their own
+  /// localized header text and only fall back to this when nothing else is
+  /// available.
   final String label;
-  final String value;
-  ProductVariation({required this.label, required this.value});
 
-  factory ProductVariation.fromJson(Map<String, dynamic> json) =>
-      ProductVariation(
-        label: json['label']?.toString() ?? '',
-        value: json['value']?.toString() ?? '',
-      );
+  /// The option value shown in the selector chip (e.g. "50g", "Red"). This
+  /// is the locale-neutral piece in most catalogs.
+  final String value;
+
+  /// The variant's own product id. Required if the cart backend expects each
+  /// variant to be added by its child product id (Bagisto contract).
+  final int? productId;
+
+  /// Variant base price; null when the backend doesn't ship per-variant
+  /// pricing.
+  final double? price;
+
+  /// Variant special / sale price.
+  final double? specialPrice;
+
+  /// Pre-formatted price string from the backend (already includes currency
+  /// symbol). Preferred over [price] when present.
+  final String? formattedPrice;
+
+  /// Whether the variant can be added to the cart.
+  final bool inStock;
+
+  ProductVariation({
+    required this.label,
+    required this.value,
+    this.productId,
+    this.price,
+    this.specialPrice,
+    this.formattedPrice,
+    this.inStock = true,
+  });
+
+  double? get effectivePrice {
+    if (specialPrice != null && specialPrice! > 0) return specialPrice;
+    return price;
+  }
+
+  factory ProductVariation.fromJson(Map<String, dynamic> json) {
+    // Server payload shape varies between Bagisto's REST and GraphQL surfaces;
+    // accept the common alternates so we don't drop data when the backend is
+    // upgraded.
+    final productId = (json['productId'] as num?)?.toInt() ??
+        (json['product_id'] as num?)?.toInt() ??
+        (json['id'] as num?)?.toInt();
+    final price = (json['price'] as num?)?.toDouble();
+    final specialPrice = (json['specialPrice'] as num?)?.toDouble() ??
+        (json['special_price'] as num?)?.toDouble();
+    return ProductVariation(
+      label: json['label']?.toString() ?? '',
+      value: json['value']?.toString() ?? '',
+      productId: productId,
+      price: price,
+      specialPrice: specialPrice,
+      formattedPrice: json['formattedPrice']?.toString() ??
+          json['formatted_price']?.toString(),
+      inStock: json['inStock'] as bool? ?? json['in_stock'] as bool? ?? true,
+    );
+  }
 }
 
 class ProductModel {
@@ -27,6 +87,11 @@ class ProductModel {
   final String? vendorName;
   final List<ProductVariation> variations;
 
+  /// True when the product has selectable variants (e.g. weight, size). The
+  /// storefront uses this to decide whether the card-level ADD button can add
+  /// directly or must open a variant picker first.
+  final bool hasVariants;
+
   ProductModel({
     required this.id,
     required this.sku,
@@ -41,6 +106,7 @@ class ProductModel {
     this.inStock = true,
     this.vendorName,
     this.variations = const [],
+    this.hasVariants = false,
   });
 
   double get effectivePrice => (specialPrice != null && specialPrice! > 0)
@@ -81,6 +147,10 @@ class ProductModel {
               .map(ProductVariation.fromJson)
               .toList() ??
           const [],
+      // Server sends explicit hasVariants for the cheap list endpoints; for
+      // older payloads we infer from the type ("configurable" → variants).
+      hasVariants: json['hasVariants'] as bool? ??
+          (json['type']?.toString() == 'configurable'),
     );
   }
 }

@@ -46,10 +46,20 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Widget _buildHeader(BuildContext context, CartState state) {
+    // Cart shows up two ways: as a bottom-nav tab (no back stack) and as a
+    // pushed route from the catalog shortcuts. The back arrow only renders
+    // in the second case so the tab view stays unchanged.
+    final canPop = Navigator.of(context).canPop();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: EdgeInsets.fromLTRB(canPop ? 4 : 16, 16, 16, 8),
       child: Row(
         children: [
+          if (canPop)
+            IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_rounded,
+                  color: AppColors.textColor),
+            ),
           const Expanded(
             child: Text(
               'My Cart',
