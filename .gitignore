@@ -43,3 +43,15 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# FVM Version Cache
+.fvm/
+
+# ---- Local / machine-specific ---------------------------------------------
+# Hardcoded SDK paths that differ per developer machine.
+android/local.properties
+# Gradle build cache.
+android/.gradle/
+
+# ---- Claude Code workspace settings ---------------------------------------
+.claude/

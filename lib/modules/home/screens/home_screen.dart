@@ -1466,56 +1466,69 @@ class ProductCard extends StatelessWidget {
           // ── Details ──
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Rating chip
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.successColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.star_rounded,
-                            size: 11, color: AppColors.successColor),
-                        SizedBox(width: 2),
-                        Text(
-                          '4.3',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.successColor,
+                  // Rating chip + optional vendor on a single line — keeps
+                  // the meta row's height constant whether or not the vendor
+                  // is present, so tile heights match across cards.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.successColor
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.star_rounded,
+                                size: 11, color: AppColors.successColor),
+                            SizedBox(width: 2),
+                            Text(
+                              '4.3',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.successColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (product.vendorName != null &&
+                          product.vendorName!.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            product.vendorName!,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.secondaryTextColor,
+                              letterSpacing: 0.1,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  if (product.vendorName != null &&
-                      product.vendorName!.isNotEmpty) ...[
-                    Text(
-                      product.vendorName!,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.secondaryTextColor,
-                        letterSpacing: 0.1,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                  ],
-                  // Name takes whatever vertical space is left between the
-                  // rating chip/vendor row above and the price+button block
-                  // below. Expanded + Align + maxLines:2 means long Telugu
-                  // or English names gracefully ellipsize on any screen width
-                  // instead of blowing past the card bounds.
+                  const SizedBox(height: 6),
+                  // Title takes whatever vertical space is left between the
+                  // meta row above and the price+button block below. Because
+                  // every cell in a GridView row has the same height, every
+                  // card in the row gets the same title slot — so the price
+                  // and ADD button align across cards automatically. The
+                  // slot grows on bigger phones and shrinks on smaller ones,
+                  // and `maxLines: 2` clips long names cleanly without
+                  // pushing anything out of bounds.
                   Expanded(
                     child: Align(
                       alignment: Alignment.topLeft,
@@ -1533,7 +1546,7 @@ class ProductCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   // Price row
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1565,7 +1578,7 @@ class ProductCard extends StatelessWidget {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   // Full-width ADD button or qty stepper when in cart
                   BlocBuilder<CartBloc, CartState>(
                     buildWhen: (p, c) {
@@ -1747,6 +1760,7 @@ class _CategoriesPageState extends State<_CategoriesPage> {
   List<CategoryModel> _categories = [];
   bool _loading = true;
   String? _error;
+  int _selectedIndex = 0;
 
   @override
   void initState() {
@@ -1765,6 +1779,7 @@ class _CategoriesPageState extends State<_CategoriesPage> {
       setState(() {
         _categories = categories;
         _loading = false;
+        if (_selectedIndex >= categories.length) _selectedIndex = 0;
       });
     } catch (e) {
       if (!mounted) return;
@@ -1826,112 +1841,273 @@ class _CategoriesPageState extends State<_CategoriesPage> {
 
   Widget _buildHeader() {
     return const Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
-      child: Text(
-        'Categories',
-        style: TextStyle(
-          fontSize: 28,
-          fontWeight: FontWeight.w800,
-          color: AppColors.textColor,
-          letterSpacing: -0.6,
-        ),
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Categories',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textColor,
+              letterSpacing: -0.6,
+            ),
+          ),
+          SizedBox(height: 2),
+          Text(
+            'Pick a store to explore departments',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: AppColors.secondaryTextColor,
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildContent() {
-    final sections = <Widget>[];
-    for (var i = 0; i < _categories.length; i++) {
-      final cat = _categories[i];
-      if (cat.children.isEmpty) continue;
-      final theme = CategoryTheme.getTheme(i);
-      sections.add(_buildSectionCard(cat, theme));
-    }
-    if (sections.isEmpty) {
-      return const EmptyStateView(
-        icon: Icons.inventory_2_outlined,
-        title: 'No categories',
-        message: 'Nothing to show here yet.',
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      itemCount: sections.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 16),
-      itemBuilder: (_, index) => sections[index],
+    final selectedTheme = CategoryTheme.getTheme(_selectedIndex);
+    final selectedCat = _categories[_selectedIndex];
+
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(
+          top: BorderSide(color: AppColors.dividerColor, width: 1),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildStoreRail(),
+          Expanded(
+            child: _buildSubcategoriesPane(selectedCat, selectedTheme),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildSectionCard(CategoryModel cat, CategoryTheme theme) {
+  Widget _buildStoreRail() {
     return Container(
-      decoration: BoxDecoration(
-        color: theme.primaryLight,
-        borderRadius: BorderRadius.circular(22),
+      width: 92,
+      decoration: const BoxDecoration(
+        color: AppColors.surfaceMuted,
+        border: Border(
+          right: BorderSide(color: AppColors.dividerColor, width: 1),
+        ),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        itemCount: _categories.length,
+        itemBuilder: (_, i) {
+          final cat = _categories[i];
+          final theme = CategoryTheme.getTheme(i);
+          return _StoreRailItem(
+            name: cat.name,
+            icon: _getStoreIcon(cat.slug),
+            theme: theme,
+            selected: i == _selectedIndex,
+            onTap: () => setState(() => _selectedIndex = i),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSubcategoriesPane(CategoryModel cat, CategoryTheme theme) {
+    if (cat.children.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(20),
+        child: EmptyStateView(
+          icon: Icons.inventory_2_outlined,
+          title: 'No departments yet',
+          message: '${cat.name} doesn\'t have any departments to browse.',
+        ),
+      );
+    }
+    return CustomScrollView(
+      key: ValueKey(cat.id),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          sliver: SliverToBoxAdapter(
+            child: _StoreHeaderCard(cat: cat, theme: theme),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.86,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (_, idx) => _SubCategoryCard(
+                sub: cat.children[idx],
+                theme: theme,
+              ),
+              childCount: cat.children.length,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StoreRailItem extends StatelessWidget {
+  final String name;
+  final IconData icon;
+  final CategoryTheme theme;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _StoreRailItem({
+    required this.name,
+    required this.icon,
+    required this.theme,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.surfaceColor : Colors.transparent,
+            border: Border(
+              left: BorderSide(
+                color: selected ? theme.primary : Colors.transparent,
+                width: 3,
+              ),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 52,
+                height: 52,
                 decoration: BoxDecoration(
-                  color: theme.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(11),
+                  color:
+                      selected ? theme.primaryLight : AppColors.surfaceColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: selected
+                        ? theme.primary.withValues(alpha: 0.35)
+                        : AppColors.dividerColor,
+                    width: 1,
+                  ),
                 ),
                 child: Icon(
-                  _getStoreIcon(cat.slug),
-                  color: theme.primary,
-                  size: 20,
+                  icon,
+                  color: selected
+                      ? theme.primary
+                      : AppColors.secondaryTextColor,
+                  size: 24,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  cat.name,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textColor,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: Text(
-                  '${cat.children.length}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: theme.primary,
-                  ),
+              const SizedBox(height: 8),
+              Text(
+                name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.2,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected
+                      ? theme.primaryDark
+                      : AppColors.secondaryTextColor,
+                  letterSpacing: -0.1,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
-          GridView.builder(
-            physics: const NeverScrollableScrollPhysics(),
-            shrinkWrap: true,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.82,
+        ),
+      ),
+    );
+  }
+}
+
+class _StoreHeaderCard extends StatelessWidget {
+  final CategoryModel cat;
+  final CategoryTheme theme;
+
+  const _StoreHeaderCard({required this.cat, required this.theme});
+
+  @override
+  Widget build(BuildContext context) {
+    final count = cat.children.length;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [theme.primary, theme.primaryDark],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: theme.primary.withValues(alpha: 0.25),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  cat.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$count ${count == 1 ? 'department' : 'departments'}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
             ),
-            itemCount: cat.children.length,
-            itemBuilder: (_, idx) => _SubCategoryCard(
-              sub: cat.children[idx],
-              accent: theme.primary,
+          ),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.grid_view_rounded,
+              color: Colors.white,
+              size: 22,
             ),
           ),
         ],
@@ -1942,18 +2118,18 @@ class _CategoriesPageState extends State<_CategoriesPage> {
 
 class _SubCategoryCard extends StatelessWidget {
   final SubCategoryModel sub;
-  final Color accent;
+  final CategoryTheme theme;
 
   const _SubCategoryCard({
     required this.sub,
-    required this.accent,
+    required this.theme,
   });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
+      color: AppColors.surfaceColor,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: () {
           Navigator.of(context).push(
@@ -1961,75 +2137,74 @@ class _SubCategoryCard extends StatelessWidget {
               builder: (_) => CategoryProductsScreen(
                 categoryId: sub.id,
                 categoryName: sub.name,
-                accentColor: accent,
+                accentColor: theme.primary,
               ),
             ),
           );
         },
-        borderRadius: BorderRadius.circular(14),
-        splashColor: accent.withValues(alpha: 0.1),
-        highlightColor: accent.withValues(alpha: 0.05),
-        child: Column(
-          children: [
-            Expanded(
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+        borderRadius: BorderRadius.circular(16),
+        splashColor: theme.primary.withValues(alpha: 0.1),
+        highlightColor: theme.primary.withValues(alpha: 0.05),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.dividerColor, width: 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: theme.primaryLight,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(15),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    padding: const EdgeInsets.all(10),
-                    child: Center(
-                      child: sub.logoPath != null
-                          ? CachedNetworkImage(
-                              imageUrl: sub.logoPath!,
-                              fit: BoxFit.contain,
-                              placeholder: (_, __) => Icon(
-                                Icons.image_outlined,
-                                color: accent.withValues(alpha: 0.25),
-                                size: 28,
-                              ),
-                              errorWidget: (_, __, ___) => Icon(
-                                Icons.category_rounded,
-                                color: accent.withValues(alpha: 0.8),
-                                size: 28,
-                              ),
-                            )
-                          : Icon(
-                              Icons.category_rounded,
-                              color: accent.withValues(alpha: 0.8),
-                              size: 30,
+                  ),
+                  padding: const EdgeInsets.all(14),
+                  child: Center(
+                    child: sub.logoPath != null
+                        ? CachedNetworkImage(
+                            imageUrl: sub.logoPath!,
+                            fit: BoxFit.contain,
+                            placeholder: (_, __) => Icon(
+                              Icons.image_outlined,
+                              color: theme.primary.withValues(alpha: 0.3),
+                              size: 36,
                             ),
-                    ),
+                            errorWidget: (_, __, ___) => Icon(
+                              Icons.category_rounded,
+                              color: theme.primary.withValues(alpha: 0.7),
+                              size: 36,
+                            ),
+                          )
+                        : Icon(
+                            Icons.category_rounded,
+                            color: theme.primary.withValues(alpha: 0.7),
+                            size: 38,
+                          ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              sub.name,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textColor,
-                height: 1.25,
-                letterSpacing: -0.1,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 10, vertical: 10),
+                child: Text(
+                  sub.name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textColor,
+                    height: 1.25,
+                    letterSpacing: -0.1,
+                  ),
+                ),
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2042,14 +2217,59 @@ class _CategoriesShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppShimmer(
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        itemCount: 2,
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
-        itemBuilder: (_, __) => const ShimmerBox(
-          height: 340,
-          radius: 22,
-        ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: 92,
+            color: AppColors.surfaceMuted,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              children: List.generate(
+                4,
+                (_) => const Padding(
+                  padding:
+                      EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Column(
+                    children: [
+                      ShimmerBox(height: 52, radius: 14),
+                      SizedBox(height: 8),
+                      ShimmerBox(height: 10, radius: 4),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const ShimmerBox(height: 70, radius: 18),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: GridView.count(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.86,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: List.generate(
+                        6,
+                        (_) => const ShimmerBox(
+                          height: double.infinity,
+                          radius: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

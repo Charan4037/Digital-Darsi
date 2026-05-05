@@ -1,3 +1,4 @@
+
 # Digital Darsi App
 
 A modern Flutter learning application built with the same architecture as trice-consumer-app.

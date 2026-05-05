@@ -306,6 +306,7 @@ class _DetailsViewState extends State<_DetailsView> {
           displayPrice: _displayPrice,
           addToCartProductId: _addToCartProductId,
           enabled: _addToCartEnabled,
+          selectedVariation: _selectedVariation,
         ),
       ],
     );
@@ -920,6 +921,7 @@ class _BottomBar extends StatelessWidget {
   final double displayPrice;
   final int addToCartProductId;
   final bool enabled;
+  final ProductVariation? selectedVariation;
 
   const _BottomBar({
     Key? key,
@@ -927,12 +929,29 @@ class _BottomBar extends StatelessWidget {
     required this.displayPrice,
     required this.addToCartProductId,
     required this.enabled,
+    this.selectedVariation,
   }) : super(key: key);
 
   void _onAdd(BuildContext context) {
-    context
-        .read<CartBloc>()
-        .add(CartItemAdded(productId: addToCartProductId, quantity: 1));
+    // Carry the chosen variant attributes (and SKU when known) into the
+    // cart event — the backend's add-to-cart response strips these, so the
+    // cart row would otherwise have no way to surface which SKU was placed.
+    final selected = <CartItemOption>[];
+    final v = selectedVariation;
+    if (v != null) {
+      final label = v.label.isNotEmpty ? v.label : 'Option';
+      final value = v.value.isNotEmpty ? v.value : v.label;
+      if (value.isNotEmpty) {
+        selected.add(CartItemOption(label: label, value: value));
+      }
+    }
+    context.read<CartBloc>().add(
+          CartItemAdded(
+            productId: addToCartProductId,
+            quantity: 1,
+            selectedOptions: selected,
+          ),
+        );
   }
 
   @override

@@ -266,9 +266,10 @@ class ProductGridShimmer extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: const [
                     ShimmerBox(width: 40, height: 12),
                     SizedBox(height: 10),
@@ -277,7 +278,7 @@ class ProductGridShimmer extends StatelessWidget {
                     ShimmerBox(width: 100, height: 12),
                     SizedBox(height: 12),
                     ShimmerBox(width: 70, height: 16),
-                    SizedBox(height: 12),
+                    SizedBox(height: 10),
                     ShimmerBox(width: double.infinity, height: 32, radius: 10),
                   ],
                 ),

@@ -1,19 +1,41 @@
 import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pinput/pinput.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../data/api/api_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart';
 
+/// OTP verification screen.
+///
+/// Two entry modes:
+///  1. **Manual**: [verificationId] is non-empty. The user types the code,
+///     we build a [PhoneAuthCredential] and sign in.
+///  2. **Auto-retrieve**: [autoCredential] is non-null. Android Play
+///     Services already grabbed the SMS — we sign in immediately on
+///     `initState` and skip the manual UI.
+///
+/// In both modes, after a successful Firebase sign-in we forward the
+/// resulting Firebase ID token to our backend, which verifies it and
+/// returns our JWT access+refresh pair. The backend JWT is what every
+/// other API call uses — Firebase is purely the OTP delivery channel.
 class OTPScreen extends StatefulWidget {
   final String mobileNumber;
+  final String verificationId;
+  final int? resendToken;
+  final PhoneAuthCredential? autoCredential;
 
   const OTPScreen({
     Key? key,
     required this.mobileNumber,
+    required this.verificationId,
+    this.resendToken,
+    this.autoCredential,
   }) : super(key: key);
 
   @override
@@ -28,15 +50,26 @@ class _OTPScreenState extends State<OTPScreen> {
   bool _canResend = false;
   bool _isLoading = false;
 
+  // Mutable copies — they get replaced when the user taps Resend so the
+  // newly issued verificationId/resendToken is what we use on submit.
+  late String _verificationId;
+  int? _resendToken;
+
   @override
   void initState() {
     super.initState();
+    _verificationId = widget.verificationId;
+    _resendToken = widget.resendToken;
     _startTimer();
-    // Ensure the first OTP box is focused and keyboard is shown once the
-    // push transition settles — Pinput's autofocus alone can miss on some
-    // Android builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _pinFocusNode.requestFocus();
+      if (!mounted) return;
+      // If Android Play Services auto-resolved the SMS, we already have
+      // a credential — skip the keyboard dance and finish login.
+      if (widget.autoCredential != null) {
+        _signInWithCredential(widget.autoCredential!);
+      } else {
+        _pinFocusNode.requestFocus();
+      }
     });
   }
 
@@ -49,7 +82,16 @@ class _OTPScreenState extends State<OTPScreen> {
   }
 
   void _startTimer() {
+    _timer?.cancel();
+    setState(() {
+      _secondsRemaining = 59;
+      _canResend = false;
+    });
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       setState(() {
         if (_secondsRemaining > 0) {
           _secondsRemaining--;
@@ -62,67 +104,129 @@ class _OTPScreenState extends State<OTPScreen> {
   }
 
   String _formatTime(int seconds) {
-    int minutes = seconds ~/ 60;
-    int remainingSeconds = seconds % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${remainingSeconds.toString().padLeft(2, '0')}';
+    final minutes = seconds ~/ 60;
+    final remaining = seconds % 60;
+    return '${minutes.toString().padLeft(2, '0')}:${remaining.toString().padLeft(2, '0')}';
   }
 
   Future<void> _verifyOTP() async {
-    if (_pinController.text.length != 5) {
-      CoreUtils.showSnackBar(context, 'Please enter complete OTP');
+    final code = _pinController.text.trim();
+    if (code.length != 6) {
+      // Firebase issues 6-digit OTPs. The previous mocked screen used 5,
+      // which would always fail against a real verification.
+      CoreUtils.showSnackBar(context, 'Please enter the 6-digit OTP.');
+      return;
+    }
+    if (_verificationId.isEmpty) {
+      CoreUtils.showSnackBar(
+        context,
+        'Verification session expired. Please request a new OTP.',
+      );
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-    });
+    final credential = PhoneAuthProvider.credential(
+      verificationId: _verificationId,
+      smsCode: code,
+    );
+    await _signInWithCredential(credential);
+  }
 
-    await Future.delayed(const Duration(seconds: 2));
+  /// Common tail of both manual + auto-retrieved paths: sign in with
+  /// Firebase, fetch the ID token, hand it to our backend, store the
+  /// returned JWT pair, then go to Home.
+  Future<void> _signInWithCredential(PhoneAuthCredential credential) async {
+    setState(() => _isLoading = true);
+    try {
+      final firebaseAuth = FirebaseAuth.instance;
+      final userCred = await firebaseAuth.signInWithCredential(credential);
+      final idToken = await userCred.user?.getIdToken();
+      if (idToken == null || idToken.isEmpty) {
+        throw FirebaseAuthException(
+          code: 'no-id-token',
+          message: 'Firebase did not return an ID token.',
+        );
+      }
 
-    setState(() {
-      _isLoading = false;
-    });
+      final auth = ApiService().auth;
+      final result = await auth.firebaseLogin(idToken: idToken);
+      if (!result.success) {
+        throw Exception(result.message);
+      }
 
-    if (_pinController.text.length == 5) {
+      // Mark the legacy "is logged in" flag the rest of the app reads,
+      // and stash the phone number so the profile screen can show it.
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('is_logged_in', true);
+      await prefs.setBool('is_guest', false);
       await prefs.setString('mobile_number', widget.mobileNumber);
 
+      if (!mounted) return;
       CoreUtils.showSnackBar(context, StringConstants.otpVerified);
-
       Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (context) => const HomeScreen()),
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
         (route) => false,
       );
-    } else {
-      CoreUtils.showSnackBar(context, StringConstants.invalidOTP);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      // 'invalid-verification-code' is what we want to surface most often.
+      final msg = e.code == 'invalid-verification-code'
+          ? StringConstants.invalidOTP
+          : (e.message ?? 'Verification failed. Please try again.');
+      CoreUtils.showSnackBar(context, msg);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      CoreUtils.showSnackBar(context, e.toString());
     }
   }
 
   Future<void> _resendOTP() async {
     if (!_canResend) return;
+    setState(() => _isLoading = true);
 
-    setState(() {
-      _isLoading = true;
-    });
-
-    await Future.delayed(const Duration(seconds: 1));
-
-    setState(() {
-      _isLoading = false;
-      _secondsRemaining = 59;
-      _canResend = false;
-    });
-
-    _startTimer();
-    CoreUtils.showSnackBar(context, StringConstants.otpSent);
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: '+91${widget.mobileNumber}',
+        forceResendingToken: _resendToken,
+        timeout: const Duration(seconds: 60),
+        verificationCompleted: (credential) async {
+          await _signInWithCredential(credential);
+        },
+        verificationFailed: (e) {
+          if (!mounted) return;
+          setState(() => _isLoading = false);
+          CoreUtils.showSnackBar(
+            context,
+            e.message ?? 'Failed to resend OTP.',
+          );
+        },
+        codeSent: (verificationId, resendToken) {
+          if (!mounted) return;
+          setState(() {
+            _isLoading = false;
+            _verificationId = verificationId;
+            _resendToken = resendToken;
+            _pinController.clear();
+          });
+          _startTimer();
+          CoreUtils.showSnackBar(context, StringConstants.otpSent);
+        },
+        codeAutoRetrievalTimeout: (_) {},
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      CoreUtils.showSnackBar(context, 'Could not resend OTP: $e');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final defaultPinTheme = PinTheme(
-      width: 56,
+      width: 48,
       height: 56,
       textStyle: const TextStyle(
         fontSize: 22,
@@ -187,7 +291,7 @@ class _OTPScreenState extends State<OTPScreen> {
                           child: Pinput(
                             controller: _pinController,
                             focusNode: _pinFocusNode,
-                            length: 5,
+                            length: 6,
                             autofocus: true,
                             defaultPinTheme: defaultPinTheme,
                             focusedPinTheme: focusedPinTheme,
@@ -195,9 +299,7 @@ class _OTPScreenState extends State<OTPScreen> {
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly
                             ],
-                            onCompleted: (pin) {
-                              _verifyOTP();
-                            },
+                            onCompleted: (_) => _verifyOTP(),
                           ),
                         ),
                       ),

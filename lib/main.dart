@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,6 +19,17 @@ void main() async {
   PolicyConfigService.instance.load().then(
         (_) => PolicyConfigService.instance.refresh(),
       );
+  // Firebase init. On Android, calling initializeApp() with no arguments
+  // makes Firebase auto-resolve config from the google-services.json
+  // bundled by the active build flavor (src/dev/ vs src/prod/) — no need
+  // for per-flavor DefaultFirebaseOptions classes. iOS/web/desktop will
+  // need flutterfire-generated options when those platforms come online;
+  // the catch keeps startup graceful until then.
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    debugPrint('[Firebase] Initialization skipped: $e');
+  }
   runApp(const DigitalDarsiApp());
 }
 

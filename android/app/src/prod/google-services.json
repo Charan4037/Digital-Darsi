@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "48318838788",
+    "project_id": "digital-darsi-prod",
+    "storage_bucket": "digital-darsi-prod.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:48318838788:android:a12f0d778bd8e04c9a1d51",
+        "android_client_info": {
+          "package_name": "com.digitaldarsi.digital_darsi_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAExAeG4codXnFsuxWRgXINSSCFvp82j84"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
