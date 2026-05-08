@@ -478,6 +478,60 @@ class ApiService {
     return _parseCartMutation(response, 'Failed to merge cart');
   }
 
+  // ===========================================================================
+  // PUSH NOTIFICATION DEVICE TOKENS
+  // ===========================================================================
+  //
+  // Register the FCM token with the backend so order events / promotions can
+  // target this device. The endpoints require auth — `_post` will attach the
+  // Bearer header automatically.
+
+  /// Register or refresh the FCM device token. Idempotent on the server.
+  /// Returns true on 2xx, false otherwise (silent — push is non-critical).
+  Future<bool> registerDeviceToken({
+    required String token,
+    String? platform,
+    String? deviceId,
+    String? appVersion,
+  }) async {
+    try {
+      final response = await _post(
+        '$baseUrl/api/v1/customer/devices',
+        body: <String, dynamic>{
+          'token': token,
+          if (platform != null) 'platform': platform,
+          if (deviceId != null) 'deviceId': deviceId,
+          if (appVersion != null) 'appVersion': appVersion,
+        },
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] registerDeviceToken error: $e');
+      return false;
+    }
+  }
+
+  /// Drop the FCM token server-side (called on logout).
+  Future<bool> unregisterDeviceToken({required String token}) async {
+    try {
+      // http.Client doesn't expose `delete` with a body in a 1st-class way,
+      // so we build the request manually. The server contract takes a JSON
+      // body so we can target a specific token rather than wiping all of
+      // this customer's tokens.
+      final access = await auth.authenticatedRequest((authHeaders) async {
+        final request = http.Request('DELETE', Uri.parse('$baseUrl/api/v1/customer/devices'));
+        request.headers.addAll({..._headers, ...authHeaders});
+        request.body = jsonEncode({'token': token});
+        final streamed = await _client.send(request).timeout(const Duration(seconds: 10));
+        return await http.Response.fromStream(streamed);
+      });
+      return access.statusCode >= 200 && access.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] unregisterDeviceToken error: $e');
+      return false;
+    }
+  }
+
   /// Backend shapes we've seen:
   ///   { data: { id, items, ... } }
   ///   { data: { cart: { ... } } }

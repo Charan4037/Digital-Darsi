@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:pinput/pinput.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
@@ -160,6 +161,11 @@ class _OTPScreenState extends State<OTPScreen> {
       await prefs.setBool('is_logged_in', true);
       await prefs.setBool('is_guest', false);
       await prefs.setString('mobile_number', widget.mobileNumber);
+
+      // Now that the JWT is stored, register the FCM token so order-placed
+      // and promotional pushes can target this device. Fire-and-forget.
+      // ignore: unawaited_futures
+      PushNotificationService.instance.registerWithBackend();
 
       if (!mounted) return;
       CoreUtils.showSnackBar(context, StringConstants.otpVerified);

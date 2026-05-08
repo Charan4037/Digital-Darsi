@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'data/services/policy_config_service.dart';
+import 'data/services/push_notification_service.dart';
 import 'modules/auth/screens/splash_screen.dart';
 import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
@@ -27,6 +28,14 @@ void main() async {
   // the catch keeps startup graceful until then.
   try {
     await Firebase.initializeApp();
+    // Wire FCM right after Firebase init. registerWithBackend() short-circuits
+    // when no auth tokens are present, so it's safe to call from a cold boot
+    // before the user has logged in — the OTP screen calls it again post-login.
+    await PushNotificationService.instance.initialize();
+    // Best-effort: if a token pair is already cached from a previous session,
+    // re-register so today's FCM token reaches the server even when the user
+    // never re-logs in.
+    PushNotificationService.instance.registerWithBackend();
   } catch (e) {
     debugPrint('[Firebase] Initialization skipped: $e');
   }
