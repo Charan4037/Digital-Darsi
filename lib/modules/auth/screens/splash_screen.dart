@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/theme/app_colors.dart';
 import 'login_screen.dart';
@@ -26,6 +27,17 @@ class _SplashScreenState extends State<SplashScreen> {
     final prefs = await SharedPreferences.getInstance();
     final isLoggedIn = prefs.getBool('is_logged_in') ?? false;
 
+    // Ask for notification permission right here on the splash, BEFORE
+    // navigating away. Putting it here (rather than in main()) means the
+    // user sees the rationale on a real screen with branding, not a
+    // disembodied OS dialog. The service short-circuits on subsequent
+    // launches so this only ever runs once per install.
+    if (mounted) {
+      await PushNotificationService.instance
+          .requestPermissionWithRationale(context);
+    }
+
+    if (!mounted) return;
     if (isLoggedIn) {
       Navigator.pushReplacement(
         context,

@@ -42,8 +42,39 @@ void main() async {
   runApp(const DigitalDarsiApp());
 }
 
-class DigitalDarsiApp extends StatelessWidget {
+class DigitalDarsiApp extends StatefulWidget {
   const DigitalDarsiApp({Key? key}) : super(key: key);
+
+  @override
+  State<DigitalDarsiApp> createState() => _DigitalDarsiAppState();
+}
+
+class _DigitalDarsiAppState extends State<DigitalDarsiApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // When the app comes back to the foreground, re-confirm the FCM token
+    // is on file with the server. This is the safety net for the case
+    // where FCM rotated the token in the background (or a previous boot
+    // failed to register and left the user without push). force=true
+    // bypasses the "already registered this token" cache so the network
+    // round-trip actually happens.
+    if (state == AppLifecycleState.resumed) {
+      PushNotificationService.instance.registerWithBackend(force: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

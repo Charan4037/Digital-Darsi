@@ -1,9 +1,12 @@
 import 'dart:io' show Platform;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_service.dart';
 import '../api/auth_storage.dart';
+import 'device_info_service.dart';
 
 /// Top-level handler for FCM messages received while the app is in the
 /// background or terminated. **Must** be a top-level (or static) function
@@ -34,10 +37,21 @@ class PushNotificationService {
   PushNotificationService._();
   static final PushNotificationService instance = PushNotificationService._();
 
-  static const String _defaultChannelId = 'default';
+  // Channel id is versioned. Android 8+ locks a channel's sound/importance
+  // the first time it's created and ignores subsequent reconfigures — the
+  // only way to ship a new sound/importance default is a new channel id.
+  // Bump the suffix when changing channel behavior. Old channels remain
+  // visible in app settings but receive no traffic.
+  static const String _defaultChannelId = 'digital_darsi_default_v1';
   static const String _defaultChannelName = 'General';
   static const String _defaultChannelDescription =
       'Order updates, promotions and account notifications.';
+
+  // SharedPreferences flag — once the user has been shown the in-app
+  // rationale dialog (and either accepted or declined) we don't bother
+  // them again. Re-asking ignores Android's "don't ask again" anyway, so
+  // there's no benefit to re-prompting from our side.
+  static const String _permissionAskedKey = 'notif_permission_prompted_v1';
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -56,7 +70,12 @@ class PushNotificationService {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
     await _initLocalNotifications();
-    await _requestPermission();
+    // NOTE: we intentionally do NOT request notification permission here.
+    // Doing it from `main()` fires the OS dialog before any UI is on
+    // screen, which is jarring and gives the user no context for what
+    // they're being asked. Instead, `requestPermissionWithRationale()` is
+    // called from the splash screen after a rationale dialog explains
+    // why we want the permission. See that method for details.
 
     // iOS only: ask FCM to also surface notifications while the app is
     // in the foreground (Android shows them via our local channel below).
@@ -106,13 +125,16 @@ class PushNotificationService {
       },
     );
 
-    // Recreate the channel idempotently so a config change (sound,
-    // importance) ships in the next release without manual user action.
+    // Recreate the channel idempotently. Sound + vibration set EXPLICITLY
+    // because some OEMs (MIUI in particular) default new app channels to
+    // silent; relying on Android's implicit defaults isn't reliable.
     const channel = AndroidNotificationChannel(
       _defaultChannelId,
       _defaultChannelName,
       description: _defaultChannelDescription,
       importance: Importance.high,
+      playSound: true,
+      enableVibration: true,
     );
     await _localNotifications
         .resolvePlatformSpecificImplementation<
@@ -120,55 +142,130 @@ class PushNotificationService {
         ?.createNotificationChannel(channel);
   }
 
-  Future<void> _requestPermission() async {
+  /// Show an in-app rationale dialog explaining why we want notification
+  /// permission, then trigger the OS permission prompt if the user accepts.
+  /// Called once per install from the splash screen.
+  ///
+  /// We deliberately show the dialog *regardless* of the current OS auth
+  /// state — on Android < 13 (e.g. Redmi Note 5 Pro) the OS auto-reports
+  /// `authorized` and would otherwise skip the dialog entirely, leaving
+  /// the user with no idea what notifications they're about to receive.
+  Future<void> requestPermissionWithRationale(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_permissionAskedKey) == true) return;
+    if (!context.mounted) return;
+
+    final allow = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enable notifications?'),
+        content: const Text(
+          'Digital Darsi sends you order confirmations, delivery updates '
+          'and the occasional promotional offer. You can change this any '
+          'time from your phone settings.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Not now'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Allow'),
+          ),
+        ],
+      ),
+    );
+
+    // Whatever the user picked, mark prompted=true so we don't re-pester.
+    await prefs.setBool(_permissionAskedKey, true);
+
+    if (allow != true) {
+      debugPrint('[Push] User declined notification rationale.');
+      return;
+    }
+
     try {
       final settings = await FirebaseMessaging.instance.requestPermission(
         alert: true,
         badge: true,
         sound: true,
       );
-      debugPrint('[Push] Notification permission: ${settings.authorizationStatus}');
+      debugPrint('[Push] OS notification permission: ${settings.authorizationStatus}');
     } catch (e) {
       debugPrint('[Push] requestPermission failed: $e');
     }
   }
 
   /// Register the current FCM token with the backend so this device can
-  /// receive targeted notifications. No-op if the user isn't authenticated
-  /// yet — the server endpoint requires `[Authorize]`. Safe to call any
-  /// number of times; the server upserts.
-  Future<void> registerWithBackend() async {
+  /// receive targeted notifications. Idempotent on the server; safe to
+  /// call any number of times.
+  ///
+  /// Pass [force]=true to bypass the in-memory "already registered this
+  /// token" cache — useful when called from app-resume or after login,
+  /// where we want to confirm the server still has us on file.
+  ///
+  /// Returns true if the server accepted the registration. Caller can
+  /// inspect the result to decide whether to retry.
+  Future<bool> registerWithBackend({bool force = false}) async {
     final hasAuth = await AuthStorage.instance.hasValidAccessToken() ||
         await AuthStorage.instance.hasRefreshToken();
     if (!hasAuth) {
-      debugPrint('[Push] Skipping register — no auth tokens yet.');
-      return;
+      debugPrint('[Push] register: skipped — no auth tokens yet.');
+      return false;
     }
 
-    final token = await FirebaseMessaging.instance.getToken();
+    // First-install: FCM may take a few seconds to generate a token.
+    // Retry up to ~10s before giving up.
+    String? token;
+    for (var i = 0; i < 5; i++) {
+      token = await FirebaseMessaging.instance.getToken();
+      if (token != null && token.isNotEmpty) break;
+      debugPrint('[Push] register: waiting for FCM token (attempt ${i + 1})...');
+      await Future.delayed(const Duration(seconds: 2));
+    }
     if (token == null || token.isEmpty) {
-      debugPrint('[Push] No FCM token available.');
-      return;
+      debugPrint('[Push] register: no FCM token after retries — aborting.');
+      return false;
     }
-    if (_registeredToken == token) return;
 
-    final platform = _platformLabel();
+    if (!force && _registeredToken == token) {
+      debugPrint('[Push] register: token unchanged from last successful register, skipping.');
+      return true;
+    }
+
+    final info = await DeviceInfoService.instance.snapshot();
+    debugPrint('[Push] register: POST /api/v1/customer/devices '
+        'token=${_obfuscate(token)} platform=${info.platform} '
+        'model=${info.deviceModel} os=${info.osVersion} '
+        'appVersion=${info.appVersion}+${info.buildNumber}');
     try {
       final ok = await ApiService().registerDeviceToken(
         token: token,
-        platform: platform,
+        extra: info.toJson(),
       );
       if (ok) {
         _registeredToken = token;
-        debugPrint('[Push] Registered FCM token with backend.');
+        debugPrint('[Push] register: backend accepted token.');
         // Default-subscribe to broadcasts so promotional pushes land
         // without the user having to opt in. They can mute the channel
         // from system settings if they don't want it.
         await subscribeToTopic('promotions');
+        return true;
+      } else {
+        debugPrint('[Push] register: backend rejected token (non-2xx).');
+        return false;
       }
     } catch (e) {
-      debugPrint('[Push] registerWithBackend failed: $e');
+      debugPrint('[Push] register: failed with exception: $e');
+      return false;
     }
+  }
+
+  static String _obfuscate(String s) {
+    if (s.length <= 12) return s;
+    return '${s.substring(0, 8)}…${s.substring(s.length - 4)}';
   }
 
   /// Drop the device token from both the backend and FCM. Call from the
@@ -248,6 +345,10 @@ class PushNotificationService {
           importance: Importance.high,
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
+          // playSound on Android 8+ is sourced from the channel config —
+          // we set it here too for completeness on older API levels.
+          playSound: true,
+          enableVibration: true,
         ),
       ),
       payload: _encodePayload(message.data),
@@ -260,13 +361,6 @@ class PushNotificationService {
   }
 
   // ─── Helpers ───────────────────────────────────────────────────────────
-
-  String _platformLabel() {
-    if (kIsWeb) return 'web';
-    if (Platform.isAndroid) return 'android';
-    if (Platform.isIOS) return 'ios';
-    return 'unknown';
-  }
 
   /// The local-notifications plugin only carries a single string payload,
   /// so we URL-encode the FCM data map to stuff it through and back.

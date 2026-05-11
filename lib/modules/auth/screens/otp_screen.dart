@@ -163,9 +163,13 @@ class _OTPScreenState extends State<OTPScreen> {
       await prefs.setString('mobile_number', widget.mobileNumber);
 
       // Now that the JWT is stored, register the FCM token so order-placed
-      // and promotional pushes can target this device. Fire-and-forget.
-      // ignore: unawaited_futures
-      PushNotificationService.instance.registerWithBackend();
+      // and promotional pushes can target this device. We AWAIT this so
+      // a silent failure shows up in logs (and so subsequent screens that
+      // depend on push working can rely on the registration being done).
+      // The call has its own retries for the case where FCM hasn't
+      // produced a token yet on a fresh install.
+      final pushOk = await PushNotificationService.instance.registerWithBackend(force: true);
+      debugPrint('[OTP] FCM register result: $pushOk');
 
       if (!mounted) return;
       CoreUtils.showSnackBar(context, StringConstants.otpVerified);

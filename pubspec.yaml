@@ -47,6 +47,12 @@ dependencies:
   # to receive the data and show it ourselves through a local channel.
   firebase_messaging: ^15.1.5
   flutter_local_notifications: ^18.0.1
+  # Device + app metadata. We send these to /api/v1/customer/devices on
+  # registration so support can correlate bug reports to a specific phone
+  # model / OS / app build. Both packages are first-party Flutter community
+  # plugins maintained by the same team as path_provider/shared_preferences.
+  device_info_plus: ^11.2.0
+  package_info_plus: ^8.1.2
   connectivity_plus: ^6.1.5
   google_fonts: ^4.0.4
   cached_network_image: ^3.4.1

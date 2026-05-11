@@ -486,28 +486,49 @@ class ApiService {
   // target this device. The endpoints require auth — `_post` will attach the
   // Bearer header automatically.
 
-  /// Register or refresh the FCM device token. Idempotent on the server.
-  /// Returns true on 2xx, false otherwise (silent — push is non-critical).
+  /// Register or refresh the FCM device token along with the device's
+  /// metadata. Idempotent on the server. Returns true on 2xx, false
+  /// otherwise (silent — push is non-critical, callers should not crash
+  /// on failure).
+  ///
+  /// [extra] is the JSON-shaped device snapshot from
+  /// `DeviceInfoService.instance.snapshot().toJson()` — already keyed to
+  /// match the backend's `RegisterDeviceRequest` record.
   Future<bool> registerDeviceToken({
     required String token,
-    String? platform,
-    String? deviceId,
-    String? appVersion,
+    Map<String, dynamic>? extra,
   }) async {
     try {
       final response = await _post(
         '$baseUrl/api/v1/customer/devices',
         body: <String, dynamic>{
           'token': token,
-          if (platform != null) 'platform': platform,
-          if (deviceId != null) 'deviceId': deviceId,
-          if (appVersion != null) 'appVersion': appVersion,
+          if (extra != null) ...extra,
         },
       );
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
       debugPrint('[API] registerDeviceToken error: $e');
       return false;
+    }
+  }
+
+  /// Diagnostic: ask the server to send a test push to all of the
+  /// currently-authenticated customer's registered devices. Returns the
+  /// server's JSON envelope so the caller can show the result. Use this
+  /// to verify the FCM path end-to-end without placing an order.
+  Future<Map<String, dynamic>?> sendTestPush() async {
+    try {
+      final response = await _post('$baseUrl/api/v1/customer/devices/test');
+      if (response.statusCode >= 200 && response.statusCode < 300 &&
+          response.body.isNotEmpty) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      debugPrint('[API] sendTestPush non-2xx: ${response.statusCode} ${response.body}');
+      return null;
+    } catch (e) {
+      debugPrint('[API] sendTestPush error: $e');
+      return null;
     }
   }
 

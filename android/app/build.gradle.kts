@@ -16,6 +16,12 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications 18+ uses java.time APIs that need
+        // core-library desugaring on older Android targets. The companion
+        // dependency is added in the `dependencies` block below — both
+        // sides must be present or AGP fails the build at the AAR metadata
+        // check (which is what the user hit before this fix).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -73,4 +79,11 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Required by flutter_local_notifications. 2.0.4 is the minimum the
+    // plugin documents; bump to a newer 2.x if AGP later complains about
+    // an incompatible desugar lib.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 }
