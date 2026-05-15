@@ -1,9 +1,16 @@
 import '../../../data/models/checkout_models.dart';
+import '../../../data/models/saved_address_model.dart';
 
 /// Linear progression of checkout steps. `placing` is a transient state used
 /// so the UI can show a full-screen spinner while the place-order request is
 /// in flight; `placed` is terminal.
 enum CheckoutStep { address, shipping, payment, review, placing, placed }
+
+/// Sub-mode of the address step. We start in [loading] while we look up the
+/// customer's address book, then move to either [picker] (entries exist) or
+/// [form] (no entries / guest user). The user can toggle between picker and
+/// form during the step.
+enum AddressMode { loading, picker, form }
 
 /// Async status of the current step (independent of which step the user is
 /// on). `loading` means a request is in flight for the step the user just
@@ -19,6 +26,26 @@ class CheckoutState {
   /// back on the Review step.
   final CheckoutAddressData? address;
 
+  /// Sub-mode of the address step. Drives whether the UI shows the saved-
+  /// address picker, the inline form, or a loading spinner while we fetch
+  /// the address book.
+  final AddressMode addressMode;
+
+  /// Whether the shopper is signed in. Determined once on checkout start.
+  /// Gates the "save this address for next time" option — guests can't write
+  /// to the (auth-only) address book, but a signed-in first-time buyer must
+  /// still be offered the save toggle even though their book is empty.
+  final bool isAuthenticated;
+
+  /// The customer's address book, fetched on entry to checkout. Empty for
+  /// guests or when the fetch failed silently.
+  final List<SavedAddress> savedAddresses;
+
+  /// The picker's current selection. Pre-set to the default address (or the
+  /// first one) when the address book loads, and updated when the user taps a
+  /// different tile.
+  final SavedAddress? selectedSavedAddress;
+
   final List<ShippingMethod> shippingMethods;
   final ShippingMethod? selectedShipping;
 
@@ -32,6 +59,10 @@ class CheckoutState {
     this.status = CheckoutStatus.idle,
     this.errorMessage,
     this.address,
+    this.addressMode = AddressMode.loading,
+    this.isAuthenticated = false,
+    this.savedAddresses = const [],
+    this.selectedSavedAddress,
     this.shippingMethods = const [],
     this.selectedShipping,
     this.paymentMethods = const [],
@@ -47,6 +78,11 @@ class CheckoutState {
     String? errorMessage,
     bool clearError = false,
     CheckoutAddressData? address,
+    AddressMode? addressMode,
+    bool? isAuthenticated,
+    List<SavedAddress>? savedAddresses,
+    SavedAddress? selectedSavedAddress,
+    bool clearSelectedSavedAddress = false,
     List<ShippingMethod>? shippingMethods,
     ShippingMethod? selectedShipping,
     bool clearSelectedShipping = false,
@@ -60,6 +96,12 @@ class CheckoutState {
       status: status ?? this.status,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       address: address ?? this.address,
+      addressMode: addressMode ?? this.addressMode,
+      isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      savedAddresses: savedAddresses ?? this.savedAddresses,
+      selectedSavedAddress: clearSelectedSavedAddress
+          ? null
+          : (selectedSavedAddress ?? this.selectedSavedAddress),
       shippingMethods: shippingMethods ?? this.shippingMethods,
       selectedShipping: clearSelectedShipping
           ? null

@@ -353,23 +353,32 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   }
 
   void _animateToTheme(CategoryTheme newTheme) {
+    // Tween from the CURRENT animated color, not from _currentTheme.primary.
+    // Mid-flight taps would otherwise snap because _currentTheme is only
+    // committed in .then() after a full forward(), so back-to-back taps would
+    // start the new tween from the previous *end* color instead of from where
+    // the in-progress animation actually is.
+    final fromPrimary = _primaryColorAnim.value ?? _currentTheme.primary;
+    final fromPrimaryDark =
+        _primaryDarkColorAnim.value ?? _currentTheme.primaryDark;
+
+    _currentTheme = newTheme;
+
     _primaryColorAnim = ColorTween(
-      begin: _currentTheme.primary,
+      begin: fromPrimary,
       end: newTheme.primary,
     ).animate(CurvedAnimation(
       parent: _themeAnimController,
       curve: Curves.easeInOut,
     ));
     _primaryDarkColorAnim = ColorTween(
-      begin: _currentTheme.primaryDark,
+      begin: fromPrimaryDark,
       end: newTheme.primaryDark,
     ).animate(CurvedAnimation(
       parent: _themeAnimController,
       curve: Curves.easeInOut,
     ));
-    _themeAnimController.forward(from: 0).then((_) {
-      _currentTheme = newTheme;
-    });
+    _themeAnimController.forward(from: 0);
   }
 
   Future<void> _loadMainCategories() async {
@@ -398,7 +407,12 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
 
   void _onMainCategorySelected(int index) {
     if (index == _selectedMainCategoryIndex && _subCategories.isNotEmpty) return;
-    final newTheme = CategoryTheme.getTheme(index);
+    // Slug → theme keeps colors stable if the API ever reorders the four
+    // main categories. Falls back to index for unknown slugs.
+    final newTheme = CategoryTheme.forSlug(
+      _mainCategories[index].slug,
+      fallbackIndex: index,
+    );
     _animateToTheme(newTheme);
     setState(() {
       _selectedMainCategoryIndex = index;
@@ -545,10 +559,21 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
   //  HEADER  — location / search / store tabs
   // ═══════════════════════════════════════════════════════════
   Widget _buildHeader(Color primaryColor, Color primaryDark) {
+    // Soft theme "halo" — a barely-there primaryColor wash fading into the
+    // surface. Strong enough to read as "this is the Food store" at a glance,
+    // light enough to keep the header content (text, icons) accessible without
+    // contrast tweaks per theme.
+    final tintTop = Color.lerp(primaryColor, AppColors.surfaceColor, 0.88)!;
+    final tintMid = Color.lerp(primaryColor, AppColors.surfaceColor, 0.96)!;
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surfaceColor,
-        border: Border(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0.0, 0.55, 1.0],
+          colors: [tintTop, tintMid, AppColors.surfaceColor],
+        ),
+        border: const Border(
           bottom: BorderSide(color: AppColors.dividerColor, width: 0.8),
         ),
       ),
@@ -771,22 +796,32 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
           final cat = _mainCategories[index];
           final isSelected = index == _selectedMainCategoryIndex;
 
+          // Selected chip wears the active theme color so the store-switch is
+          // legible at a glance. Unselected chips also pick up a faint primary
+          // tint on the icon so the rest of the strip reads as "siblings of
+          // the same family" rather than disconnected greys.
           return GestureDetector(
             onTap: () => _onMainCategorySelected(index),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOut,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               decoration: BoxDecoration(
-                color: isSelected
-                    ? AppColors.textColor
-                    : AppColors.surfaceMuted,
+                color: isSelected ? primaryColor : AppColors.surfaceMuted,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: isSelected
-                      ? AppColors.textColor
-                      : AppColors.dividerColor,
+                  color: isSelected ? primaryColor : AppColors.dividerColor,
                   width: 0.8,
                 ),
+                boxShadow: isSelected
+                    ? [
+                        BoxShadow(
+                          color: primaryColor.withValues(alpha: 0.28),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
               alignment: Alignment.center,
               child: Row(
@@ -795,9 +830,7 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
                   Icon(
                     _getStoreIcon(cat.slug),
                     size: 18,
-                    color: isSelected
-                        ? Colors.white
-                        : AppColors.secondaryTextColor,
+                    color: isSelected ? Colors.white : primaryColor,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -805,9 +838,7 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
-                      color: isSelected
-                          ? Colors.white
-                          : AppColors.textColor,
+                      color: isSelected ? Colors.white : AppColors.textColor,
                       letterSpacing: -0.1,
                     ),
                   ),
@@ -1046,6 +1077,8 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
         children: [
           Row(
             children: [
+              _SectionAccent(color: primaryColor),
+              const SizedBox(width: 10),
               const Expanded(
                 child: Text(
                   'Shop by Category',
@@ -1200,8 +1233,11 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _SectionAccent(color: primaryColor),
+              const SizedBox(width: 10),
+
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1278,6 +1314,29 @@ class _HomePageState extends State<_HomePage> with TickerProviderStateMixin {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SECTION ACCENT  — small vertical bar in the active theme
+//  color, sits to the left of "Shop by Category" / "Just for
+//  you" titles so the theme is visible even when scrolled past
+//  the header tint.
+// ═══════════════════════════════════════════════════════════
+class _SectionAccent extends StatelessWidget {
+  final Color color;
+  const _SectionAccent({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 4,
+      height: 22,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(2),
       ),
     );
   }

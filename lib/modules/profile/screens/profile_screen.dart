@@ -8,6 +8,7 @@ import '../../../utils/core/core.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/locale/locale_service.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../addresses/screens/address_book_screen.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../orders/screens/my_orders_screen.dart';
 
@@ -480,6 +481,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const MyOrdersScreen(),
+                  ),
+                );
+              } else if (title == StringConstants.myAddresses) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const AddressBookScreen(),
                   ),
                 );
               }

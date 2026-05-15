@@ -125,4 +125,21 @@ class CategoryTheme {
 
   static CategoryTheme getTheme(int index) =>
       themes[index % themes.length];
+
+  // Slug → theme. Mapping by slug instead of position keeps colors stable when
+  // the API returns the four main categories in a different order (e.g. after
+  // a re-seed renumbers IDs).
+  static const Map<String, int> _slugIndex = {
+    'dd-buildstore': 0,
+    'build-store': 0,
+    'dd-foodstore': 1,
+    'food-store': 1,
+    'local-store': 2,
+    'local-services': 3,
+  };
+
+  static CategoryTheme forSlug(String? slug, {int fallbackIndex = 0}) {
+    final idx = _slugIndex[slug];
+    return themes[(idx ?? fallbackIndex) % themes.length];
+  }
 }

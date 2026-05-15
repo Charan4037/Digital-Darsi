@@ -10,6 +10,7 @@ import '../models/product_model.dart';
 import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
+import '../models/saved_address_model.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -188,6 +189,58 @@ class ApiService {
       });
     } catch (e) {
       debugPrint('[API] !! ERROR POST $url -> $e');
+      rethrow;
+    }
+  }
+
+  /// Authenticated PUT. Used by mutation endpoints that follow REST update
+  /// semantics (saved-address edits, etc.).
+  Future<http.Response> _put(
+    String url, {
+    Map<String, String>? headers,
+    Object? body,
+  }) async {
+    final base = headers ?? _headers;
+    final encoded = body == null ? null : jsonEncode(body);
+    debugPrint('[API] --> PUT $url');
+    _logHeaders(base);
+    if (encoded != null) {
+      debugPrint('[API] --> Body: ${_truncate(encoded)}');
+    }
+    try {
+      return await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final response = await _client
+            .put(Uri.parse(url), headers: merged, body: encoded)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(response);
+        return response;
+      });
+    } catch (e) {
+      debugPrint('[API] !! ERROR PUT $url -> $e');
+      rethrow;
+    }
+  }
+
+  /// Authenticated DELETE.
+  Future<http.Response> _delete(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    final base = headers ?? _headers;
+    debugPrint('[API] --> DELETE $url');
+    _logHeaders(base);
+    try {
+      return await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final response = await _client
+            .delete(Uri.parse(url), headers: merged)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(response);
+        return response;
+      });
+    } catch (e) {
+      debugPrint('[API] !! ERROR DELETE $url -> $e');
       rethrow;
     }
   }
@@ -596,6 +649,137 @@ class ApiService {
         }
       }
     }
+    return null;
+  }
+
+  // ===========================================================================
+  // CUSTOMER ADDRESS BOOK APIs
+  // ===========================================================================
+  //
+  // The address book is decoupled from the per-cart billing/shipping addresses
+  // — it's the authenticated user's reusable list, persisted server-side in
+  // the `addresses` table with `address_type = "customer_address"`.
+  //
+  // Backend contracts:
+  //   GET    /api/shop/customer-addresses
+  //   GET    /api/shop/customer-addresses/{id}
+  //   POST   /api/shop/customer-address-add-updates
+  //   PUT    /api/shop/customer-address-add-updates/{id}
+  //   POST   /api/shop/customer-addresses/{id}/set-default
+  //   DELETE /api/shop/customer-address-deletes/{id}
+  //
+  // All endpoints require auth — `_get`/`_post`/`_put`/`_delete` attach the
+  // Bearer token automatically. Guests calling these will hit 401.
+
+  /// Fetch the current customer's saved addresses, default first. Returns an
+  /// empty list for guests or when the network is unreachable so the calling
+  /// UI can fall back to the form gracefully.
+  Future<List<SavedAddress>> getSavedAddresses() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/customer-addresses');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return const [];
+      }
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list;
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          // Some controllers wrap in { data: [...] }; tolerate both.
+          final d = decoded['data'];
+          list = d is List ? d : const [];
+        } else {
+          list = const [];
+        }
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(SavedAddress.fromJson)
+            .where((a) => a.id > 0)
+            .toList();
+      }
+      return const [];
+    } catch (e) {
+      debugPrint('[API] getSavedAddresses error: $e');
+      return const [];
+    }
+  }
+
+  /// Create a new saved address. Throws on non-2xx so callers can surface
+  /// the error to the user (we don't want to silently fail a "Save" tap).
+  Future<SavedAddress> createSavedAddress(SavedAddressInput input) async {
+    final response = await _post(
+      '$baseUrl/api/shop/customer-address-add-updates',
+      body: input.toJson(),
+    );
+    return _parseSavedAddressResponse(response, 'Failed to save address');
+  }
+
+  /// Update an existing saved address. The backend expects all fields (it
+  /// replaces the row), so the input payload mirrors the create body.
+  Future<SavedAddress> updateSavedAddress(
+    int id,
+    SavedAddressInput input,
+  ) async {
+    final response = await _put(
+      '$baseUrl/api/shop/customer-address-add-updates/$id',
+      body: input.toJson(),
+    );
+    return _parseSavedAddressResponse(response, 'Failed to update address');
+  }
+
+  /// Mark a saved address as the customer's default. Demotes any previous
+  /// default in the same call (server-side). Returns the updated row.
+  Future<SavedAddress> setDefaultAddress(int id) async {
+    final response = await _post(
+      '$baseUrl/api/shop/customer-addresses/$id/set-default',
+    );
+    return _parseSavedAddressResponse(
+      response,
+      'Failed to set default address',
+    );
+  }
+
+  /// Delete a saved address. Throws on non-2xx so the list screen can show
+  /// the error rather than silently keep the row visible.
+  Future<void> deleteSavedAddress(int id) async {
+    final response =
+        await _delete('$baseUrl/api/shop/customer-address-deletes/$id');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_extractMessage(response) ?? 'Failed to delete address');
+    }
+  }
+
+  /// The create/update/set-default endpoints all return either `{message, data}`
+  /// or the raw address object — handle both shapes so a future cleanup of
+  /// the C# responses doesn't break the client.
+  SavedAddress _parseSavedAddressResponse(
+    http.Response response,
+    String fallbackError,
+  ) {
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        response.body.isNotEmpty) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final raw = decoded['data'] is Map<String, dynamic>
+            ? decoded['data'] as Map<String, dynamic>
+            : decoded;
+        return SavedAddress.fromJson(raw);
+      }
+    }
+    throw Exception(_extractMessage(response) ?? fallbackError);
+  }
+
+  String? _extractMessage(http.Response response) {
+    if (response.body.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final m = decoded['message'] ?? decoded['error'];
+        if (m is String && m.isNotEmpty) return m;
+      }
+    } catch (_) {}
     return null;
   }
 

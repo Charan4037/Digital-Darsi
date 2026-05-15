@@ -256,6 +256,22 @@ class _DetailsViewState extends State<_DetailsView> {
                           ),
                         ),
                       ],
+                      if (product.specs.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        _SectionDivider(),
+                        const SizedBox(height: 18),
+                        const Text(
+                          'Specifications',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textColor,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _SpecsTable(specs: product.specs),
+                      ],
                       if (product.reviews.isNotEmpty) ...[
                         const SizedBox(height: 22),
                         _SectionDivider(),
@@ -755,6 +771,60 @@ class _SectionDivider extends StatelessWidget {
       height: 1,
       thickness: 1,
       color: AppColors.dividerColor,
+    );
+  }
+}
+
+/// Renders the product specification table as alternating key/value rows.
+class _SpecsTable extends StatelessWidget {
+  final List<ProductSpec> specs;
+  const _SpecsTable({Key? key, required this.specs}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.dividerColor),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: List.generate(specs.length, (i) {
+          final s = specs[i];
+          return Container(
+            color: i.isEven ? AppColors.dividerColor.withOpacity(0.25) : null,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: Text(
+                    s.name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 6,
+                  child: Text(
+                    s.value,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.secondaryTextColor,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ),
     );
   }
 }

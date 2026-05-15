@@ -22,6 +22,10 @@ class ProductDetailsModel {
   final String? vendorName;
   final List<ProductVariation> variations;
 
+  /// Product specification table (Brand, Weight, Shelf Life, …) scraped from
+  /// the source site. Empty when the product has no specs.
+  final List<ProductSpec> specs;
+
   ProductDetailsModel({
     required this.id,
     required this.sku,
@@ -42,6 +46,7 @@ class ProductDetailsModel {
     this.relatedProducts = const [],
     this.vendorName,
     this.variations = const [],
+    this.specs = const [],
   });
 
   double get effectivePrice =>
@@ -117,6 +122,26 @@ class ProductDetailsModel {
               .map(ProductVariation.fromJson)
               .toList() ??
           const [],
+      specs: (data['specs'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(ProductSpec.fromJson)
+              .toList() ??
+          const [],
+    );
+  }
+}
+
+/// One row of the product specification table.
+class ProductSpec {
+  final String name;
+  final String value;
+
+  ProductSpec({required this.name, required this.value});
+
+  factory ProductSpec.fromJson(Map<String, dynamic> json) {
+    return ProductSpec(
+      name: json['name'] as String? ?? '',
+      value: json['value'] as String? ?? '',
     );
   }
 }
