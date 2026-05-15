@@ -39,6 +39,20 @@ dependencies:
   pinput: ^5.0.1
   otp_autofill: ^4.1.0
   http: ^1.3.0
+  firebase_core: ^3.15.2
+  firebase_auth: ^5.7.0
+  # Push notifications. firebase_messaging 15.x pairs with firebase_core 3.x.
+  # flutter_local_notifications is needed because FCM does NOT auto-render
+  # notifications when the app is in the foreground on Android — we have
+  # to receive the data and show it ourselves through a local channel.
+  firebase_messaging: ^15.1.5
+  flutter_local_notifications: ^18.0.1
+  # Device + app metadata. We send these to /api/v1/customer/devices on
+  # registration so support can correlate bug reports to a specific phone
+  # model / OS / app build. Both packages are first-party Flutter community
+  # plugins maintained by the same team as path_provider/shared_preferences.
+  device_info_plus: ^11.2.0
+  package_info_plus: ^8.1.2
   connectivity_plus: ^6.1.5
   google_fonts: ^4.0.4
   cached_network_image: ^3.4.1

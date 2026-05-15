@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../utils/constants/api_config.dart';
 import '../../utils/locale/locale_service.dart';
 import '../models/banner_model.dart';
 import '../models/category_model.dart';
@@ -9,10 +10,13 @@ import '../models/product_model.dart';
 import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
+import 'auth_api_service.dart';
+import 'auth_storage.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://192.168.0.113:8000'; //PG
-  // static const String baseUrl = 'http://192.168.0.123:8000'; //Office
+  /// API root, sourced from build-time env (`APP_ENV=dev|prod` +
+  /// optional `API_BASE_URL=...`). See [ApiConfig].
+  static String get baseUrl => ApiConfig.baseUrl;
   static const String _cartTokenKey = 'x_cart_token';
   static const String _cartTokenHeader = 'X-Cart-Token';
 
@@ -27,7 +31,15 @@ class ApiService {
 
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
-  ApiService._internal();
+  ApiService._internal()
+      : auth = AuthApiService(
+          baseUrl: ApiConfig.baseUrl,
+          storage: AuthStorage.instance,
+        );
+
+  /// Auth client for login/register/refresh/logout. Exposed so the UI
+  /// layer can call it directly without going through `ApiService`.
+  final AuthApiService auth;
 
   final http.Client _client = http.Client();
   String? _cartToken;
@@ -127,40 +139,53 @@ class ApiService {
   String _truncate(String s, [int max = 4000]) =>
       s.length <= max ? s : '${s.substring(0, max)}... (+${s.length - max})';
 
+  /// Authenticated GET. Attaches `Authorization: Bearer <accessToken>`
+  /// when a token is stored, and silently retries once after refreshing
+  /// if the server replies 401 (or sets `Token-Expired: true`).
+  ///
+  /// Endpoints that don't require auth still go through this path —
+  /// the Bearer header is harmless on anonymous routes.
   Future<http.Response> _get(String url, {Map<String, String>? headers}) async {
-    final h = headers ?? _headers;
+    final base = headers ?? _headers;
     debugPrint('[API] --> GET $url');
-    _logHeaders(h);
+    _logHeaders(base);
     try {
-      final response = await _client
-          .get(Uri.parse(url), headers: h)
-          .timeout(const Duration(seconds: 15));
-      _logResponse(response);
-      return response;
+      return await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final response = await _client
+            .get(Uri.parse(url), headers: merged)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(response);
+        return response;
+      });
     } catch (e) {
       debugPrint('[API] !! ERROR GET $url -> $e');
       rethrow;
     }
   }
 
+  /// Authenticated POST. Same auto-refresh-on-401 contract as [_get].
   Future<http.Response> _post(
     String url, {
     Map<String, String>? headers,
     Object? body,
   }) async {
-    final h = headers ?? _headers;
+    final base = headers ?? _headers;
     final encoded = body == null ? null : jsonEncode(body);
     debugPrint('[API] --> POST $url');
-    _logHeaders(h);
+    _logHeaders(base);
     if (encoded != null) {
       debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
-      final response = await _client
-          .post(Uri.parse(url), headers: h, body: encoded)
-          .timeout(const Duration(seconds: 15));
-      _logResponse(response);
-      return response;
+      return await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final response = await _client
+            .post(Uri.parse(url), headers: merged, body: encoded)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(response);
+        return response;
+      });
     } catch (e) {
       debugPrint('[API] !! ERROR POST $url -> $e');
       rethrow;
@@ -453,6 +478,81 @@ class ApiService {
     return _parseCartMutation(response, 'Failed to merge cart');
   }
 
+  // ===========================================================================
+  // PUSH NOTIFICATION DEVICE TOKENS
+  // ===========================================================================
+  //
+  // Register the FCM token with the backend so order events / promotions can
+  // target this device. The endpoints require auth — `_post` will attach the
+  // Bearer header automatically.
+
+  /// Register or refresh the FCM device token along with the device's
+  /// metadata. Idempotent on the server. Returns true on 2xx, false
+  /// otherwise (silent — push is non-critical, callers should not crash
+  /// on failure).
+  ///
+  /// [extra] is the JSON-shaped device snapshot from
+  /// `DeviceInfoService.instance.snapshot().toJson()` — already keyed to
+  /// match the backend's `RegisterDeviceRequest` record.
+  Future<bool> registerDeviceToken({
+    required String token,
+    Map<String, dynamic>? extra,
+  }) async {
+    try {
+      final response = await _post(
+        '$baseUrl/api/v1/customer/devices',
+        body: <String, dynamic>{
+          'token': token,
+          if (extra != null) ...extra,
+        },
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] registerDeviceToken error: $e');
+      return false;
+    }
+  }
+
+  /// Diagnostic: ask the server to send a test push to all of the
+  /// currently-authenticated customer's registered devices. Returns the
+  /// server's JSON envelope so the caller can show the result. Use this
+  /// to verify the FCM path end-to-end without placing an order.
+  Future<Map<String, dynamic>?> sendTestPush() async {
+    try {
+      final response = await _post('$baseUrl/api/v1/customer/devices/test');
+      if (response.statusCode >= 200 && response.statusCode < 300 &&
+          response.body.isNotEmpty) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      debugPrint('[API] sendTestPush non-2xx: ${response.statusCode} ${response.body}');
+      return null;
+    } catch (e) {
+      debugPrint('[API] sendTestPush error: $e');
+      return null;
+    }
+  }
+
+  /// Drop the FCM token server-side (called on logout).
+  Future<bool> unregisterDeviceToken({required String token}) async {
+    try {
+      // http.Client doesn't expose `delete` with a body in a 1st-class way,
+      // so we build the request manually. The server contract takes a JSON
+      // body so we can target a specific token rather than wiping all of
+      // this customer's tokens.
+      final access = await auth.authenticatedRequest((authHeaders) async {
+        final request = http.Request('DELETE', Uri.parse('$baseUrl/api/v1/customer/devices'));
+        request.headers.addAll({..._headers, ...authHeaders});
+        request.body = jsonEncode({'token': token});
+        final streamed = await _client.send(request).timeout(const Duration(seconds: 10));
+        return await http.Response.fromStream(streamed);
+      });
+      return access.statusCode >= 200 && access.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] unregisterDeviceToken error: $e');
+      return false;
+    }
+  }
+
   /// Backend shapes we've seen:
   ///   { data: { id, items, ... } }
   ///   { data: { cart: { ... } } }
@@ -509,10 +609,9 @@ class ApiService {
   // to avoid adding a graphql_flutter dependency.
 
   /// Storefront key required by the GraphQL endpoint (matches the value in
-  /// BagistoApi `appsettings.json` → `App:StorefrontKey`). If your deployment
-  /// rotates this, update it here.
-  static const String _storefrontKey =
-      'pk_storefront_cjgFEwmK7mwFvcMqjHz2Rtebqj5TWm1H';
+  /// BagistoApi `appsettings.json` → `App:StorefrontKey`). Read from
+  /// `--dart-define=STOREFRONT_KEY=...` so each deployment uses its own.
+  static String get _storefrontKey => ApiConfig.storefrontKey;
 
   /// Save billing (and optionally shipping) address for the current cart.
   ///
@@ -861,24 +960,24 @@ class ApiService {
   }
 
   /// Low-level GraphQL POST. Adds the storefront key + cart token headers
-  /// and decodes the JSON envelope. Throws on transport errors or when the
-  /// GraphQL response contains an `errors` array.
+  /// and decodes the JSON envelope. The Bearer JWT is attached by [_post]
+  /// via the auth interceptor — this layer only handles the cart-session
+  /// headers GraphQL needs.
   Future<Map<String, dynamic>> _graphql({
     required String query,
     Map<String, dynamic>? variables,
   }) async {
     final headers = Map<String, String>.from(_headers);
     headers['X-STOREFRONT-KEY'] = _storefrontKey;
-    final token = await _getCartToken();
-    if (token != null && token.isNotEmpty) {
-      // BagistoApi's CheckoutService reads `X-Session-Token` to look up the
-      // guest cart (see AllMutations.cs → checkoutAddress handler). Send the
-      // same value under every header name we're already using for REST so
+    final cartToken = await _getCartToken();
+    if (cartToken != null && cartToken.isNotEmpty) {
+      // BagistoApi's CheckoutService reads `X-Session-Token` to look up
+      // the guest cart (see AllMutations.cs → checkoutAddress handler).
+      // Send the same value under every header name we use for REST so
       // whichever the GraphQL middleware happens to read will match.
-      headers[_cartTokenHeader] = token;
-      headers['X-Session-Token'] = token;
-      headers['x-session-token'] = token;
-      headers['Authorization'] = 'Bearer $token';
+      headers[_cartTokenHeader] = cartToken;
+      headers['X-Session-Token'] = cartToken;
+      headers['x-session-token'] = cartToken;
     }
     final response = await _post(
       '$baseUrl/api/graphql',

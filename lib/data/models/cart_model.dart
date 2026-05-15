@@ -105,6 +105,17 @@ class CartModel {
   }
 }
 
+/// One selected attribute on a configurable cart item \u2014 e.g.
+/// `{label: "Weight", value: "50g"}`. Bagisto returns these inside
+/// `additional.attributes`; we surface them on the cart row so the user can
+/// see exactly which variant they chose.
+class CartItemOption {
+  final String label;
+  final String value;
+
+  const CartItemOption({required this.label, required this.value});
+}
+
 class CartItemModel {
   final int id;
   final int? productId;
@@ -119,6 +130,21 @@ class CartItemModel {
   final String? formattedDiscountAmount;
   final String? baseImageUrl;
   final String? productUrlKey;
+  final String? sku;
+
+  /// Original (pre-sale) unit price, when the backend ships one \u2014 used to
+  /// render strike-through MRP next to the live price.
+  final double? originalPrice;
+  final String? formattedOriginalPrice;
+
+  /// Display name for the source store / vendor. We try a handful of payload
+  /// shapes (root `vendor_name`, `additional.vendor_name`, etc.) so the UI
+  /// can group items by storefront in a multi-store cart.
+  final String? storeName;
+
+  /// The variation attributes the user picked when adding this item
+  /// (e.g. Weight=50g, Colour=Red). Empty for simple products.
+  final List<CartItemOption> selectedOptions;
 
   CartItemModel({
     required this.id,
@@ -134,9 +160,37 @@ class CartItemModel {
     this.formattedDiscountAmount,
     this.baseImageUrl,
     this.productUrlKey,
+    this.sku,
+    this.originalPrice,
+    this.formattedOriginalPrice,
+    this.storeName,
+    this.selectedOptions = const [],
   });
 
-  CartItemModel copyWith({int? quantity, int? productId}) {
+  /// True when the item carries a non-zero discount (line total < MRP*qty)
+  /// \u2014 drives the savings badge in the cart row.
+  bool get hasDiscount {
+    final mrp = originalPrice;
+    if (mrp != null && mrp > price) return true;
+    return discountAmount > 0;
+  }
+
+  /// MRP \u00D7 qty when an original price is known, else falls back to current
+  /// total + discount. Returns null when there's nothing to strike through.
+  double? get lineMrpTotal {
+    final mrp = originalPrice;
+    if (mrp != null && mrp > price) return mrp * quantity;
+    if (discountAmount > 0) return total + discountAmount;
+    return null;
+  }
+
+  CartItemModel copyWith({
+    int? quantity,
+    int? productId,
+    String? sku,
+    String? storeName,
+    List<CartItemOption>? selectedOptions,
+  }) {
     final q = quantity ?? this.quantity;
     final newTotal = price * q;
     return CartItemModel(
@@ -153,6 +207,11 @@ class CartItemModel {
       formattedDiscountAmount: formattedDiscountAmount,
       baseImageUrl: baseImageUrl,
       productUrlKey: productUrlKey,
+      sku: sku ?? this.sku,
+      originalPrice: originalPrice,
+      formattedOriginalPrice: formattedOriginalPrice,
+      storeName: storeName ?? this.storeName,
+      selectedOptions: selectedOptions ?? this.selectedOptions,
     );
   }
 
@@ -168,13 +227,70 @@ class CartItemModel {
       image = rawImage;
     }
 
+    final nestedProduct = json['product'] is Map<String, dynamic>
+        ? json['product'] as Map<String, dynamic>
+        : null;
+    final additional = json['additional'] is Map<String, dynamic>
+        ? json['additional'] as Map<String, dynamic>
+        : null;
+
     int? productId = (json['product_id'] as num?)?.toInt();
-    if (productId == null) {
-      final nestedProduct = json['product'];
-      if (nestedProduct is Map<String, dynamic>) {
-        productId = (nestedProduct['id'] as num?)?.toInt();
+    productId ??= (nestedProduct?['id'] as num?)?.toInt();
+
+    // Variant attributes — Bagisto ships them under additional.attributes;
+    // keep accepting a couple of fallback shapes seen in the wild so we don't
+    // silently drop data when the backend version drifts.
+    final selected = <CartItemOption>[];
+    final rawAttrs = additional?['attributes'] ??
+        json['attributes'] ??
+        json['selected_attributes'];
+    if (rawAttrs is List) {
+      for (final entry in rawAttrs) {
+        if (entry is! Map) continue;
+        final label = (entry['attribute_name'] ??
+                entry['label'] ??
+                entry['name'] ??
+                entry['code'])
+            ?.toString();
+        final value = (entry['option_label'] ??
+                entry['value'] ??
+                entry['option'] ??
+                entry['display_value'])
+            ?.toString();
+        if (label != null &&
+            value != null &&
+            label.isNotEmpty &&
+            value.isNotEmpty) {
+          selected.add(CartItemOption(label: label, value: value));
+        }
       }
+    } else if (rawAttrs is Map) {
+      rawAttrs.forEach((k, v) {
+        if (v == null) return;
+        selected.add(
+          CartItemOption(label: k.toString(), value: v.toString()),
+        );
+      });
     }
+
+    final storeName = (json['vendor_name'] ??
+            json['store_name'] ??
+            json['storeName'] ??
+            additional?['vendor_name'] ??
+            additional?['store_name'] ??
+            nestedProduct?['vendor_name'] ??
+            nestedProduct?['store_name'])
+        ?.toString();
+
+    final price = (json['price'] as num?)?.toDouble() ?? 0;
+    final total = (json['total'] as num?)?.toDouble() ?? 0;
+    final discount = (json['discount_amount'] as num?)?.toDouble() ?? 0;
+    // Some Bagisto deployments surface the pre-discount unit price as
+    // `base_price` / `price_incl_tax`; treat them as candidates so we can
+    // render an MRP strikethrough when one is present.
+    final originalPrice = (json['base_price'] as num?)?.toDouble() ??
+        (json['price_incl_tax'] as num?)?.toDouble() ??
+        (nestedProduct?['price'] as num?)?.toDouble();
 
     return CartItemModel(
       id: (json['id'] as num).toInt(),
@@ -182,15 +298,23 @@ class CartItemModel {
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       type: json['type'] as String?,
       name: json['name'] as String? ?? '',
-      price: (json['price'] as num?)?.toDouble() ?? 0,
-      total: (json['total'] as num?)?.toDouble() ?? 0,
-      discountAmount: (json['discount_amount'] as num?)?.toDouble() ?? 0,
-      formattedPrice: _inr((json['price'] as num?)?.toDouble() ?? 0),
-      formattedTotal: _inr((json['total'] as num?)?.toDouble() ?? 0),
-      formattedDiscountAmount:
-          _inr((json['discount_amount'] as num?)?.toDouble() ?? 0),
+      price: price,
+      total: total,
+      discountAmount: discount,
+      formattedPrice: _inr(price),
+      formattedTotal: _inr(total),
+      formattedDiscountAmount: _inr(discount),
       baseImageUrl: ApiService.resolveImageUrl(image),
       productUrlKey: json['product_url_key'] as String?,
+      sku: (json['sku'] ?? nestedProduct?['sku'])?.toString(),
+      originalPrice: (originalPrice != null && originalPrice > price)
+          ? originalPrice
+          : null,
+      formattedOriginalPrice: (originalPrice != null && originalPrice > price)
+          ? _inr(originalPrice)
+          : null,
+      storeName: (storeName != null && storeName.isNotEmpty) ? storeName : null,
+      selectedOptions: selected,
     );
   }
 }

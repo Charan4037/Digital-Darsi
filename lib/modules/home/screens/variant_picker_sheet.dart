@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../data/api/api_service.dart';
+import '../../../data/models/cart_model.dart';
 import '../../../data/models/product_details_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
@@ -119,8 +120,25 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
   }
 
   void _onAdd() {
+    final variant = _selectedVariation;
+    // Carry the chosen attributes (and SKU when known) into the cart event.
+    // The backend's add-to-cart response often omits these, so without this
+    // hint the cart row can't tell the user *which* SKU/variant they chose
+    // — even configurable products with a single variant.
+    final selected = <CartItemOption>[];
+    if (variant != null) {
+      final label = variant.label.isNotEmpty ? variant.label : 'Option';
+      final value = variant.value.isNotEmpty ? variant.value : variant.label;
+      if (value.isNotEmpty) {
+        selected.add(CartItemOption(label: label, value: value));
+      }
+    }
     context.read<CartBloc>().add(
-          CartItemAdded(productId: _addToCartProductId, quantity: 1),
+          CartItemAdded(
+            productId: _addToCartProductId,
+            quantity: 1,
+            selectedOptions: selected,
+          ),
         );
     Navigator.of(context).maybePop();
   }

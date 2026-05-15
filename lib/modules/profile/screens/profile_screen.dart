@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../data/api/api_service.dart';
+import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/core/state_views.dart';
@@ -76,9 +78,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (confirmed) {
+      // Order matters: drop the FCM token + revoke the refresh token while
+      // we still have credentials, then clear local prefs. If we wiped
+      // prefs first the auth-gated DELETE /devices call would 401.
+      try {
+        await PushNotificationService.instance.unregisterFromBackend();
+      } catch (_) {}
+      try {
+        await ApiService().auth.logout();
+      } catch (_) {}
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
 
+      if (!mounted) return;
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (context) => const LoginScreen()),

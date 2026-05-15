@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -65,17 +66,70 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(seconds: 2));
-    if (!mounted) return;
-    setState(() => _isLoading = false);
+    final number = _mobileController.text.trim();
+    final fullPhone = '+91$number';
 
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => OTPScreen(mobileNumber: _mobileController.text),
-      ),
-    );
-    CoreUtils.showSnackBar(context, StringConstants.otpSent);
+    try {
+      // Phone Auth on Android can resolve in three ways:
+      //   1. instant — Play Services auto-retrieves the SMS, fires
+      //      verificationCompleted before the user even sees the OTP screen.
+      //   2. manual — user types the code on the next screen.
+      //   3. failure — Firebase returns a FirebaseAuthException.
+      //
+      // We only push the OTP screen from `codeSent`, so the manual path is
+      // the one the user actually sees. The instant path is handled inline:
+      // we exchange the credential for an ID token immediately and finish
+      // login here without showing the OTP screen at all.
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: fullPhone,
+        timeout: const Duration(seconds: 60),
+        verificationCompleted: (PhoneAuthCredential credential) async {
+          // Auto-retrieval succeeded. Sign in directly, then run the same
+          // backend handoff the OTP screen would.
+          if (!mounted) return;
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => OTPScreen(
+                mobileNumber: number,
+                verificationId: '',
+                autoCredential: credential,
+              ),
+            ),
+          );
+        },
+        verificationFailed: (FirebaseAuthException e) {
+          if (!mounted) return;
+          setState(() => _isLoading = false);
+          CoreUtils.showSnackBar(
+            context,
+            e.message ?? 'Failed to send OTP. Please try again.',
+          );
+        },
+        codeSent: (String verificationId, int? resendToken) {
+          if (!mounted) return;
+          setState(() => _isLoading = false);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => OTPScreen(
+                mobileNumber: number,
+                verificationId: verificationId,
+                resendToken: resendToken,
+              ),
+            ),
+          );
+          CoreUtils.showSnackBar(context, StringConstants.otpSent);
+        },
+        codeAutoRetrievalTimeout: (_) {},
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      CoreUtils.showSnackBar(
+        context,
+        'Could not start OTP verification: $e',
+      );
+    }
   }
 
   Future<void> _continueAsGuest() async {

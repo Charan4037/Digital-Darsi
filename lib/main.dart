@@ -1,7 +1,9 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'data/services/policy_config_service.dart';
+import 'data/services/push_notification_service.dart';
 import 'modules/auth/screens/splash_screen.dart';
 import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
@@ -18,11 +20,61 @@ void main() async {
   PolicyConfigService.instance.load().then(
         (_) => PolicyConfigService.instance.refresh(),
       );
+  // Firebase init. On Android, calling initializeApp() with no arguments
+  // makes Firebase auto-resolve config from the google-services.json
+  // bundled by the active build flavor (src/dev/ vs src/prod/) — no need
+  // for per-flavor DefaultFirebaseOptions classes. iOS/web/desktop will
+  // need flutterfire-generated options when those platforms come online;
+  // the catch keeps startup graceful until then.
+  try {
+    await Firebase.initializeApp();
+    // Wire FCM right after Firebase init. registerWithBackend() short-circuits
+    // when no auth tokens are present, so it's safe to call from a cold boot
+    // before the user has logged in — the OTP screen calls it again post-login.
+    await PushNotificationService.instance.initialize();
+    // Best-effort: if a token pair is already cached from a previous session,
+    // re-register so today's FCM token reaches the server even when the user
+    // never re-logs in.
+    PushNotificationService.instance.registerWithBackend();
+  } catch (e) {
+    debugPrint('[Firebase] Initialization skipped: $e');
+  }
   runApp(const DigitalDarsiApp());
 }
 
-class DigitalDarsiApp extends StatelessWidget {
+class DigitalDarsiApp extends StatefulWidget {
   const DigitalDarsiApp({Key? key}) : super(key: key);
+
+  @override
+  State<DigitalDarsiApp> createState() => _DigitalDarsiAppState();
+}
+
+class _DigitalDarsiAppState extends State<DigitalDarsiApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // When the app comes back to the foreground, re-confirm the FCM token
+    // is on file with the server. This is the safety net for the case
+    // where FCM rotated the token in the background (or a previous boot
+    // failed to register and left the user without push). force=true
+    // bypasses the "already registered this token" cache so the network
+    // round-trip actually happens.
+    if (state == AppLifecycleState.resumed) {
+      PushNotificationService.instance.registerWithBackend(force: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -31,19 +31,28 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         ));
         return;
       }
-      // Preserve productIds tagged locally on prior _onAdd calls. The server
-      // response for GET-cart typically omits product_id, so we stitch it back
-      // in by matching cart item ids to the previous in-memory cart.
+      // Preserve fields we tagged locally on prior _onAdd calls. The server's
+      // GET-cart response routinely drops product_id and the chosen variant
+      // attributes, so we stitch them back in by matching cart-item ids to
+      // the previous in-memory cart.
       final prevById = <int, CartItemModel>{
         for (final i in state.cart?.items ?? const <CartItemModel>[]) i.id: i,
       };
       final reconciled = cart.items.map((i) {
-        if (i.productId != null) return i;
         final prev = prevById[i.id];
-        if (prev?.productId != null) {
-          return i.copyWith(productId: prev!.productId);
+        if (prev == null) return i;
+        var next = i;
+        if (next.productId == null && prev.productId != null) {
+          next = next.copyWith(productId: prev.productId);
         }
-        return i;
+        if (next.selectedOptions.isEmpty && prev.selectedOptions.isNotEmpty) {
+          next = next.copyWith(selectedOptions: prev.selectedOptions);
+        }
+        if ((next.sku == null || next.sku!.isEmpty) &&
+            (prev.sku != null && prev.sku!.isNotEmpty)) {
+          next = next.copyWith(sku: prev.sku);
+        }
+        return next;
       }).toList();
       emit(state.copyWith(
         status: CartStatus.success,
@@ -74,11 +83,24 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       );
       final incoming = result.cart;
       // Tag any incoming items missing productId with the one we just added,
-      // so the home screen can match cart items back to products.
-      final taggedIncoming = incoming?.items
-              .map((i) =>
-                  i.productId == null ? i.copyWith(productId: event.productId) : i)
-              .toList() ??
+      // so the home screen can match cart items back to products. Also fold
+      // in the variant context the picker captured (selectedOptions, sku) —
+      // Bagisto's add-to-cart response routinely omits attribute info, so
+      // without this hint the cart row can't tell the user *which* SKU/
+      // variant they're about to order, even when only one variant exists.
+      final taggedIncoming = incoming?.items.map((i) {
+            var next = i.productId == null
+                ? i.copyWith(productId: event.productId)
+                : i;
+            if (event.selectedOptions.isNotEmpty &&
+                next.selectedOptions.isEmpty) {
+              next = next.copyWith(selectedOptions: event.selectedOptions);
+            }
+            if (event.sku != null && (next.sku == null || next.sku!.isEmpty)) {
+              next = next.copyWith(sku: event.sku);
+            }
+            return next;
+          }).toList() ??
           const <CartItemModel>[];
       CartModel? merged;
       if (incoming == null) {
