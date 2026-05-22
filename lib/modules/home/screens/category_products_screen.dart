@@ -1,13 +1,23 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/models/category_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
-import '../../../utils/theme/app_colors.dart';
-import '../../cart/widgets/view_cart_bar.dart';
 import 'home_screen.dart';
 
-/// Full-screen list of products belonging to a (sub)category. Pushed from the
-/// Categories tab when the user taps a subcategory tile.
+/// One screen of the nested catalogue — the same layout the website uses.
+///
+/// Every category, at any depth, shows the same two sections:
+///   1. its direct sub-categories (tap one to drill deeper)
+///   2. the products that sit directly at this level
+///
+/// So the user walks the tree exactly like Flipkart:
+///   Local Store → Electronics → Household Appliances →
+///   Heating & Cooling Appliances → Air Coolers
+/// A leaf category simply has no sub-categories section, just products.
+///
+/// Backed by `GET /api/v1/categories/{id}/browse`.
 class CategoryProductsScreen extends StatefulWidget {
   final int categoryId;
   final String categoryName;
@@ -17,7 +27,7 @@ class CategoryProductsScreen extends StatefulWidget {
     Key? key,
     required this.categoryId,
     required this.categoryName,
-    this.accentColor = AppColors.primaryColor,
+    this.accentColor = kEmerald,
   }) : super(key: key);
 
   @override
@@ -30,6 +40,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
   final ApiService _api = ApiService();
   final ScrollController _scrollController = ScrollController();
 
+  CategoryBrowseModel? _browse;
   final List<ProductModel> _products = [];
   bool _loading = true;
   bool _loadingMore = false;
@@ -69,16 +80,17 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
       _lastPage = 1;
     });
     try {
-      final result = await _api.getCategoryProducts(
+      final result = await _api.getCategoryBrowse(
         widget.categoryId,
         page: 1,
         limit: _pageSize,
       );
       if (!mounted) return;
       setState(() {
-        _products.addAll(result.products);
-        _currentPage = result.currentPage;
-        _lastPage = result.lastPage;
+        _browse = result;
+        _products.addAll(result.products.products);
+        _currentPage = result.products.currentPage;
+        _lastPage = result.products.lastPage;
         _loading = false;
       });
     } catch (e) {
@@ -94,16 +106,16 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     if (_loadingMore) return;
     setState(() => _loadingMore = true);
     try {
-      final result = await _api.getCategoryProducts(
+      final result = await _api.getCategoryBrowse(
         widget.categoryId,
         page: _currentPage + 1,
         limit: _pageSize,
       );
       if (!mounted) return;
       setState(() {
-        _products.addAll(result.products);
-        _currentPage = result.currentPage;
-        _lastPage = result.lastPage;
+        _products.addAll(result.products.products);
+        _currentPage = result.products.currentPage;
+        _lastPage = result.products.lastPage;
         _loadingMore = false;
       });
     } catch (_) {
@@ -112,39 +124,100 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     }
   }
 
+  /// Drill one level deeper — opens the tapped sub-category as its own
+  /// browse screen. Same widget, so the nesting is unbounded.
+  void _openSubcategory(BrowseSubcategory sub) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CategoryProductsScreen(
+          categoryId: sub.id,
+          categoryName: sub.name,
+          accentColor: widget.accentColor,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // No store main-category strip here — the Home screen already shows it.
+    // An inner page just shows this category's own sub-categories + products.
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
-      appBar: AppBar(
-        backgroundColor: AppColors.surfaceColor,
-        foregroundColor: AppColors.textColor,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        title: Text(
-          widget.categoryName,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textColor,
-            letterSpacing: -0.3,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(0.6),
-          child: Divider(
-            height: 0.6,
-            thickness: 0.6,
-            color: AppColors.dividerColor,
+      backgroundColor: kPageBg,
+      body: Column(
+        children: [
+          _buildHeader(),
+          Expanded(child: _buildBody()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    final crumbs = _browse?.breadcrumb ?? const <CategoryCrumb>[];
+    final trail = crumbs.map((c) => c.name).join('  ›  ');
+    return Container(
+      color: Colors.white,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Material(
+                color: kInk,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => Navigator.of(context).maybePop(),
+                  child: const SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Icon(
+                      Icons.arrow_back_rounded,
+                      color: Colors.white,
+                      size: 19,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      trail.isEmpty ? 'CATEGORY' : trail.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        color: kBlueAccent,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _browse?.category.name ?? widget.categoryName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: kInk,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
-      body: _buildBody(),
-      floatingActionButton: const ViewCartBar(),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
     );
   }
 
@@ -157,44 +230,105 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     }
     if (_error != null) {
       return ErrorStateView(
-        message: 'We couldn\'t load products right now.',
+        message: 'We couldn\'t load this category right now.',
         onRetry: _loadInitial,
       );
     }
-    if (_products.isEmpty) {
-      return const EmptyStateView(
-        icon: Icons.inventory_2_outlined,
-        title: 'No products yet',
-        message: 'Products in this category will appear here soon.',
+
+    final subcategories = _browse?.subcategories ?? const <BrowseSubcategory>[];
+    final hasSubs = subcategories.isNotEmpty;
+    final hasProducts = _products.isNotEmpty;
+
+    if (!hasSubs && !hasProducts) {
+      return RefreshIndicator(
+        onRefresh: _loadInitial,
+        color: kEmerald,
+        child: ListView(
+          children: const [
+            SizedBox(height: 80),
+            EmptyStateView(
+              icon: Icons.inventory_2_outlined,
+              title: 'Nothing here yet',
+              message: 'Items in this category will appear here soon.',
+            ),
+          ],
+        ),
       );
     }
+
+    final rowCount = (_products.length + 1) ~/ 2;
+
     return RefreshIndicator(
       onRefresh: _loadInitial,
-      color: widget.accentColor,
+      color: kEmerald,
       child: CustomScrollView(
         controller: _scrollController,
         slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 18,
-                childAspectRatio: 0.54,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) => ProductCard(
-                  product: _products[index],
-                  accentColor: widget.accentColor,
-                ),
-                childCount: _products.length,
+          // ─── Sub-categories ───────────────────────────────────────────
+          if (hasSubs)
+            SliverToBoxAdapter(
+              child: SubcategorySection(
+                subcategories: subcategories,
+                accent: widget.accentColor,
+                onTap: _openSubcategory,
               ),
             ),
-          ),
+
+          // ─── Products ─────────────────────────────────────────────────
+          if (hasProducts)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, hasSubs ? 4 : 16, 16, 12),
+                child: Row(
+                  children: [
+                    const Text(
+                      'PRODUCTS',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        color: kBlueAccent,
+                        letterSpacing: 1.6,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${_browse?.products.total ?? _products.length}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: kMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (hasProducts)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate((context, rowIdx) {
+                  final leftIdx = rowIdx * 2;
+                  final rightIdx = leftIdx + 1;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      bottom: rowIdx == rowCount - 1 ? 0 : 16,
+                    ),
+                    child: ProductRow(
+                      left: _products[leftIdx],
+                      right: rightIdx < _products.length
+                          ? _products[rightIdx]
+                          : null,
+                    ),
+                  );
+                }, childCount: rowCount),
+              ),
+            ),
+
+          // ─── Footer (load-more / end-of-list) ─────────────────────────
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
               child: Center(
                 child: _loadingMore
                     ? const SizedBox(
@@ -202,19 +336,19 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                         height: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.tertiaryTextColor,
+                          color: kEmerald,
                         ),
                       )
-                    : (_currentPage >= _lastPage && _products.isNotEmpty)
-                        ? const Text(
-                            'You\'ve reached the end',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.tertiaryTextColor,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                    : (hasProducts && _currentPage >= _lastPage)
+                    ? const Text(
+                        'You\'ve reached the end',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: kEyebrow,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
               ),
             ),
           ),
@@ -223,3 +357,173 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     );
   }
 }
+
+/// The "Shop by category" grid — a tappable tile per sub-category. Reused on
+/// the browse screen and on the Home tab.
+class SubcategorySection extends StatelessWidget {
+  final List<BrowseSubcategory> subcategories;
+  final Color accent;
+  final ValueChanged<BrowseSubcategory> onTap;
+
+  const SubcategorySection({
+    super.key,
+    required this.subcategories,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // 4-up grid of tiles; the page itself scrolls when there are many.
+    const gap = 12.0;
+    final tileWidth = (MediaQuery.of(context).size.width - 32 - gap * 3) / 4;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'SHOP BY CATEGORY',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+              color: kBlueAccent,
+              letterSpacing: 1.6,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: gap,
+            runSpacing: 16,
+            children: [
+              for (final sub in subcategories)
+                SizedBox(
+                  width: tileWidth,
+                  child: _SubcategoryTile(
+                    sub: sub,
+                    accent: accent,
+                    onTap: () => onTap(sub),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SubcategoryTile extends StatelessWidget {
+  final BrowseSubcategory sub;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _SubcategoryTile({
+    required this.sub,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: kCardBorder, width: 0.8),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (sub.logoUrl != null)
+                    CachedNetworkImage(
+                      imageUrl: sub.logoUrl!,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(color: kPillBg),
+                      errorWidget: (_, __, ___) => Container(
+                        color: kPillBg,
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.category_rounded,
+                          color: accent,
+                          size: 26,
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      color: kPillBg,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.category_rounded,
+                        color: accent,
+                        size: 26,
+                      ),
+                    ),
+                  // A small chevron badge marks tiles that drill deeper.
+                  if (sub.hasChildren)
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: accent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.white,
+                          size: 13,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            sub.name.toUpperCase(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w900,
+              color: kInk,
+              letterSpacing: 0.5,
+              height: 1.2,
+            ),
+          ),
+          if (sub.productCount > 0) ...[
+            const SizedBox(height: 2),
+            Text(
+              '${sub.productCount} ${sub.productCount == 1 ? 'item' : 'items'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w700,
+                color: kMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// (The store main-category tab strip lives on the Home screen only —
+//  `_MainCategoryTabs` was removed from this inner screen to avoid showing
+//  the same strip twice.)

@@ -11,8 +11,6 @@ import '../../../utils/theme/app_colors.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
-import '../../cart/widgets/view_cart_bar.dart';
-
 /// Product detail page. Fed by `GET /api/v1/products/{urlKey}` — we hit that
 /// endpoint on first build and cache the result in state. The list row already
 /// has basic fields (name, price, base image), so we pass those in as a
@@ -312,10 +310,6 @@ class _DetailsViewState extends State<_DetailsView> {
               ],
             ),
           ),
-        ),
-        const Padding(
-          padding: EdgeInsets.only(top: 4, bottom: 6),
-          child: Center(child: ViewCartBar()),
         ),
         _BottomBar(
           product: product,
