@@ -5,9 +5,11 @@ import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/checkout_models.dart';
 import '../../../data/models/order_history_model.dart';
+import '../../../data/models/saved_address_model.dart';
 import '../../../data/storage/order_history_storage.dart';
 import '../../../utils/payment/razorpay_service.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../addresses/widgets/address_form.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../bloc/checkout_bloc.dart';
@@ -187,7 +189,7 @@ class _CheckoutView extends StatelessWidget {
   Widget _buildStepBody(BuildContext context, CheckoutState state) {
     switch (state.step) {
       case CheckoutStep.address:
-        return _AddressStep(initial: state.address, isLoading: state.isLoading);
+        return _AddressStep(state: state);
       case CheckoutStep.shipping:
         return _ShippingStep(state: state);
       case CheckoutStep.payment:
@@ -298,183 +300,351 @@ class _StepIndicator extends StatelessWidget {
 }
 
 // =============================================================================
-// Step 1 — Address form
+// Step 1 — Address (saved-address picker OR inline form, depending on whether
+// the user has any saved addresses)
 // =============================================================================
 
-class _AddressStep extends StatefulWidget {
-  final CheckoutAddressData? initial;
-  final bool isLoading;
-  const _AddressStep({required this.initial, required this.isLoading});
-
-  @override
-  State<_AddressStep> createState() => _AddressStepState();
-}
-
-class _AddressStepState extends State<_AddressStep> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _firstName;
-  late final TextEditingController _lastName;
-  late final TextEditingController _email;
-  late final TextEditingController _phone;
-  late final TextEditingController _address;
-  late final TextEditingController _city;
-  late final TextEditingController _state;
-  late final TextEditingController _country;
-  late final TextEditingController _postcode;
-
-  @override
-  void initState() {
-    super.initState();
-    final i = widget.initial;
-    _firstName = TextEditingController(text: i?.firstName ?? '');
-    _lastName = TextEditingController(text: i?.lastName ?? '');
-    _email = TextEditingController(text: i?.email ?? '');
-    _phone = TextEditingController(text: i?.phone ?? '');
-    _address = TextEditingController(text: i?.address ?? '');
-    _city = TextEditingController(text: i?.city ?? '');
-    _state = TextEditingController(text: i?.state ?? '');
-    _country = TextEditingController(text: i?.country ?? 'IN');
-    _postcode = TextEditingController(text: i?.postcode ?? '');
-  }
-
-  @override
-  void dispose() {
-    for (final c in [
-      _firstName,
-      _lastName,
-      _email,
-      _phone,
-      _address,
-      _city,
-      _state,
-      _country,
-      _postcode,
-    ]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    final data = CheckoutAddressData(
-      firstName: _firstName.text.trim(),
-      lastName: _lastName.text.trim(),
-      email: _email.text.trim(),
-      phone: _phone.text.trim(),
-      address: _address.text.trim(),
-      city: _city.text.trim(),
-      state: _state.text.trim(),
-      country: _country.text.trim(),
-      postcode: _postcode.text.trim(),
-    );
-    context.read<CheckoutBloc>().add(CheckoutAddressSubmitted(data));
-  }
+class _AddressStep extends StatelessWidget {
+  final CheckoutState state;
+  const _AddressStep({required this.state});
 
   @override
   Widget build(BuildContext context) {
+    switch (state.addressMode) {
+      case AddressMode.loading:
+        return const Center(
+          child: CircularProgressIndicator(color: AppColors.primaryColor),
+        );
+      case AddressMode.picker:
+        return _SavedAddressPicker(state: state);
+      case AddressMode.form:
+        return _AddressFormStep(state: state);
+    }
+  }
+}
+
+/// Saved-address picker shown when the user already has at least one entry
+/// in their address book. Tapping a tile selects it (radio); tapping
+/// "Add new address" switches the step into form mode.
+class _SavedAddressPicker extends StatelessWidget {
+  final CheckoutState state;
+  const _SavedAddressPicker({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final addresses = state.savedAddresses;
+    final selected = state.selectedSavedAddress;
     return Column(
       children: [
         Expanded(
-          child: Form(
-            key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              children: [
-                const _SectionTitle('Shipping Address'),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _field(_firstName, 'First name', required: true),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _field(_lastName, 'Last name', required: true),
-                    ),
-                  ],
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              const _SectionTitle('Choose Delivery Address'),
+              const SizedBox(height: 12),
+              for (final a in addresses) ...[
+                _SavedAddressTile(
+                  address: a,
+                  selected: selected?.id == a.id,
+                  // Tapping a tile (or the radio) just changes the highlight.
+                  // The user explicitly confirms with the Continue bar — same
+                  // pattern the shipping/payment steps use.
+                  onTap: () => context
+                      .read<CheckoutBloc>()
+                      .add(CheckoutSavedAddressSelected(a)),
                 ),
                 const SizedBox(height: 12),
-                _field(_email, 'Email',
-                    keyboardType: TextInputType.emailAddress, required: true),
-                const SizedBox(height: 12),
-                _field(_phone, 'Phone',
-                    keyboardType: TextInputType.phone, required: true),
-                const SizedBox(height: 12),
-                _field(_address, 'Address', required: true, maxLines: 2),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: _field(_city, 'City', required: true)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child:
-                          _field(_postcode, 'Postcode', required: true),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: _field(_state, 'State', required: true)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _field(_country, 'Country',
-                          helper: 'ISO code, e.g. IN', required: true),
-                    ),
-                  ],
-                ),
               ],
-            ),
+              _AddNewAddressTile(
+                onTap: () => context
+                    .read<CheckoutBloc>()
+                    .add(const CheckoutAddNewAddressRequested()),
+              ),
+            ],
           ),
         ),
         _ContinueBar(
           label: 'Continue to Shipping',
-          isLoading: widget.isLoading,
-          onPressed: _submit,
+          isLoading: state.isLoading,
+          onPressed: selected == null
+              ? null
+              : () => context
+                  .read<CheckoutBloc>()
+                  .add(CheckoutSavedAddressSubmitted(selected)),
         ),
       ],
     );
   }
+}
 
-  Widget _field(
-    TextEditingController controller,
-    String label, {
-    TextInputType? keyboardType,
-    int maxLines = 1,
-    bool required = false,
-    String? helper,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      maxLines: maxLines,
-      style: const TextStyle(color: AppColors.textColor, fontSize: 15),
-      decoration: InputDecoration(
-        labelText: label,
-        helperText: helper,
-        labelStyle: const TextStyle(color: AppColors.secondaryTextColor),
-        filled: true,
-        fillColor: AppColors.surfaceColor,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderColor),
+class _SavedAddressTile extends StatelessWidget {
+  final SavedAddress address;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SavedAddressTile({
+    required this.address,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? AppColors.primaryColor : AppColors.borderColor,
+            width: selected ? 2 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.borderColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:
-              const BorderSide(color: AppColors.primaryColor, width: 1.5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              selected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              color: selected
+                  ? AppColors.primaryColor
+                  : AppColors.tertiaryTextColor,
+              size: 22,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          address.fullName.isEmpty
+                              ? 'Saved address'
+                              : address.fullName,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textColor,
+                          ),
+                        ),
+                      ),
+                      if (address.isDefault)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color:
+                                AppColors.primaryColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'Default',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primaryColor,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    address.address,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.secondaryTextColor,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    address.singleLine,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.secondaryTextColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    address.phone,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.secondaryTextColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      validator: required
-          ? (v) => (v == null || v.trim().isEmpty) ? '$label is required' : null
-          : null,
+    );
+  }
+}
+
+class _AddNewAddressTile extends StatelessWidget {
+  final VoidCallback onTap;
+  const _AddNewAddressTile({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppColors.borderColor,
+            style: BorderStyle.solid,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.primaryColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.add,
+                color: AppColors.primaryColor,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Add a new address',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textColor,
+                ),
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              size: 14,
+              color: AppColors.secondaryTextColor,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Inline address form — shown when the user is a guest, has no saved
+/// addresses, or chose "Add new" from the picker. Submits via
+/// [CheckoutAddressSubmitted], optionally asking the bloc to persist the
+/// entry to the customer's address book.
+class _AddressFormStep extends StatelessWidget {
+  final CheckoutState state;
+  const _AddressFormStep({required this.state});
+
+  /// When the user has saved addresses already, we offer a "Back to saved
+  /// addresses" link at the top so the form isn't a dead end.
+  bool get _canReturnToPicker => state.savedAddresses.isNotEmpty;
+
+  /// Offer the "save for next time" toggle to any signed-in shopper — including
+  /// a first-time buyer with an empty address book. Guests can't write to the
+  /// auth-only address book, so they don't see it.
+  bool get _showSaveOption => state.isAuthenticated;
+
+  @override
+  Widget build(BuildContext context) {
+    // Slightly different submit label depending on whether the form is the
+    // only path (no saved addresses) or an "add new" branch off the picker.
+    final submitLabel = _canReturnToPicker
+        ? 'Use this address & continue'
+        : 'Continue to Shipping';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_canReturnToPicker)
+            TextButton.icon(
+              onPressed: () => context
+                  .read<CheckoutBloc>()
+                  .add(const CheckoutPickSavedAddressRequested()),
+              icon: const Icon(
+                Icons.arrow_back,
+                size: 18,
+                color: AppColors.primaryColor,
+              ),
+              label: const Text(
+                'Back to saved addresses',
+                style: TextStyle(
+                  color: AppColors.primaryColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          const _SectionTitle('Shipping Address'),
+          const SizedBox(height: 12),
+          AddressFormWidget(
+            initial: null,
+            submitLabel: submitLabel,
+            showSaveCheckbox: _showSaveOption,
+            initialSaveForNextTime: true,
+            isLoading: state.isLoading,
+            onSubmit: (input, {
+              required saveForNextTime,
+              required setAsDefault,
+            }) {
+              final data = CheckoutAddressData(
+                firstName: input.firstName,
+                lastName: input.lastName,
+                email: input.email,
+                phone: input.phone,
+                address: input.address,
+                city: input.city,
+                state: input.state,
+                country: input.country,
+                postcode: input.postcode,
+              );
+              context.read<CheckoutBloc>().add(
+                    CheckoutAddressSubmitted(
+                      data,
+                      // Guests can't write to the auth-only address book, so
+                      // gate the save-back on real auth state, not on whether
+                      // the book already has entries.
+                      saveForNextTime:
+                          state.isAuthenticated && saveForNextTime,
+                      setAsDefault: state.isAuthenticated && setAsDefault,
+                    ),
+                  );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

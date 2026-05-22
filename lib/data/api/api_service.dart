@@ -10,6 +10,7 @@ import '../models/product_model.dart';
 import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
+import '../models/saved_address_model.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -32,10 +33,10 @@ class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
   ApiService._internal()
-      : auth = AuthApiService(
-          baseUrl: ApiConfig.baseUrl,
-          storage: AuthStorage.instance,
-        );
+    : auth = AuthApiService(
+        baseUrl: ApiConfig.baseUrl,
+        storage: AuthStorage.instance,
+      );
 
   /// Auth client for login/register/refresh/logout. Exposed so the UI
   /// layer can call it directly without going through `ApiService`.
@@ -45,10 +46,10 @@ class ApiService {
   String? _cartToken;
 
   Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Accept-Language': LocaleService.current,
-      };
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'Accept-Language': LocaleService.current,
+  };
 
   Future<Map<String, String>> _cartHeaders() async {
     final headers = Map<String, String>.from(_headers);
@@ -71,11 +72,7 @@ class ApiService {
     final token = await _getCartToken();
     if (token == null || token.isEmpty) return body;
     final id = int.tryParse(token);
-    return {
-      ...body,
-      'cartId': id ?? token,
-      'cart_id': id ?? token,
-    };
+    return {...body, 'cartId': id ?? token, 'cart_id': id ?? token};
   }
 
   Future<String?> _getCartToken() async {
@@ -113,6 +110,13 @@ class ApiService {
     }
   }
 
+  // Cap how much of a response body we ever dump to logcat. Printing tens
+  // of thousands of characters per request through `debugPrint` blocks the
+  // Flutter main isolate (we measured 1.2s+ stalls on the category endpoint
+  // which carries the full catalogue tree). Cap keeps logs useful for
+  // small payloads while preventing UI-thread starvation on big ones.
+  static const int _kMaxBodyLogChars = 2000;
+
   void _logResponse(http.Response response) {
     debugPrint('[API] <-- ${response.statusCode} ${response.request?.url}');
     if (response.headers.isNotEmpty) {
@@ -121,9 +125,17 @@ class ApiService {
     final body = response.body;
     if (body.isEmpty) {
       debugPrint('[API] <-- Body: <empty>');
-    } else {
+    } else if (body.length <= _kMaxBodyLogChars) {
       debugPrint('[API] <-- Body (${body.length}B):');
       _logChunked(body);
+    } else {
+      // Just the head — enough to confirm the shape and the first row of
+      // data without freezing the UI. Full payload is still on the wire
+      // if you need it in a network inspector.
+      debugPrint(
+        '[API] <-- Body (${body.length}B, preview only — truncated to prevent main-thread stall):',
+      );
+      _logChunked('${body.substring(0, _kMaxBodyLogChars)}…');
     }
   }
 
@@ -192,6 +204,58 @@ class ApiService {
     }
   }
 
+  /// Authenticated PUT. Used by mutation endpoints that follow REST update
+  /// semantics (saved-address edits, etc.).
+  Future<http.Response> _put(
+    String url, {
+    Map<String, String>? headers,
+    Object? body,
+  }) async {
+    final base = headers ?? _headers;
+    final encoded = body == null ? null : jsonEncode(body);
+    debugPrint('[API] --> PUT $url');
+    _logHeaders(base);
+    if (encoded != null) {
+      debugPrint('[API] --> Body: ${_truncate(encoded)}');
+    }
+    try {
+      return await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final response = await _client
+            .put(Uri.parse(url), headers: merged, body: encoded)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(response);
+        return response;
+      });
+    } catch (e) {
+      debugPrint('[API] !! ERROR PUT $url -> $e');
+      rethrow;
+    }
+  }
+
+  /// Authenticated DELETE.
+  Future<http.Response> _delete(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    final base = headers ?? _headers;
+    debugPrint('[API] --> DELETE $url');
+    _logHeaders(base);
+    try {
+      return await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final response = await _client
+            .delete(Uri.parse(url), headers: merged)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(response);
+        return response;
+      });
+    } catch (e) {
+      debugPrint('[API] !! ERROR DELETE $url -> $e');
+      rethrow;
+    }
+  }
+
   /// Get the 4 main store categories (Build Store, Food Store, etc.)
   Future<List<CategoryModel>> getMainCategories() async {
     final response = await _get('$baseUrl/api/v1/categories/main');
@@ -209,7 +273,9 @@ class ApiService {
 
   /// Get subcategories of a given category
   Future<List<CategoryModel>> getSubCategories(int parentId) async {
-    final response = await _get('$baseUrl/api/v1/categories?parentId=$parentId');
+    final response = await _get(
+      '$baseUrl/api/v1/categories?parentId=$parentId',
+    );
 
     if (response.statusCode == 200) {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
@@ -221,6 +287,39 @@ class ApiService {
     throw Exception('Failed to load subcategories: ${response.statusCode}');
   }
 
+  /// Browse one screen of the nested catalogue: the category, its ancestor
+  /// breadcrumb, its direct sub-categories, and the products that sit directly
+  /// at this level (paginated). This is what powers the Flipkart-style
+  /// drill-down — store → category → sub-category → … → leaf.
+  ///
+  /// Backend contract:
+  ///   GET /api/v1/categories/{id}/browse?page=<n>&limit=<n>
+  ///   200 → { category, breadcrumb, subcategories, hasSubcategories,
+  ///           products: { data, meta } }
+  Future<CategoryBrowseModel> getCategoryBrowse(
+    int categoryId, {
+    int page = 1,
+    int limit = 20,
+  }) async {
+    final response = await _get(
+      '$baseUrl/api/v1/categories/$categoryId/browse?page=$page&limit=$limit',
+    );
+
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final result = CategoryBrowseModel.fromJson(json);
+      debugPrint(
+        '[API] Browsed category $categoryId — ${result.subcategories.length} subcategories, '
+        '${result.products.products.length} products (page ${result.products.currentPage}/${result.products.lastPage})',
+      );
+      return result;
+    }
+    if (response.statusCode == 404) {
+      throw Exception('Category not found');
+    }
+    throw Exception('Failed to browse category: ${response.statusCode}');
+  }
+
   /// Get products for a category (includes all descendant categories)
   Future<ProductListResponse> getCategoryProducts(
     int categoryId, {
@@ -228,15 +327,43 @@ class ApiService {
     int limit = 10,
   }) async {
     final response = await _get(
-        '$baseUrl/api/v1/categories/$categoryId/products?page=$page&limit=$limit');
+      '$baseUrl/api/v1/categories/$categoryId/products?page=$page&limit=$limit',
+    );
 
     if (response.statusCode == 200) {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       final result = ProductListResponse.fromJson(json);
-      debugPrint('[API] Loaded ${result.products.length} products for category $categoryId (page ${result.currentPage}/${result.lastPage})');
+      debugPrint(
+        '[API] Loaded ${result.products.length} products for category $categoryId (page ${result.currentPage}/${result.lastPage})',
+      );
       return result;
     }
     throw Exception('Failed to load products: ${response.statusCode}');
+  }
+
+  /// Search products by free-text query against the storefront catalog.
+  ///
+  /// Backend contract (see ProductController.GetProducts):
+  ///   GET /api/v1/products?query=<text>&page=<n>&limit=<n>
+  ///   200 → { data: [...], meta: { total, currentPage, perPage, lastPage } }
+  ///
+  /// Returns the same [ProductListResponse] shape as [getCategoryProducts]
+  /// so search results can reuse the existing ProductCard grid.
+  Future<ProductListResponse> searchProducts(
+    String query, {
+    int page = 1,
+    int limit = 20,
+  }) async {
+    final encoded = Uri.encodeQueryComponent(query);
+    final response = await _get(
+      '$baseUrl/api/v1/products?query=$encoded&page=$page&limit=$limit',
+    );
+
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return ProductListResponse.fromJson(json);
+    }
+    throw Exception('Failed to search products: ${response.statusCode}');
   }
 
   /// Fetch a single product's full detail payload (description, image gallery,
@@ -253,7 +380,8 @@ class ApiService {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       final details = ProductDetailsModel.fromJson(json);
       debugPrint(
-          '[API] Loaded product detail for "$urlKey" (id=${details.id}, images=${details.images.length})');
+        '[API] Loaded product detail for "$urlKey" (id=${details.id}, images=${details.images.length})',
+      );
       return details;
     }
     if (response.statusCode == 404) {
@@ -275,14 +403,20 @@ class ApiService {
   ///
   /// If the endpoint isn't deployed yet we return an empty list so the UI
   /// falls back to its static placeholder banner.
-  Future<List<BannerModel>> getBanners({String placement = 'home'}) async {
+  Future<List<BannerModel>> getBanners({
+    String placement = 'home',
+    String? storeSlug,
+  }) async {
     try {
-      final response = await _get(
-        '$baseUrl/api/v1/banners?placement=$placement',
-      );
+      var url = '$baseUrl/api/v1/banners?placement=$placement';
+      if (storeSlug != null && storeSlug.isNotEmpty) {
+        url += '&store=${Uri.encodeQueryComponent(storeSlug)}';
+      }
+      final response = await _get(url);
       if (response.statusCode == 404 || response.statusCode == 405) {
         debugPrint(
-            '[API] Banners endpoint not found — falling back to static banner.');
+          '[API] Banners endpoint not found — falling back to static banner.',
+        );
         return const [];
       }
       if (response.statusCode != 200 || response.body.isEmpty) {
@@ -299,12 +433,13 @@ class ApiService {
       } else {
         list = const [];
       }
-      final banners = list
-          .whereType<Map<String, dynamic>>()
-          .map(BannerModel.fromJson)
-          .where((b) => b.isRenderable)
-          .toList()
-        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      final banners =
+          list
+              .whereType<Map<String, dynamic>>()
+              .map(BannerModel.fromJson)
+              .where((b) => b.isRenderable)
+              .toList()
+            ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
       debugPrint('[API] Loaded ${banners.length} banners for "$placement"');
       return banners;
     } catch (e) {
@@ -501,10 +636,7 @@ class ApiService {
     try {
       final response = await _post(
         '$baseUrl/api/v1/customer/devices',
-        body: <String, dynamic>{
-          'token': token,
-          if (extra != null) ...extra,
-        },
+        body: <String, dynamic>{'token': token, if (extra != null) ...extra},
       );
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
@@ -520,11 +652,14 @@ class ApiService {
   Future<Map<String, dynamic>?> sendTestPush() async {
     try {
       final response = await _post('$baseUrl/api/v1/customer/devices/test');
-      if (response.statusCode >= 200 && response.statusCode < 300 &&
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
           response.body.isNotEmpty) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
-      debugPrint('[API] sendTestPush non-2xx: ${response.statusCode} ${response.body}');
+      debugPrint(
+        '[API] sendTestPush non-2xx: ${response.statusCode} ${response.body}',
+      );
       return null;
     } catch (e) {
       debugPrint('[API] sendTestPush error: $e');
@@ -540,10 +675,15 @@ class ApiService {
       // body so we can target a specific token rather than wiping all of
       // this customer's tokens.
       final access = await auth.authenticatedRequest((authHeaders) async {
-        final request = http.Request('DELETE', Uri.parse('$baseUrl/api/v1/customer/devices'));
+        final request = http.Request(
+          'DELETE',
+          Uri.parse('$baseUrl/api/v1/customer/devices'),
+        );
         request.headers.addAll({..._headers, ...authHeaders});
         request.body = jsonEncode({'token': token});
-        final streamed = await _client.send(request).timeout(const Duration(seconds: 10));
+        final streamed = await _client
+            .send(request)
+            .timeout(const Duration(seconds: 10));
         return await http.Response.fromStream(streamed);
       });
       return access.statusCode >= 200 && access.statusCode < 300;
@@ -562,9 +702,14 @@ class ApiService {
   String? _pickToken(Map<String, dynamic>? json) {
     if (json == null) return null;
     const keys = [
-      'cart_token', 'cartToken', 'token',
-      'session_id', 'sessionId', 'sessionToken',
-      'cart_id', 'cartId',
+      'cart_token',
+      'cartToken',
+      'token',
+      'session_id',
+      'sessionId',
+      'sessionToken',
+      'cart_id',
+      'cartId',
     ];
     Map<String, dynamic>? data;
     final d = json['data'];
@@ -596,6 +741,138 @@ class ApiService {
         }
       }
     }
+    return null;
+  }
+
+  // ===========================================================================
+  // CUSTOMER ADDRESS BOOK APIs
+  // ===========================================================================
+  //
+  // The address book is decoupled from the per-cart billing/shipping addresses
+  // — it's the authenticated user's reusable list, persisted server-side in
+  // the `addresses` table with `address_type = "customer_address"`.
+  //
+  // Backend contracts:
+  //   GET    /api/shop/customer-addresses
+  //   GET    /api/shop/customer-addresses/{id}
+  //   POST   /api/shop/customer-address-add-updates
+  //   PUT    /api/shop/customer-address-add-updates/{id}
+  //   POST   /api/shop/customer-addresses/{id}/set-default
+  //   DELETE /api/shop/customer-address-deletes/{id}
+  //
+  // All endpoints require auth — `_get`/`_post`/`_put`/`_delete` attach the
+  // Bearer token automatically. Guests calling these will hit 401.
+
+  /// Fetch the current customer's saved addresses, default first. Returns an
+  /// empty list for guests or when the network is unreachable so the calling
+  /// UI can fall back to the form gracefully.
+  Future<List<SavedAddress>> getSavedAddresses() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/customer-addresses');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return const [];
+      }
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list;
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          // Some controllers wrap in { data: [...] }; tolerate both.
+          final d = decoded['data'];
+          list = d is List ? d : const [];
+        } else {
+          list = const [];
+        }
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(SavedAddress.fromJson)
+            .where((a) => a.id > 0)
+            .toList();
+      }
+      return const [];
+    } catch (e) {
+      debugPrint('[API] getSavedAddresses error: $e');
+      return const [];
+    }
+  }
+
+  /// Create a new saved address. Throws on non-2xx so callers can surface
+  /// the error to the user (we don't want to silently fail a "Save" tap).
+  Future<SavedAddress> createSavedAddress(SavedAddressInput input) async {
+    final response = await _post(
+      '$baseUrl/api/shop/customer-address-add-updates',
+      body: input.toJson(),
+    );
+    return _parseSavedAddressResponse(response, 'Failed to save address');
+  }
+
+  /// Update an existing saved address. The backend expects all fields (it
+  /// replaces the row), so the input payload mirrors the create body.
+  Future<SavedAddress> updateSavedAddress(
+    int id,
+    SavedAddressInput input,
+  ) async {
+    final response = await _put(
+      '$baseUrl/api/shop/customer-address-add-updates/$id',
+      body: input.toJson(),
+    );
+    return _parseSavedAddressResponse(response, 'Failed to update address');
+  }
+
+  /// Mark a saved address as the customer's default. Demotes any previous
+  /// default in the same call (server-side). Returns the updated row.
+  Future<SavedAddress> setDefaultAddress(int id) async {
+    final response = await _post(
+      '$baseUrl/api/shop/customer-addresses/$id/set-default',
+    );
+    return _parseSavedAddressResponse(
+      response,
+      'Failed to set default address',
+    );
+  }
+
+  /// Delete a saved address. Throws on non-2xx so the list screen can show
+  /// the error rather than silently keep the row visible.
+  Future<void> deleteSavedAddress(int id) async {
+    final response = await _delete(
+      '$baseUrl/api/shop/customer-address-deletes/$id',
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_extractMessage(response) ?? 'Failed to delete address');
+    }
+  }
+
+  /// The create/update/set-default endpoints all return either `{message, data}`
+  /// or the raw address object — handle both shapes so a future cleanup of
+  /// the C# responses doesn't break the client.
+  SavedAddress _parseSavedAddressResponse(
+    http.Response response,
+    String fallbackError,
+  ) {
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        response.body.isNotEmpty) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final raw = decoded['data'] is Map<String, dynamic>
+            ? decoded['data'] as Map<String, dynamic>
+            : decoded;
+        return SavedAddress.fromJson(raw);
+      }
+    }
+    throw Exception(_extractMessage(response) ?? fallbackError);
+  }
+
+  String? _extractMessage(http.Response response) {
+    if (response.body.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final m = decoded['message'] ?? decoded['error'];
+        if (m is String && m.isNotEmpty) return m;
+      }
+    } catch (_) {}
     return null;
   }
 
@@ -660,7 +937,8 @@ class ApiService {
     final ok = payload?['success'] as bool? ?? false;
     if (!ok) {
       throw Exception(
-          (payload?['message'] as String?) ?? 'Failed to save address');
+        (payload?['message'] as String?) ?? 'Failed to save address',
+      );
     }
     // Backend returns the cart id as `cartToken` — persist it so the session
     // header on the next call identifies the same cart.
@@ -692,8 +970,8 @@ class ApiService {
         }
       ''',
     );
-    final list = response['data']?['collectionShippingRates']
-            as List<dynamic>? ??
+    final list =
+        response['data']?['collectionShippingRates'] as List<dynamic>? ??
         const [];
     return list
         .whereType<Map<String, dynamic>>()
@@ -725,8 +1003,9 @@ class ApiService {
         response['data']?['checkoutShippingMethod'] as Map<String, dynamic>?;
     final ok = payload?['success'] as bool? ?? false;
     if (!ok) {
-      throw Exception((payload?['message'] as String?) ??
-          'Failed to save shipping method');
+      throw Exception(
+        (payload?['message'] as String?) ?? 'Failed to save shipping method',
+      );
     }
   }
 
@@ -747,8 +1026,8 @@ class ApiService {
         }
       ''',
     );
-    final list = response['data']?['collectionPaymentMethods']
-            as List<dynamic>? ??
+    final list =
+        response['data']?['collectionPaymentMethods'] as List<dynamic>? ??
         const [];
     return list
         .whereType<Map<String, dynamic>>()
@@ -781,8 +1060,8 @@ class ApiService {
         response['data']?['checkoutPaymentMethod'] as Map<String, dynamic>?;
     final ok = payload?['success'] as bool? ?? false;
     if (!ok) {
-      final msg = (payload?['message'] as String?) ??
-          'Failed to save payment method';
+      final msg =
+          (payload?['message'] as String?) ?? 'Failed to save payment method';
       throw Exception(msg);
     }
   }
@@ -805,7 +1084,8 @@ class ApiService {
       );
       if (response.statusCode == 404 || response.statusCode == 405) {
         debugPrint(
-            '[API] Payment gateway config endpoint not found — falling back.');
+          '[API] Payment gateway config endpoint not found — falling back.',
+        );
         return null;
       }
       if (response.statusCode == 200 && response.body.isNotEmpty) {
@@ -848,7 +1128,8 @@ class ApiService {
       );
       if (response.statusCode == 404 || response.statusCode == 405) {
         debugPrint(
-            '[API] Razorpay create-order endpoint not found — falling back.');
+          '[API] Razorpay create-order endpoint not found — falling back.',
+        );
         return null;
       }
       if (response.statusCode >= 200 &&
@@ -860,7 +1141,8 @@ class ApiService {
         return order;
       }
       throw Exception(
-          'Create Razorpay order failed: HTTP ${response.statusCode}');
+        'Create Razorpay order failed: HTTP ${response.statusCode}',
+      );
     } catch (e) {
       debugPrint('[API] createRazorpayOrder error: $e');
       rethrow;
@@ -887,8 +1169,7 @@ class ApiService {
         body: details.toJson(),
       );
       if (response.statusCode == 404 || response.statusCode == 405) {
-        debugPrint(
-            '[API] Razorpay verify endpoint not found — falling back.');
+        debugPrint('[API] Razorpay verify endpoint not found — falling back.');
         return null;
       }
       if (response.statusCode >= 200 &&
@@ -935,19 +1216,17 @@ class ApiService {
           }
         }
       ''',
-      variables: {
-        'input': input,
-      },
+      variables: {'input': input},
     );
-    final payload =
-        response['data']?['checkoutOrder'] as Map<String, dynamic>?;
+    final payload = response['data']?['checkoutOrder'] as Map<String, dynamic>?;
     if (payload == null) {
       throw Exception('Failed to place order');
     }
     final ok = payload['success'] as bool? ?? false;
     if (!ok) {
       throw Exception(
-          (payload['message'] as String?) ?? 'Failed to place order');
+        (payload['message'] as String?) ?? 'Failed to place order',
+      );
     }
     final rawId = payload['id'] ?? payload['orderId'];
     final order = PlacedOrder(
@@ -982,10 +1261,7 @@ class ApiService {
     final response = await _post(
       '$baseUrl/api/graphql',
       headers: headers,
-      body: {
-        'query': query,
-        if (variables != null) 'variables': variables,
-      },
+      body: {'query': query, if (variables != null) 'variables': variables},
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('GraphQL HTTP ${response.statusCode}');
@@ -1046,7 +1322,8 @@ class ApiService {
     }
 
     final message =
-        (json?['message'] as String?) ?? '$fallbackError (${response.statusCode})';
+        (json?['message'] as String?) ??
+        '$fallbackError (${response.statusCode})';
     throw Exception(message);
   }
 }

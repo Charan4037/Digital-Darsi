@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/api/auth_storage.dart';
+import '../../../data/models/saved_address_model.dart';
 import 'checkout_event.dart';
 import 'checkout_state.dart';
 
@@ -16,6 +19,10 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
         super(const CheckoutState()) {
     on<CheckoutStarted>(_onStarted);
     on<CheckoutAddressSubmitted>(_onAddressSubmitted);
+    on<CheckoutSavedAddressSelected>(_onSavedAddressSelected);
+    on<CheckoutSavedAddressSubmitted>(_onSavedAddressSubmitted);
+    on<CheckoutAddNewAddressRequested>(_onAddNewAddressRequested);
+    on<CheckoutPickSavedAddressRequested>(_onPickSavedAddressRequested);
     on<CheckoutShippingSelected>(_onShippingSelected);
     on<CheckoutShippingSubmitted>(_onShippingSubmitted);
     on<CheckoutPaymentSelected>(_onPaymentSelected);
@@ -28,7 +35,54 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
     CheckoutStarted event,
     Emitter<CheckoutState> emit,
   ) async {
-    emit(const CheckoutState());
+    // Reset to a fresh address step and load the saved-address book in the
+    // background. We don't block UX on it — the user can start typing into
+    // the form immediately if the list takes too long.
+    //
+    // The auth check is what decides whether the "save for next time" toggle
+    // is offered: a signed-in first-time buyer has an empty address book but
+    // MUST still be able to save their first address (otherwise the picker
+    // can never populate). Guests can't write to the auth-only address book.
+    final isAuthenticated = await AuthStorage.instance.hasValidAccessToken() ||
+        await AuthStorage.instance.hasRefreshToken();
+    emit(CheckoutState(
+      addressMode: AddressMode.loading,
+      isAuthenticated: isAuthenticated,
+    ));
+    try {
+      final saved =
+          isAuthenticated ? await _api.getSavedAddresses() : const <SavedAddress>[];
+      if (saved.isEmpty) {
+        // Guest, empty address book, or backend not reachable — drop straight
+        // to the form so the user can still check out.
+        emit(state.copyWith(
+          addressMode: AddressMode.form,
+          savedAddresses: const [],
+          clearSelectedSavedAddress: true,
+        ));
+        return;
+      }
+      // Pre-select the default (or the first one as a fallback) so the
+      // "Continue" button is enabled the moment the picker renders.
+      final preferred = saved.firstWhere(
+        (a) => a.isDefault,
+        orElse: () => saved.first,
+      );
+      emit(state.copyWith(
+        addressMode: AddressMode.picker,
+        savedAddresses: saved,
+        selectedSavedAddress: preferred,
+      ));
+    } catch (e) {
+      // Falling back to the form keeps checkout usable even if the address
+      // book endpoint is misbehaving.
+      debugPrint('[CheckoutBloc] saved-addresses load failed: $e');
+      emit(state.copyWith(
+        addressMode: AddressMode.form,
+        savedAddresses: const [],
+        clearSelectedSavedAddress: true,
+      ));
+    }
   }
 
   Future<void> _onAddressSubmitted(
@@ -37,6 +91,34 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
   ) async {
     emit(state.copyWith(status: CheckoutStatus.loading, clearError: true));
     try {
+      // Save into the customer address book FIRST when requested, so a later
+      // failure on the cart side still leaves the user with the entry
+      // persisted for next time. We don't fail the checkout if the address-
+      // book save fails — that's a "nice to have" relative to placing the
+      // order; we just warn in logs.
+      List<SavedAddress> updatedSaved = state.savedAddresses;
+      if (event.saveForNextTime) {
+        try {
+          final saved = await _api.createSavedAddress(
+            SavedAddressInput(
+              firstName: event.data.firstName,
+              lastName: event.data.lastName,
+              email: event.data.email,
+              phone: event.data.phone,
+              address: event.data.address,
+              city: event.data.city,
+              state: event.data.state,
+              country: event.data.country,
+              postcode: event.data.postcode,
+              defaultAddress: event.setAsDefault,
+            ),
+          );
+          updatedSaved = [saved, ...state.savedAddresses];
+        } catch (e) {
+          debugPrint('[CheckoutBloc] address-book save skipped: $e');
+        }
+      }
+
       await _api.saveCheckoutAddress(event.data);
       // Rates depend on the saved destination, so fetch them right away and
       // pre-select the first one (matches the reference app's auto-select).
@@ -45,6 +127,7 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
         status: CheckoutStatus.success,
         step: CheckoutStep.shipping,
         address: event.data,
+        savedAddresses: updatedSaved,
         shippingMethods: methods,
         selectedShipping: methods.isNotEmpty ? methods.first : null,
         clearSelectedShipping: methods.isEmpty,
@@ -55,6 +138,70 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
         errorMessage: _clean(e),
       ));
     }
+  }
+
+  void _onSavedAddressSelected(
+    CheckoutSavedAddressSelected event,
+    Emitter<CheckoutState> emit,
+  ) {
+    emit(state.copyWith(
+      selectedSavedAddress: event.address,
+      clearError: true,
+    ));
+  }
+
+  Future<void> _onSavedAddressSubmitted(
+    CheckoutSavedAddressSubmitted event,
+    Emitter<CheckoutState> emit,
+  ) async {
+    // Same downstream effect as a fresh-form submit — we just don't need to
+    // write anything back to the address book.
+    final data = event.address.toCheckoutAddressData();
+    emit(state.copyWith(
+      status: CheckoutStatus.loading,
+      selectedSavedAddress: event.address,
+      clearError: true,
+    ));
+    try {
+      await _api.saveCheckoutAddress(data);
+      final methods = await _api.getShippingMethods();
+      emit(state.copyWith(
+        status: CheckoutStatus.success,
+        step: CheckoutStep.shipping,
+        address: data,
+        shippingMethods: methods,
+        selectedShipping: methods.isNotEmpty ? methods.first : null,
+        clearSelectedShipping: methods.isEmpty,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        status: CheckoutStatus.failure,
+        errorMessage: _clean(e),
+      ));
+    }
+  }
+
+  void _onAddNewAddressRequested(
+    CheckoutAddNewAddressRequested event,
+    Emitter<CheckoutState> emit,
+  ) {
+    emit(state.copyWith(
+      addressMode: AddressMode.form,
+      status: CheckoutStatus.idle,
+      clearError: true,
+    ));
+  }
+
+  void _onPickSavedAddressRequested(
+    CheckoutPickSavedAddressRequested event,
+    Emitter<CheckoutState> emit,
+  ) {
+    if (state.savedAddresses.isEmpty) return;
+    emit(state.copyWith(
+      addressMode: AddressMode.picker,
+      status: CheckoutStatus.idle,
+      clearError: true,
+    ));
   }
 
   void _onShippingSelected(
