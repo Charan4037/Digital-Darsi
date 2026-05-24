@@ -1,14 +1,69 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../../data/api/api_service.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart' show kPageBg;
 
-/// Full details for a single order from the on-device history. Layout mirrors
-/// the Review step of the checkout flow so the user recognises the summary.
-class OrderDetailScreen extends StatelessWidget {
+/// Full details for a single order. When the order was loaded from the API
+/// list endpoint its items list is empty (the list API omits items for
+/// performance). In that case we fire a single detail fetch on init so items
+/// appear as soon as they arrive from the server.
+class OrderDetailScreen extends StatefulWidget {
   final OrderHistoryEntry order;
   const OrderDetailScreen({super.key, required this.order});
+
+  @override
+  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+}
+
+class _OrderDetailScreenState extends State<OrderDetailScreen> {
+  late OrderHistoryEntry _order;
+  bool _loadingItems = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _order = widget.order;
+    // If the order has no items (API list response omits them) and we know the
+    // orderId, fetch the full detail so items are shown.
+    if (_order.items.isEmpty && _order.orderId != null) {
+      _fetchFullDetail();
+    }
+  }
+
+  Future<void> _fetchFullDetail() async {
+    setState(() => _loadingItems = true);
+    try {
+      final full = await ApiService().getCustomerOrderDetail(_order.orderId!);
+      if (full != null && mounted) {
+        setState(() {
+          _order = OrderHistoryEntry(
+            incrementId: _order.incrementId,
+            orderId: _order.orderId,
+            placedAt: _order.placedAt,
+            status: _order.status,
+            grandTotal: _order.grandTotal,
+            formattedGrandTotal: _order.formattedGrandTotal,
+            subTotal: _order.subTotal,
+            formattedSubTotal: _order.formattedSubTotal,
+            taxTotal: _order.taxTotal,
+            discountAmount: _order.discountAmount,
+            itemsCount: _order.itemsCount,
+            items: full.items,
+            address: _order.address ?? full.address,
+            shippingMethodTitle:
+                _order.shippingMethodTitle ?? full.shippingMethodTitle,
+            paymentMethodTitle:
+                _order.paymentMethodTitle ?? full.paymentMethodTitle,
+          );
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loadingItems = false);
+    }
+  }
 
   String _fmtDate(DateTime d) {
     final m = d.month.toString().padLeft(2, '0');
@@ -19,14 +74,14 @@ class OrderDetailScreen extends StatelessWidget {
   }
 
   String _money(double v, String? formatted) =>
-      formatted ?? '\u20B9${v.toStringAsFixed(0)}';
+      formatted ?? '₹${v.toStringAsFixed(0)}';
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundColor,
+        backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textColor),
         title: const Text(
@@ -46,12 +101,29 @@ class OrderDetailScreen extends StatelessWidget {
             const SizedBox(height: 12),
             _sectionTitle('Items'),
             const SizedBox(height: 8),
-            ...order.items.map((i) => _itemTile(i)),
+            if (_loadingItems)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_order.items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'No item details available.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.secondaryTextColor,
+                  ),
+                ),
+              )
+            else
+              ..._order.items.map((i) => _itemTile(i)),
             const SizedBox(height: 12),
-            if (order.address != null) ...[
+            if (_order.address != null) ...[
               _sectionTitle('Delivery Address'),
               const SizedBox(height: 8),
-              _addressCard(order.address!),
+              _addressCard(_order.address!),
               const SizedBox(height: 12),
             ],
             _sectionTitle('Shipping & Payment'),
@@ -60,12 +132,12 @@ class OrderDetailScreen extends StatelessWidget {
               _kv(
                 icon: Icons.local_shipping_outlined,
                 label: 'Shipping',
-                value: order.shippingMethodTitle ?? '—',
+                value: _order.shippingMethodTitle ?? '—',
               ),
               _kv(
                 icon: Icons.payment_outlined,
                 label: 'Payment',
-                value: order.paymentMethodTitle ?? '—',
+                value: _order.paymentMethodTitle ?? '—',
               ),
             ]),
             const SizedBox(height: 12),
@@ -111,7 +183,7 @@ class OrderDetailScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '#${order.incrementId}',
+                      '#${_order.incrementId}',
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -121,7 +193,7 @@ class OrderDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              _statusPill(order.status),
+              _statusPill(_order.status),
             ],
           ),
           const SizedBox(height: 10),
@@ -134,7 +206,7 @@ class OrderDetailScreen extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Text(
-                'Placed on ${_fmtDate(order.placedAt)}',
+                'Placed on ${_fmtDate(_order.placedAt)}',
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.secondaryTextColor,
@@ -196,7 +268,7 @@ class OrderDetailScreen extends StatelessWidget {
   Widget _itemTile(OrderHistoryItem item) {
     final price = item.formattedTotal ??
         item.formattedPrice ??
-        '\u20B9${item.total.toStringAsFixed(0)}';
+        '₹${item.total.toStringAsFixed(0)}';
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -457,18 +529,18 @@ class OrderDetailScreen extends StatelessWidget {
       child: Column(
         children: [
           _summaryRow(
-              'Subtotal', _money(order.subTotal, order.formattedSubTotal)),
-          if (order.taxTotal > 0)
-            _summaryRow('Tax', _money(order.taxTotal, null)),
-          if (order.discountAmount > 0)
+              'Subtotal', _money(_order.subTotal, _order.formattedSubTotal)),
+          if (_order.taxTotal > 0)
+            _summaryRow('Tax', _money(_order.taxTotal, null)),
+          if (_order.discountAmount > 0)
             _summaryRow(
               'Discount',
-              '- ${_money(order.discountAmount, null)}',
+              '- ${_money(_order.discountAmount, null)}',
             ),
           const Divider(height: 20, color: AppColors.dividerColor),
           _summaryRow(
             'Total',
-            _money(order.grandTotal, order.formattedGrandTotal),
+            _money(_order.grandTotal, _order.formattedGrandTotal),
             bold: true,
           ),
         ],

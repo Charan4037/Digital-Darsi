@@ -53,5 +53,12 @@ android/local.properties
 # Gradle build cache.
 android/.gradle/
 
+# ---- Release signing secrets ---------------------------------------------
+# Never commit the upload keystore or its password file. Use
+# android/key.properties.example as the template.
+android/key.properties
+**/*.jks
+**/*.keystore
+
 # ---- Claude Code workspace settings ---------------------------------------
 .claude/

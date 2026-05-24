@@ -1,8 +1,10 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
 import '../../../data/models/saved_address_model.dart';
+import '../../../data/services/push_notification_service.dart';
 import 'checkout_event.dart';
 import 'checkout_state.dart';
 
@@ -120,6 +122,11 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
       }
 
       await _api.saveCheckoutAddress(event.data);
+      // The backend rotates the cart/session token on checkoutAddress. Re-register
+      // the guest FCM token with the new session token now (force=true bypasses the
+      // "already registered this FCM token" cache). Without this, checkoutOrder
+      // sends the new session token but guest_device_tokens only has the old one.
+      unawaited(PushNotificationService.instance.registerWithBackend(force: true));
       // Rates depend on the saved destination, so fetch them right away and
       // pre-select the first one (matches the reference app's auto-select).
       final methods = await _api.getShippingMethods();
@@ -164,6 +171,7 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
     ));
     try {
       await _api.saveCheckoutAddress(data);
+      unawaited(PushNotificationService.instance.registerWithBackend(force: true));
       final methods = await _api.getShippingMethods();
       emit(state.copyWith(
         status: CheckoutStatus.success,

@@ -105,9 +105,9 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
           primary: AppColors.primaryColor,
           secondary: AppColors.secondaryColor,
           surface: AppColors.surfaceColor,
-          surfaceContainerHighest: AppColors.backgroundColor,
+          surfaceContainerHighest: AppColors.surfaceMuted,
         ),
-        scaffoldBackgroundColor: AppColors.backgroundColor,
+        scaffoldBackgroundColor: Colors.white,
         splashFactory: InkRipple.splashFactory,
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.transparent,

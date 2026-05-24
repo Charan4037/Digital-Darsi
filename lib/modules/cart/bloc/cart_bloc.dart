@@ -83,47 +83,31 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         quantity: event.quantity,
       );
       final incoming = result.cart;
-      // Tag any incoming items missing productId with the one we just added,
-      // so the home screen can match cart items back to products. Also fold
-      // in the variant context the picker captured (selectedOptions, sku) —
-      // Bagisto's add-to-cart response routinely omits attribute info, so
-      // without this hint the cart row can't tell the user *which* SKU/
-      // variant they're about to order, even when only one variant exists.
-      final taggedIncoming = incoming?.items.map((i) {
-            var next = i.productId == null
-                ? i.copyWith(productId: event.productId)
-                : i;
-            if (event.selectedOptions.isNotEmpty &&
-                next.selectedOptions.isEmpty) {
-              next = next.copyWith(selectedOptions: event.selectedOptions);
-            }
-            if (event.sku != null && (next.sku == null || next.sku!.isEmpty)) {
-              next = next.copyWith(sku: event.sku);
-            }
-            return next;
-          }).toList() ??
-          const <CartItemModel>[];
       CartModel? merged;
       if (incoming == null) {
         merged = state.cart;
-      } else if (state.cart == null) {
-        merged = incoming.copyWithItems(taggedIncoming);
       } else {
-        // Merge by productId: if the same product is already in the cart,
-        // sum quantities instead of creating a duplicate line.
-        final existing = [...state.cart!.items];
-        for (final inc in taggedIncoming) {
-          final idx = inc.productId == null
-              ? -1
-              : existing.indexWhere((e) => e.productId == inc.productId);
-          if (idx >= 0) {
-            existing[idx] =
-                existing[idx].copyWith(quantity: existing[idx].quantity + inc.quantity);
-          } else {
-            existing.add(inc);
+        // API returns the full cart (all items, correct quantities).
+        // Enrich only the item that was just added: tag missing productId and
+        // fold in the variant context (selectedOptions, sku) captured by the
+        // picker. Apply only to the target product — not to every item — to
+        // avoid leaking one item's variant options onto unrelated cart rows.
+        final enriched = incoming.items.map((i) {
+          final isTarget =
+              i.productId == event.productId || i.productId == null;
+          if (!isTarget) return i;
+          var next =
+              i.productId == null ? i.copyWith(productId: event.productId) : i;
+          if (event.selectedOptions.isNotEmpty &&
+              next.selectedOptions.isEmpty) {
+            next = next.copyWith(selectedOptions: event.selectedOptions);
           }
-        }
-        merged = state.cart!.copyWithItems(existing);
+          if (event.sku != null && (next.sku == null || next.sku!.isEmpty)) {
+            next = next.copyWith(sku: event.sku);
+          }
+          return next;
+        }).toList();
+        merged = incoming.copyWithItems(enriched);
       }
       emit(state.copyWith(
         status: CartStatus.success,
@@ -150,15 +134,25 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   ) async {
     final current = state.cart;
     if (current == null) return;
-    final updated = current.items
+    // Optimistic update for immediate UI feedback.
+    final optimistic = current.items
         .map((i) => i.id == event.cartItemId
             ? i.copyWith(quantity: event.quantity)
             : i)
         .toList();
-    emit(state.copyWith(
-      status: CartStatus.success,
-      cart: current.copyWithItems(updated),
-    ));
+    emit(state.copyWith(cart: current.copyWithItems(optimistic)));
+    try {
+      final result = await _api.updateCartItem(
+        cartItemId: event.cartItemId,
+        quantity: event.quantity,
+      );
+      if (result.cart != null) {
+        emit(state.copyWith(status: CartStatus.success, cart: result.cart));
+      }
+    } catch (e) {
+      // Revert to pre-change state on failure.
+      emit(state.copyWith(cart: current, errorMessage: e.toString()));
+    }
   }
 
   Future<void> _onRemoved(
@@ -167,20 +161,37 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   ) async {
     final current = state.cart;
     if (current == null) return;
+    // Optimistic update.
     final remaining =
         current.items.where((i) => i.id != event.cartItemId).toList();
-    emit(state.copyWith(
-      status: CartStatus.success,
-      cart: current.copyWithItems(remaining),
-    ));
+    emit(state.copyWith(cart: current.copyWithItems(remaining)));
+    try {
+      final result = await _api.removeCartItem(event.cartItemId);
+      if (result.cart != null) {
+        emit(state.copyWith(status: CartStatus.success, cart: result.cart));
+      }
+    } catch (e) {
+      // Revert on failure.
+      emit(state.copyWith(cart: current, errorMessage: e.toString()));
+    }
   }
 
   Future<void> _onCleared(CartCleared event, Emitter<CartState> emit) async {
     final current = state.cart;
     if (current == null) return;
-    emit(state.copyWith(
-      status: CartStatus.success,
-      cart: current.copyWithItems(const []),
-    ));
+    emit(state.copyWith(isMutating: true, clearError: true));
+    try {
+      await _api.clearCart();
+      emit(state.copyWith(
+        status: CartStatus.success,
+        cart: current.copyWithItems(const []),
+        isMutating: false,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        isMutating: false,
+        errorMessage: e.toString(),
+      ));
+    }
   }
 }

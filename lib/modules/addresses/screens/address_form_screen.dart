@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/models/saved_address_model.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart' show kPageBg;
 import '../widgets/address_form.dart';
 
 /// Add/edit screen for an address book entry. Pops with the saved
@@ -61,9 +62,9 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundColor,
+        backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textColor),
         title: Text(

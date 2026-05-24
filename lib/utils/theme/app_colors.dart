@@ -69,11 +69,11 @@ class CategoryTheme {
   });
 
   static const List<CategoryTheme> themes = [
-    // Build Store — premium orange
+    // Build Store — teal
     CategoryTheme(
-      primary: Color(0xFFEA580C),
-      primaryDark: Color(0xFFC2410C),
-      primaryLight: Color(0xFFFFF7ED),
+      primary: Color(0xFF0D9488),
+      primaryDark: Color(0xFF0F766E),
+      primaryLight: Color(0xFFF0FDFA),
       headerTextColor: Color(0xFF18181B),
       searchBarColor: Color(0xFFF4F4F5),
       searchTextColor: Color(0xFF52525B),
@@ -108,11 +108,11 @@ class CategoryTheme {
       chipSelectedTextColor: Colors.white,
       chipUnselectedTextColor: Color(0xFF52525B),
     ),
-    // Services — premium violet/purple
+    // Services — indigo
     CategoryTheme(
-      primary: Color(0xFF7C3AED),
-      primaryDark: Color(0xFF6D28D9),
-      primaryLight: Color(0xFFF5F3FF),
+      primary: Color(0xFF4F46E5),
+      primaryDark: Color(0xFF4338CA),
+      primaryLight: Color(0xFFEEF2FF),
       headerTextColor: Color(0xFF18181B),
       searchBarColor: Color(0xFFF4F4F5),
       searchTextColor: Color(0xFF52525B),

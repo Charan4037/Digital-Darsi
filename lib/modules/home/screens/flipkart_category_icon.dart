@@ -53,11 +53,7 @@ class FlipkartCategoryIcon extends StatelessWidget {
     return '';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final type = _getIconType(categoryName);
-    if (type.isNotEmpty) {
-      return SizedBox(
+  Widget _buildCanvasIcon(String type) => SizedBox(
         width: 32,
         height: 32,
         child: CustomPaint(
@@ -67,10 +63,13 @@ class FlipkartCategoryIcon extends StatelessWidget {
           ),
         ),
       );
-    }
 
-    // Fallback: If we have an image URL, show it
+  @override
+  Widget build(BuildContext context) {
+    // Prefer the actual image from the API when available.
+    // Canvas icons are used only when no image URL is provided or fails to load.
     if (imageUrl != null && imageUrl!.isNotEmpty) {
+      final type = _getIconType(categoryName);
       return ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: CachedNetworkImage(
@@ -83,16 +82,16 @@ class FlipkartCategoryIcon extends StatelessWidget {
             width: 32,
             height: 32,
           ),
-          errorWidget: (_, __, ___) => Icon(
-            Icons.category_rounded,
-            color: outlineColor,
-            size: 20,
-          ),
+          errorWidget: (_, __, ___) => type.isNotEmpty
+              ? _buildCanvasIcon(type)
+              : Icon(Icons.category_rounded, color: outlineColor, size: 20),
         ),
       );
     }
 
-    // Default icon
+    final type = _getIconType(categoryName);
+    if (type.isNotEmpty) return _buildCanvasIcon(type);
+
     return Icon(
       Icons.category_rounded,
       color: outlineColor,

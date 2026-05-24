@@ -8,6 +8,7 @@ import '../../../data/models/product_details_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
+import 'home_screen.dart' show kPageBg;
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
@@ -49,7 +50,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       body: SafeArea(
         child: FutureBuilder<ProductDetailsModel>(
           future: _future,
@@ -236,10 +237,13 @@ class _DetailsViewState extends State<_DetailsView> {
                         ),
                       ],
                       const SizedBox(height: 16),
-                      _PriceRow(
+                      _PriceAndCartRow(
                         product: product,
                         displayPrice: _displayPrice,
                         themeColor: widget.themeColor,
+                        addToCartProductId: _addToCartProductId,
+                        enabled: _addToCartEnabled,
+                        selectedVariation: _selectedVariation,
                       ),
                       const SizedBox(height: 20),
                       _SectionDivider(),
@@ -320,13 +324,6 @@ class _DetailsViewState extends State<_DetailsView> {
               ],
             ),
           ),
-        ),
-        _BottomBar(
-          product: product,
-          displayPrice: _displayPrice,
-          addToCartProductId: _addToCartProductId,
-          enabled: _addToCartEnabled,
-          selectedVariation: _selectedVariation,
         ),
       ],
     );
@@ -690,14 +687,18 @@ class _RatingChip extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          reviewsCount > 0
-              ? '$reviewsCount ${reviewsCount == 1 ? 'review' : 'reviews'}'
-              : 'No reviews yet',
-          style: const TextStyle(
-            fontSize: 12,
-            color: AppColors.secondaryTextColor,
-            fontWeight: FontWeight.w500,
+        Flexible(
+          child: Text(
+            reviewsCount > 0
+                ? '$reviewsCount ${reviewsCount == 1 ? 'review' : 'reviews'}'
+                : 'No reviews yet',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.secondaryTextColor,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],
@@ -705,68 +706,178 @@ class _RatingChip extends StatelessWidget {
   }
 }
 
-class _PriceRow extends StatelessWidget {
+class _PriceAndCartRow extends StatelessWidget {
   final ProductDetailsModel product;
   final double displayPrice;
   final Color themeColor;
-  const _PriceRow({
+  final int addToCartProductId;
+  final bool enabled;
+  final ProductVariation? selectedVariation;
+
+  const _PriceAndCartRow({
     Key? key,
     required this.product,
     required this.displayPrice,
     required this.themeColor,
+    required this.addToCartProductId,
+    required this.enabled,
+    this.selectedVariation,
   }) : super(key: key);
+
+  void _onAdd(BuildContext context) {
+    final selected = <CartItemOption>[];
+    final v = selectedVariation;
+    if (v != null) {
+      final label = v.label.isNotEmpty ? v.label : 'Option';
+      final value = v.value.isNotEmpty ? v.value : v.label;
+      if (value.isNotEmpty) {
+        selected.add(CartItemOption(label: label, value: value));
+      }
+    }
+    context.read<CartBloc>().add(
+          CartItemAdded(
+            productId: addToCartProductId,
+            quantity: 1,
+            selectedOptions: selected,
+          ),
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Strike-through old price + discount badge are only meaningful when the
-    // displayed price actually came from the parent product's special-price
-    // discount. A variant-driven price has no comparable "MRP" so we hide
-    // those affordances.
     final showDiscount = product.oldPrice != null &&
         displayPrice == product.effectivePrice;
+
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          '₹${displayPrice.toStringAsFixed(0)}',
-          style: const TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textColor,
-            letterSpacing: -0.6,
+        // Price on the left
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showDiscount) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: themeColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '${product.discountPercent}% OFF',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: themeColor,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+              ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '₹${displayPrice.toStringAsFixed(0)}',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textColor,
+                      letterSpacing: -0.6,
+                    ),
+                  ),
+                  if (showDiscount) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '₹${product.oldPrice!.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.tertiaryTextColor,
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: AppColors.tertiaryTextColor,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ),
         ),
-        if (showDiscount) ...[
-          const SizedBox(width: 10),
-          Text(
-            '₹${product.oldPrice!.toStringAsFixed(0)}',
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.tertiaryTextColor,
-              decoration: TextDecoration.lineThrough,
-              decorationColor: AppColors.tertiaryTextColor,
-            ),
+        const SizedBox(width: 12),
+        // Cart button / stepper on the right
+        SizedBox(
+          width: 148,
+          child: BlocBuilder<CartBloc, CartState>(
+            buildWhen: (p, c) {
+              final prevItem = _findCartItem(p.cart, addToCartProductId);
+              final currItem = _findCartItem(c.cart, addToCartProductId);
+              final prevQty = prevItem?.quantity ?? 0;
+              final currQty = currItem?.quantity ?? 0;
+              final wasAdding = p.addingProductId == addToCartProductId;
+              final isAdding = c.addingProductId == addToCartProductId;
+              return prevQty != currQty ||
+                  prevItem?.id != currItem?.id ||
+                  wasAdding != isAdding;
+            },
+            builder: (context, state) {
+              final item = _findCartItem(state.cart, addToCartProductId);
+              final isAdding = state.addingProductId == addToCartProductId;
+              if (item != null && !isAdding) {
+                return _BottomQuantityStepper(item: item);
+              }
+              final disabled = !enabled || isAdding;
+              return SizedBox(
+                height: 52,
+                child: Material(
+                  color: disabled ? AppColors.surfaceMuted : AppColors.textColor,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: disabled ? null : () => _onAdd(context),
+                    child: Center(
+                      child: isAdding
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_shopping_cart_rounded,
+                                  size: 16,
+                                  color: disabled
+                                      ? AppColors.tertiaryTextColor
+                                      : Colors.white,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  enabled ? 'Add to Cart' : 'Unavailable',
+                                  style: TextStyle(
+                                    color: disabled
+                                        ? AppColors.tertiaryTextColor
+                                        : Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          const SizedBox(width: 10),
-          Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: themeColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              '${product.discountPercent}% OFF',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: themeColor,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ),
-        ],
+        ),
       ],
     );
   }
@@ -994,171 +1105,6 @@ class _RelatedList extends StatelessWidget {
   }
 }
 
-class _BottomBar extends StatelessWidget {
-  final ProductDetailsModel product;
-  final double displayPrice;
-  final int addToCartProductId;
-  final bool enabled;
-  final ProductVariation? selectedVariation;
-
-  const _BottomBar({
-    Key? key,
-    required this.product,
-    required this.displayPrice,
-    required this.addToCartProductId,
-    required this.enabled,
-    this.selectedVariation,
-  }) : super(key: key);
-
-  void _onAdd(BuildContext context) {
-    // Carry the chosen variant attributes (and SKU when known) into the
-    // cart event — the backend's add-to-cart response strips these, so the
-    // cart row would otherwise have no way to surface which SKU was placed.
-    final selected = <CartItemOption>[];
-    final v = selectedVariation;
-    if (v != null) {
-      final label = v.label.isNotEmpty ? v.label : 'Option';
-      final value = v.value.isNotEmpty ? v.value : v.label;
-      if (value.isNotEmpty) {
-        selected.add(CartItemOption(label: label, value: value));
-      }
-    }
-    context.read<CartBloc>().add(
-          CartItemAdded(
-            productId: addToCartProductId,
-            quantity: 1,
-            selectedOptions: selected,
-          ),
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceColor,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 18,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Total price',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.secondaryTextColor,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    '₹${displayPrice.toStringAsFixed(0)}',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textColor,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 5,
-              child: BlocBuilder<CartBloc, CartState>(
-                buildWhen: (p, c) {
-                  final prevItem = _findCartItem(p.cart, addToCartProductId);
-                  final currItem = _findCartItem(c.cart, addToCartProductId);
-                  final prevQty = prevItem?.quantity ?? 0;
-                  final currQty = currItem?.quantity ?? 0;
-                  final wasAdding = p.addingProductId == addToCartProductId;
-                  final isAdding = c.addingProductId == addToCartProductId;
-                  return prevQty != currQty ||
-                      prevItem?.id != currItem?.id ||
-                      wasAdding != isAdding;
-                },
-                builder: (context, state) {
-                  final item = _findCartItem(state.cart, addToCartProductId);
-                  final isAdding =
-                      state.addingProductId == addToCartProductId;
-                  if (item != null && !isAdding) {
-                    return _BottomQuantityStepper(item: item);
-                  }
-                  final disabled = !enabled || isAdding;
-                  return SizedBox(
-                    height: 52,
-                    child: Material(
-                      color: disabled
-                          ? AppColors.surfaceMuted
-                          : AppColors.textColor,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: disabled ? null : () => _onAdd(context),
-                        child: Center(
-                          child: isAdding
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.add_shopping_cart_rounded,
-                                      size: 18,
-                                      color: disabled
-                                          ? AppColors.tertiaryTextColor
-                                          : Colors.white,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      enabled
-                                          ? 'ADD TO CART'
-                                          : 'UNAVAILABLE',
-                                      style: TextStyle(
-                                        color: disabled
-                                            ? AppColors.tertiaryTextColor
-                                            : Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.8,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _BottomQuantityStepper extends StatelessWidget {
   final CartItemModel item;
   const _BottomQuantityStepper({Key? key, required this.item})
@@ -1183,19 +1129,23 @@ class _BottomQuantityStepper extends StatelessWidget {
         color: AppColors.textColor,
         borderRadius: BorderRadius.circular(14),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             _StepperButton(
               icon: Icons.remove_rounded,
               onTap: () => _change(context, -1),
             ),
-            Text(
-              '${item.quantity} in cart',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.4,
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${item.quantity} in cart',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
               ),
             ),
             _StepperButton(

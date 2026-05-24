@@ -14,8 +14,11 @@ class WishlistItem {
     );
   }
 
-  // The wishlist endpoint returns snake_case product fields with nested prices,
-  // so we normalize them into the shape ProductModel.fromJson expects.
+  // The wishlist endpoint returns snake_case product fields with nested prices.
+  // base_image and each item in images are ImageHelper objects
+  // { small_image_url, medium_image_url, large_image_url, original_image_url }
+  // rather than plain strings — we extract the best available URL before
+  // forwarding to ProductModel.fromJson.
   static ProductModel _parseProduct(Map<String, dynamic> p) {
     final prices = p['prices'] as Map<String, dynamic>? ?? {};
     final regular = prices['regular'] as Map<String, dynamic>? ?? {};
@@ -30,6 +33,31 @@ class WishlistItem {
         ? finalPrice
         : null;
 
+    // Extract the best URL string from an ImageHelper-style image object.
+    // Falls back gracefully for plain strings (future-proofing).
+    String? resolveImage(dynamic raw) {
+      if (raw == null) return null;
+      if (raw is String) return raw.isEmpty ? null : raw;
+      if (raw is Map<String, dynamic>) {
+        return raw['original_image_url'] as String? ??
+            raw['large_image_url'] as String? ??
+            raw['medium_image_url'] as String? ??
+            raw['small_image_url'] as String?;
+      }
+      return null;
+    }
+
+    final baseImage = resolveImage(p['base_image']);
+
+    final rawImages = p['images'];
+    final images = <String>[];
+    if (rawImages is List) {
+      for (final item in rawImages) {
+        final url = resolveImage(item);
+        if (url != null && url.isNotEmpty) images.add(url);
+      }
+    }
+
     return ProductModel.fromJson({
       'id': p['id'],
       'sku': p['sku'],
@@ -38,8 +66,9 @@ class WishlistItem {
       'price': regularPrice ?? finalPrice,
       'specialPrice': specialPrice,
       'urlKey': p['url_key'],
-      'baseImage': p['base_image'],
-      'images': p['images'],
+      'vendorName': p['vendor_name'],
+      'baseImage': baseImage,
+      'images': images,
       'inStock': (p['is_saleable'] as num?)?.toInt() == 1,
     });
   }

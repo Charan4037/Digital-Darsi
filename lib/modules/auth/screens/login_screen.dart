@@ -173,34 +173,23 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Container(
                       height: 88,
                       width: 88,
-                      alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            AppColors.gradientStart,
-                            AppColors.gradientMiddle,
-                            AppColors.gradientEnd,
-                          ],
-                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.accentColor.withValues(alpha: 0.28),
-                            blurRadius: 24,
-                            offset: const Offset(0, 12),
+                            color: AppColors.accentColor.withValues(alpha: 0.15),
+                            blurRadius: 20,
+                            offset: const Offset(0, 10),
                           ),
                         ],
                       ),
-                      child: const Text(
-                        'DD',
-                        style: TextStyle(
-                          fontSize: 36,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: -1.5,
-                          height: 1.0,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Image.asset(
+                          'assets/images/app_logo.png',
+                          fit: BoxFit.contain,
                         ),
                       ),
                     ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../utils/core/state_views.dart';
+import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart'
     show
         kPageBg,
@@ -35,16 +36,9 @@ class _WishlistScreenState extends State<WishlistScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 18,
-            color: kInk,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        iconTheme: const IconThemeData(color: AppColors.textColor),
         title: const Text(
-          'MY WISHLIST',
+          'My Wishlist',
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w900,

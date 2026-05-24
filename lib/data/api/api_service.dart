@@ -6,12 +6,14 @@ import '../../utils/constants/api_config.dart';
 import '../../utils/locale/locale_service.dart';
 import '../models/banner_model.dart';
 import '../models/category_model.dart';
+import '../models/customer_profile_model.dart';
 import '../models/product_model.dart';
 import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
 import '../models/saved_address_model.dart';
 import '../models/wishlist_model.dart';
+import '../models/order_history_model.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -490,6 +492,68 @@ class ApiService {
   }
 
   // ===========================================================================
+  // CUSTOMER PROFILE APIs
+  // ===========================================================================
+
+  /// Fetch the authenticated customer's profile.
+  /// Returns null on 401 or when not logged in.
+  Future<CustomerProfile?> getCustomerProfile() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/customer-profiles');
+      if (response.statusCode == 401 || response.statusCode == 403) return null;
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List && decoded.isNotEmpty) {
+          return CustomerProfile.fromJson(decoded.first as Map<String, dynamic>);
+        }
+        if (decoded is Map<String, dynamic>) {
+          return CustomerProfile.fromJson(decoded);
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getCustomerProfile error: $e');
+      return null;
+    }
+  }
+
+  /// Update the authenticated customer's profile fields. Pass only the fields
+  /// to change; omit (null) any field that should stay unchanged.
+  /// Throws on non-2xx so the caller can surface the error to the user.
+  Future<CustomerProfile> updateCustomerProfile({
+    required int customerId,
+    String? firstName,
+    String? lastName,
+    String? email,
+    String? phone,
+    String? gender,
+    String? dateOfBirth,
+  }) async {
+    final body = <String, dynamic>{
+      if (firstName != null) 'FirstName': firstName,
+      if (lastName != null) 'LastName': lastName,
+      if (email != null) 'Email': email,
+      if (phone != null) 'Phone': phone,
+      if (gender != null) 'Gender': gender,
+      if (dateOfBirth != null) 'DateOfBirth': dateOfBirth,
+    };
+    final response = await _put(
+      '$baseUrl/api/shop/customer-profile-updates/$customerId',
+      body: body,
+    );
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        response.body.isNotEmpty) {
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = decoded['data'] is Map<String, dynamic>
+          ? decoded['data'] as Map<String, dynamic>
+          : decoded;
+      return CustomerProfile.fromJson(data);
+    }
+    throw Exception(_extractMessage(response) ?? 'Failed to update profile');
+  }
+
+  // ===========================================================================
   // CART APIs
   // ===========================================================================
 
@@ -498,8 +562,13 @@ class ApiService {
   /// users). Returns null when we have no known cart yet.
   Future<CartModel?> getCart() async {
     final token = await _getCartToken();
-    // No token yet → we have no cart to fetch.
-    if (token == null || token.isEmpty) return null;
+    // Guests with no cart token have nothing to fetch.
+    // Authenticated users can skip the token check — the backend finds
+    // their cart via the JWT customer ID attached by authenticatedRequest.
+    if (token == null || token.isEmpty) {
+      final isLoggedIn = await AuthStorage.instance.hasValidAccessToken();
+      if (!isLoggedIn) return null;
+    }
 
     // Use the header-based endpoint so the server's TryReadGuestCartToken
     // can validate the HMAC token. Putting the token in the URL path only
@@ -1277,6 +1346,140 @@ class ApiService {
     );
     await clearCartToken();
     return order;
+  }
+
+  // ===========================================================================
+  // ORDER APIs
+  // ===========================================================================
+
+  /// Fetch all orders for the authenticated customer from the backend.
+  /// Returns `null` when the user is not authenticated (401/403) so the
+  /// caller can fall back to the local [OrderHistoryStorage] cache.
+  /// Throws on unexpected server errors so the UI can show an error state.
+  Future<List<OrderHistoryEntry>?> getCustomerOrders() async {
+    final response = await _get('$baseUrl/api/shop/customer-orders');
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      return null;
+    }
+    if (response.statusCode != 200 || response.body.isEmpty) {
+      throw Exception('Failed to load orders (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    final List<dynamic> list;
+    if (decoded is List) {
+      list = decoded;
+    } else if (decoded is Map<String, dynamic>) {
+      final d = decoded['data'];
+      list = d is List ? d : const [];
+    } else {
+      list = const [];
+    }
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(_orderEntryFromApi)
+        .toList();
+  }
+
+  static OrderHistoryEntry _orderEntryFromApi(Map<String, dynamic> o) {
+    final grandTotal = (o['grand_total'] as num?)?.toDouble() ?? 0;
+    final subTotal = (o['sub_total'] as num?)?.toDouble() ?? 0;
+    return OrderHistoryEntry(
+      orderId: (o['id'] as num?)?.toInt(),
+      incrementId: o['increment_id'] as String? ?? '',
+      status: o['status'] as String? ?? 'pending',
+      grandTotal: grandTotal,
+      formattedGrandTotal: '₹${grandTotal.toStringAsFixed(0)}',
+      subTotal: subTotal,
+      formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
+      taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
+      discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
+      itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
+      placedAt:
+          DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
+      items: const [],
+      shippingMethodTitle: o['shipping_title'] as String?,
+    );
+  }
+
+  /// Fetch full detail for one order, including its line items.
+  /// Returns `null` when unauthenticated or the order isn't found.
+  Future<OrderHistoryEntry?> getCustomerOrderDetail(int orderId) async {
+    try {
+      final response =
+          await _get('$baseUrl/api/shop/customer-orders/$orderId');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return null;
+      }
+      if (response.statusCode != 200 || response.body.isEmpty) return null;
+
+      final o = jsonDecode(response.body) as Map<String, dynamic>;
+      final grandTotal = (o['grand_total'] as num?)?.toDouble() ?? 0;
+      final subTotal = (o['sub_total'] as num?)?.toDouble() ?? 0;
+
+      final rawItems = o['items'] as List<dynamic>? ?? const [];
+      final items = rawItems
+          .whereType<Map<String, dynamic>>()
+          .map((i) => OrderHistoryItem(
+                id: (i['id'] as num?)?.toInt(),
+                name: i['name'] as String? ?? '',
+                quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
+                price: (i['price'] as num?)?.toDouble() ?? 0,
+                formattedPrice:
+                    '₹${((i['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+                total: (i['total'] as num?)?.toDouble() ?? 0,
+                formattedTotal:
+                    '₹${((i['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+                imageUrl: i['image_url'] as String?,
+              ))
+          .toList();
+
+      // Map the shipping address (fall back to billing if shipping absent)
+      final rawAddr = (o['shipping_address'] ?? o['billing_address'])
+          as Map<String, dynamic>?;
+      OrderHistoryAddress? address;
+      if (rawAddr != null) {
+        final lines = rawAddr['address'];
+        final addrStr = lines is List
+            ? (lines).join(', ')
+            : lines?.toString() ?? '';
+        address = OrderHistoryAddress(
+          fullName:
+              '${rawAddr['first_name'] ?? ''} ${rawAddr['last_name'] ?? ''}'
+                  .trim(),
+          address: addrStr,
+          city: rawAddr['city'] as String? ?? '',
+          state: rawAddr['state'] as String? ?? '',
+          country: rawAddr['country'] as String? ?? '',
+          postcode: rawAddr['postcode'] as String? ?? '',
+          phone: rawAddr['phone'] as String? ?? '',
+          email: rawAddr['email'] as String? ?? '',
+        );
+      }
+
+      final payment = o['payment'] as Map<String, dynamic>?;
+
+      return OrderHistoryEntry(
+        orderId: (o['id'] as num?)?.toInt(),
+        incrementId: o['increment_id'] as String? ?? '',
+        status: o['status'] as String? ?? 'pending',
+        grandTotal: grandTotal,
+        formattedGrandTotal: '₹${grandTotal.toStringAsFixed(0)}',
+        subTotal: subTotal,
+        formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
+        taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
+        discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
+        itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
+        placedAt:
+            DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
+        items: items,
+        address: address,
+        shippingMethodTitle: o['shipping_title'] as String?,
+        paymentMethodTitle: payment?['method_title'] as String?,
+      );
+    } catch (e) {
+      debugPrint('[API] getCustomerOrderDetail error: $e');
+      return null;
+    }
   }
 
   // ===========================================================================

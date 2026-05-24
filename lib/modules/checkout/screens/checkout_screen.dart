@@ -9,6 +9,7 @@ import '../../../data/models/saved_address_model.dart';
 import '../../../data/storage/order_history_storage.dart';
 import '../../../utils/payment/razorpay_service.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart' show kPageBg;
 import '../../addresses/widgets/address_form.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
@@ -60,10 +61,21 @@ class _CheckoutView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final bloc = context.read<CheckoutBloc>();
+        if (bloc.state.step == CheckoutStep.address) {
+          Navigator.of(context).pop();
+        } else {
+          bloc.add(const CheckoutBackStepRequested());
+        }
+      },
+      child: Scaffold(
+      backgroundColor: kPageBg,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundColor,
+        backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textColor),
         title: const Text(
@@ -119,6 +131,7 @@ class _CheckoutView extends StatelessWidget {
           },
         ),
       ),
+    ),
     );
   }
 
