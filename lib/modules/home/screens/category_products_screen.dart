@@ -142,13 +142,21 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
   Widget build(BuildContext context) {
     // No store main-category strip here — the Home screen already shows it.
     // An inner page just shows this category's own sub-categories + products.
+    final media = MediaQuery.of(context);
+    final clampedScaler = media.textScaler.clamp(minScaleFactor: 0.8, maxScaleFactor: 1.15);
+
     return Scaffold(
       backgroundColor: kPageBg,
-      body: Column(
-        children: [
-          _buildHeader(),
-          Expanded(child: _buildBody()),
-        ],
+      body: MediaQuery(
+        data: media.copyWith(
+          textScaler: clampedScaler,
+        ),
+        child: Column(
+          children: [
+            _buildHeader(),
+            Expanded(child: _buildBody()),
+          ],
+        ),
       ),
     );
   }
@@ -242,7 +250,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
     if (!hasSubs && !hasProducts) {
       return RefreshIndicator(
         onRefresh: _loadInitial,
-        color: kEmerald,
+        color: widget.accentColor,
         child: ListView(
           children: const [
             SizedBox(height: 80),
@@ -260,12 +268,13 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
 
     return RefreshIndicator(
       onRefresh: _loadInitial,
-      color: kEmerald,
+      color: widget.accentColor,
       child: CustomScrollView(
         controller: _scrollController,
         slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
           // ─── Sub-categories ───────────────────────────────────────────
-          if (hasSubs)
+          if (hasSubs) ...[
             SliverToBoxAdapter(
               child: SubcategorySection(
                 subcategories: subcategories,
@@ -273,12 +282,14 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                 onTap: _openSubcategory,
               ),
             ),
+            const SliverToBoxAdapter(child: SizedBox(height: 20)),
+          ],
 
           // ─── Products ─────────────────────────────────────────────────
           if (hasProducts)
             SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16, hasSubs ? 4 : 16, 16, 12),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: Row(
                   children: [
                     const Text(
@@ -319,6 +330,8 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                       right: rightIdx < _products.length
                           ? _products[rightIdx]
                           : null,
+                      themeColor: widget.accentColor,
+                      accentColor: widget.accentColor.withValues(alpha: 0.1),
                     ),
                   );
                 }, childCount: rowCount),
@@ -330,15 +343,15 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
               child: Center(
-                child: _loadingMore
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: kEmerald,
-                        ),
-                      )
+                  child: _loadingMore
+                      ? SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: widget.accentColor,
+                          ),
+                        )
                     : (hasProducts && _currentPage >= _lastPage)
                     ? const Text(
                         'You\'ve reached the end',
@@ -360,6 +373,14 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
 
 /// The "Shop by category" grid — a tappable tile per sub-category. Reused on
 /// the browse screen and on the Home tab.
+String _formatCategoryName(String name) {
+  if (name.isEmpty) return '';
+  return name.split(' ').map((word) {
+    if (word.isEmpty) return '';
+    return word[0].toUpperCase() + word.substring(1).toLowerCase();
+  }).join(' ');
+}
+
 class SubcategorySection extends StatelessWidget {
   final List<BrowseSubcategory> subcategories;
   final Color accent;
@@ -379,20 +400,29 @@ class SubcategorySection extends StatelessWidget {
     final tileWidth = (MediaQuery.of(context).size.width - 32 - gap * 3) / 4;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'SHOP BY CATEGORY',
+            'Shop by Category',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 22,
               fontWeight: FontWeight.w900,
-              color: kBlueAccent,
-              letterSpacing: 1.6,
+              color: kInk,
+              letterSpacing: -0.5,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 2),
+          const Text(
+            'Explore collections from this store',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: kEyebrow,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 16),
           Wrap(
             spacing: gap,
             runSpacing: 16,
@@ -437,22 +467,28 @@ class _SubcategoryTile extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: kCardBorder, width: 0.8),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE2E8F0), width: 1.0),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.02),
+                    blurRadius: 8,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   if (sub.logoUrl != null)
-                    CachedNetworkImage(
-                      imageUrl: sub.logoUrl!,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(color: kPillBg),
-                      errorWidget: (_, __, ___) => Container(
-                        color: kPillBg,
-                        alignment: Alignment.center,
-                        child: Icon(
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: CachedNetworkImage(
+                        imageUrl: sub.logoUrl!,
+                        fit: BoxFit.contain,
+                        placeholder: (_, __) => Container(color: kPillBg),
+                        errorWidget: (_, __, ___) => Icon(
                           Icons.category_rounded,
                           color: accent,
                           size: 26,
@@ -493,16 +529,15 @@ class _SubcategoryTile extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            sub.name.toUpperCase(),
+            _formatCategoryName(sub.name),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w900,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
               color: kInk,
-              letterSpacing: 0.5,
-              height: 1.2,
+              height: 1.25,
             ),
           ),
           if (sub.productCount > 0) ...[

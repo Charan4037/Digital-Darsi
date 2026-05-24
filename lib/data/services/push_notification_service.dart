@@ -202,20 +202,17 @@ class PushNotificationService {
   /// receive targeted notifications. Idempotent on the server; safe to
   /// call any number of times.
   ///
+  /// For logged-in users it registers against the authenticated customer
+  /// endpoint. For guests it falls back to the guest endpoint, keyed by the
+  /// current cart/session token, so order-placed pushes still reach the
+  /// device even without login.
+  ///
   /// Pass [force]=true to bypass the in-memory "already registered this
   /// token" cache — useful when called from app-resume or after login,
   /// where we want to confirm the server still has us on file.
   ///
-  /// Returns true if the server accepted the registration. Caller can
-  /// inspect the result to decide whether to retry.
+  /// Returns true if the server accepted the registration.
   Future<bool> registerWithBackend({bool force = false}) async {
-    final hasAuth = await AuthStorage.instance.hasValidAccessToken() ||
-        await AuthStorage.instance.hasRefreshToken();
-    if (!hasAuth) {
-      debugPrint('[Push] register: skipped — no auth tokens yet.');
-      return false;
-    }
-
     // First-install: FCM may take a few seconds to generate a token.
     // Retry up to ~10s before giving up.
     String? token;
@@ -235,6 +232,17 @@ class PushNotificationService {
       return true;
     }
 
+    final hasAuth = await AuthStorage.instance.hasValidAccessToken() ||
+        await AuthStorage.instance.hasRefreshToken();
+
+    if (hasAuth) {
+      return _registerAsCustomer(token);
+    } else {
+      return _registerAsGuest(token);
+    }
+  }
+
+  Future<bool> _registerAsCustomer(String token) async {
     final info = await DeviceInfoService.instance.snapshot();
     debugPrint('[Push] register: POST /api/v1/customer/devices '
         'token=${_obfuscate(token)} platform=${info.platform} '
@@ -247,10 +255,7 @@ class PushNotificationService {
       );
       if (ok) {
         _registeredToken = token;
-        debugPrint('[Push] register: backend accepted token.');
-        // Default-subscribe to broadcasts so promotional pushes land
-        // without the user having to opt in. They can mute the channel
-        // from system settings if they don't want it.
+        debugPrint('[Push] register: backend accepted token (customer).');
         await subscribeToTopic('promotions');
         return true;
       } else {
@@ -258,7 +263,41 @@ class PushNotificationService {
         return false;
       }
     } catch (e) {
-      debugPrint('[Push] register: failed with exception: $e');
+      debugPrint('[Push] register: customer registration failed: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _registerAsGuest(String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    final sessionToken = prefs.getString('x_cart_token');
+    if (sessionToken == null || sessionToken.isEmpty) {
+      debugPrint('[Push] register: skipped — no auth tokens and no cart session yet.');
+      return false;
+    }
+
+    final info = await DeviceInfoService.instance.snapshot();
+    debugPrint('[Push] register: POST /api/v1/guest/devices '
+        'token=${_obfuscate(token)} session=${_obfuscate(sessionToken)}');
+    try {
+      final ok = await ApiService().registerGuestDeviceToken(
+        token: token,
+        sessionToken: sessionToken,
+        platform: info.platform,
+        deviceId: info.deviceId,
+        appVersion: info.appVersion,
+        deviceModel: info.deviceModel,
+      );
+      if (ok) {
+        _registeredToken = token;
+        debugPrint('[Push] register: backend accepted guest token.');
+        return true;
+      } else {
+        debugPrint('[Push] register: backend rejected guest token (non-2xx).');
+        return false;
+      }
+    } catch (e) {
+      debugPrint('[Push] register: guest registration failed: $e');
       return false;
     }
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../data/api/api_service.dart';
@@ -12,6 +13,9 @@ import '../../home/screens/home_screen.dart'
     show kEmerald, kEmeraldDark, kPageBg, kInk, kCardBorder, kEyebrow,
         kMuted, kPillBg, kRedBadge, kBlueAccent, kAmberAccent;
 import '../../orders/screens/my_orders_screen.dart';
+import '../../wishlist/bloc/wishlist_bloc.dart';
+import '../../wishlist/bloc/wishlist_state.dart';
+import '../../wishlist/screens/wishlist_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({Key? key}) : super(key: key);
@@ -200,11 +204,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: _StatTile(
-              icon: Icons.favorite_rounded,
-              iconColor: kRedBadge,
-              value: '12',
-              label: 'SAVED',
+            child: BlocBuilder<WishlistBloc, WishlistState>(
+              builder: (context, wishState) => GestureDetector(
+                onTap: () => Navigator.of(context, rootNavigator: true).push(
+                  MaterialPageRoute(builder: (_) => const WishlistScreen()),
+                ),
+                child: _StatTile(
+                  icon: Icons.favorite_rounded,
+                  iconColor: kRedBadge,
+                  value: '${wishState.items.length}',
+                  label: 'SAVED',
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -281,6 +292,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         subtitle: 'Track and reorder',
         onTap: () => Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute(builder: (_) => const MyOrdersScreen()),
+        ),
+      ),
+      _MenuEntry(
+        icon: Icons.favorite_rounded,
+        title: 'MY WISHLIST',
+        subtitle: 'Saved products',
+        onTap: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute(builder: (_) => const WishlistScreen()),
         ),
       ),
       _MenuEntry(

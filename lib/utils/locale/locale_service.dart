@@ -45,3 +45,36 @@ class LocaleService {
     }
   }
 }
+
+class Loc {
+  static const Map<String, Map<String, String>> _localizedValues = {
+    'en': {
+      'deliver_to': 'Deliver to',
+      'search_hint': 'Search for products, brands...',
+      'shop_by_category': 'Shop by Category',
+      'view_all': 'View all',
+      'just_for_you': 'Just for you',
+      'curated_picks': 'Curated picks from selected store',
+      'add_to_cart': 'ADD',
+      'added': 'ADDED',
+      'min_delivery': '15 MIN',
+    },
+    'te': {
+      'deliver_to': 'డెలివరీ చిరునామా',
+      'search_hint': 'ఉత్పత్తులు, బ్రాండ్‌ల కోసం వెతకండి...',
+      'shop_by_category': 'వర్గం వారీగా షాపింగ్ చేయండి',
+      'view_all': 'మొత్తం చూడండి',
+      'just_for_you': 'ముఖ్యంగా మీ కోసం',
+      'curated_picks': 'ఎంచుకున్న స్టోర్ నుండి ఉత్తమ ఉత్పత్తులు',
+      'add_to_cart': 'కార్ట్‌కు చేర్చు',
+      'added': 'చేర్చబడింది',
+      'min_delivery': '15 నిమిషాలు',
+    }
+  };
+
+  static String get(String key) {
+    final lang = LocaleService.current;
+    return _localizedValues[lang]?[key] ?? _localizedValues['en']?[key] ?? key;
+  }
+}
+

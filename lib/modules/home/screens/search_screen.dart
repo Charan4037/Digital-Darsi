@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
-import 'home_screen.dart' show ProductRow, kEmerald, kEmeraldDark, kInk, kMuted, kPageBg;
+import '../../../utils/theme/app_colors.dart';
+import 'home_screen.dart' show ProductRow, kInk, kMuted, kPageBg;
 
 /// Full-screen product search.
 ///
@@ -83,6 +84,9 @@ class _SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
+    // Rebuild UI instantly so that clear/close button updates as the user types
+    setState(() {});
+
     if (trimmed.length < _minQueryLength) return;
     _debounceTimer = Timer(_debounce, () => _runSearch(trimmed));
   }
@@ -147,22 +151,30 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final clampedScaler = media.textScaler.clamp(minScaleFactor: 0.8, maxScaleFactor: 1.15);
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
       ),
-      child: Scaffold(
-        backgroundColor: kPageBg,
-        appBar: _buildAppBar(context),
-        body: _buildBody(),
+      child: MediaQuery(
+        data: media.copyWith(
+          textScaler: clampedScaler,
+        ),
+        child: Scaffold(
+          backgroundColor: kPageBg,
+          appBar: _buildAppBar(context),
+          body: _buildBody(),
+        ),
       ),
     );
   }
 
   PreferredSizeWidget _buildAppBar(BuildContext context) {
     return AppBar(
-      backgroundColor: kEmerald,
+      backgroundColor: AppColors.primaryColor,
       foregroundColor: Colors.white,
       elevation: 0,
       titleSpacing: 0,
@@ -171,38 +183,38 @@ class _SearchScreenState extends State<SearchScreen> {
         onPressed: () => Navigator.of(context).maybePop(),
       ),
       title: Container(
-        height: 42,
+        height: 44,
         margin: const EdgeInsets.only(right: 12),
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(14),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
         ),
         child: Row(
           children: [
-            Icon(Icons.search_rounded,
-                color: Colors.white.withValues(alpha: 0.85), size: 20),
+            const Icon(Icons.search_rounded, color: Colors.grey, size: 20),
             const SizedBox(width: 10),
             Expanded(
               child: TextField(
                 controller: _controller,
                 focusNode: _focusNode,
                 autofocus: true,
-                cursorColor: Colors.white,
+                cursorColor: AppColors.accentColor,
                 textInputAction: TextInputAction.search,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: kInk,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   hintText: 'Search stores, items...',
                   hintStyle: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.75),
+                    color: Colors.grey,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w500,
                   ),
-                  isCollapsed: true,
+                  contentPadding: EdgeInsets.symmetric(vertical: 10),
                   border: InputBorder.none,
                 ),
                 onChanged: _onQueryChanged,
@@ -219,10 +231,9 @@ class _SearchScreenState extends State<SearchScreen> {
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _clearQuery,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Icon(Icons.close_rounded,
-                      color: Colors.white.withValues(alpha: 0.85), size: 20),
+                child: const Padding(
+                  padding: EdgeInsets.only(left: 6),
+                  child: Icon(Icons.close_rounded, color: Colors.grey, size: 20),
                 ),
               ),
           ],
@@ -272,7 +283,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2.2, color: kEmerald),
+                    strokeWidth: 2.2, color: AppColors.accentColor),
               ),
             ),
           );
@@ -298,11 +309,11 @@ class _SearchScreenState extends State<SearchScreen> {
               width: 96,
               height: 96,
               decoration: BoxDecoration(
-                color: kEmerald.withValues(alpha: 0.08),
+                color: AppColors.accentColor.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.search_rounded,
-                  size: 44, color: kEmeraldDark),
+                  size: 44, color: AppColors.accentColor),
             ),
             const SizedBox(height: 16),
             const Text(

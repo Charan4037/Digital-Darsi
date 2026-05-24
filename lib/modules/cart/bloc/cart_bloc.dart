@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
+import '../../../data/services/push_notification_service.dart';
 import 'cart_event.dart';
 import 'cart_state.dart';
 
@@ -130,6 +131,11 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         clearAddingProduct: true,
         lastActionMessage: result.message,
       ));
+      // First add-to-cart creates the cart/session token. Register the FCM
+      // token as guest now so the order-placed notification can reach this
+      // device even without login. No-op if auth tokens already exist or if
+      // the FCM token was already registered.
+      PushNotificationService.instance.registerWithBackend();
     } catch (e) {
       emit(state.copyWith(
         clearAddingProduct: true,

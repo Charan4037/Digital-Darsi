@@ -11,6 +11,7 @@ import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
 import '../models/saved_address_model.dart';
+import '../models/wishlist_model.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -492,17 +493,19 @@ class ApiService {
   // CART APIs
   // ===========================================================================
 
-  /// Get the current cart. The server does not return a cart-token header or
-  /// cookie, so we identify the guest's cart by the id we saved from the last
-  /// mutation. Returns null when we have no known cart yet.
+  /// Get the current cart. The server identifies the cart via the
+  /// X-Cart-Token header (HMAC-signed token for guests, or JWT for auth
+  /// users). Returns null when we have no known cart yet.
   Future<CartModel?> getCart() async {
     final token = await _getCartToken();
-    // No token yet → we have no cart to fetch. Asking the server with no
-    // identifier just yields 204 and a misleading "no cart" result.
+    // No token yet → we have no cart to fetch.
     if (token == null || token.isEmpty) return null;
 
+    // Use the header-based endpoint so the server's TryReadGuestCartToken
+    // can validate the HMAC token. Putting the token in the URL path only
+    // works for integer IDs ({id:int} route), which breaks HMAC tokens.
     final response = await _get(
-      '$baseUrl/api/shop/cart-tokens/$token',
+      '$baseUrl/api/shop/cart-tokens',
       headers: await _cartHeaders(),
     );
 
@@ -641,6 +644,44 @@ class ApiService {
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
       debugPrint('[API] registerDeviceToken error: $e');
+      return false;
+    }
+  }
+
+  /// Register an FCM token for a guest (unauthenticated) session.
+  /// The backend stores the token keyed by [sessionToken] (the same
+  /// X-Session-Token / cart token sent on every checkout request) so it can
+  /// target this device when the guest places an order.
+  ///
+  /// No auth required — the endpoint is public (`[AllowAnonymous]`).
+  Future<bool> registerGuestDeviceToken({
+    required String token,
+    required String sessionToken,
+    String? platform,
+    String? deviceId,
+    String? appVersion,
+    String? deviceModel,
+  }) async {
+    try {
+      final headers = Map<String, String>.from(_headers);
+      headers['X-Session-Token'] = sessionToken;
+      final response = await _client
+          .post(
+            Uri.parse('$baseUrl/api/v1/guest/devices'),
+            headers: headers,
+            body: jsonEncode(<String, dynamic>{
+              'token': token,
+              if (platform != null) 'platform': platform,
+              if (deviceId != null) 'deviceId': deviceId,
+              if (appVersion != null) 'appVersion': appVersion,
+              if (deviceModel != null) 'deviceModel': deviceModel,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      _logResponse(response);
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] registerGuestDeviceToken error: $e');
       return false;
     }
   }
@@ -1238,6 +1279,68 @@ class ApiService {
     return order;
   }
 
+  // ===========================================================================
+  // WISHLIST APIs
+  // ===========================================================================
+
+  /// Fetch all wishlist items for the authenticated customer.
+  /// Returns an empty list for guests (401) or on transport error.
+  Future<List<WishlistItem>> getWishlist() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/wishlists');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return const [];
+      }
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list;
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          final d = decoded['data'];
+          list = d is List ? d : const [];
+        } else {
+          list = const [];
+        }
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(WishlistItem.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (e) {
+      debugPrint('[API] getWishlist error: $e');
+      return const [];
+    }
+  }
+
+  /// Add a product to the authenticated customer's wishlist.
+  /// Throws on non-2xx so the caller can surface the error.
+  Future<void> addToWishlist(int productId) async {
+    final response = await _post(
+      '$baseUrl/api/shop/wishlists',
+      body: {'productId': productId},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to add to wishlist',
+      );
+    }
+  }
+
+  /// Remove a wishlist item by its wishlist-row id (not the product id).
+  /// Throws on non-2xx.
+  Future<void> removeFromWishlist(int wishlistItemId) async {
+    final response = await _delete(
+      '$baseUrl/api/shop/wishlists/$wishlistItemId',
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to remove from wishlist',
+      );
+    }
+  }
+
   /// Low-level GraphQL POST. Adds the storefront key + cart token headers
   /// and decodes the JSON envelope. The Bearer JWT is attached by [_post]
   /// via the auth interceptor — this layer only handles the cart-session
@@ -1308,12 +1411,16 @@ class ApiService {
         }
       }
       final cart = _extractCart(json);
-      // Prefer an explicit token field if the server ships one; fall back to
-      // the cart id. (We persist something so later requests can identify
-      // the cart — the backend contract is still unknown.)
-      final token = _pickToken(json) ?? cart?.id.toString();
-      if (token != null && token.isNotEmpty) {
-        await _saveCartToken(token);
+      // Only persist a token that the server explicitly ships in the response
+      // body AND that looks like an HMAC session token (contains '.').
+      // _captureTokenFromResponse() above already handles the X-Cart-Token
+      // header. Never overwrite the header-derived HMAC token with a bare
+      // numeric cart-id — the server's TryReadGuestCartToken rejects values
+      // that lack the 'payload.signature' dot separator, which makes every
+      // subsequent guest checkout call return "Cart not found".
+      final pickedToken = _pickToken(json);
+      if (pickedToken != null && pickedToken.isNotEmpty && pickedToken.contains('.')) {
+        await _saveCartToken(pickedToken);
       }
       return CartMutationResult(
         message: (json?['message'] as String?) ?? 'Success',

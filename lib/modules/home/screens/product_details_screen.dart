@@ -18,11 +18,13 @@ import '../../cart/bloc/cart_state.dart';
 class ProductDetailsScreen extends StatefulWidget {
   final String urlKey;
   final ProductModel? preview;
+  final Color? themeColor;
 
   const ProductDetailsScreen({
     Key? key,
     required this.urlKey,
     this.preview,
+    this.themeColor,
   }) : super(key: key);
 
   @override
@@ -69,7 +71,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               );
             }
             final product = snapshot.data!;
-            return _DetailsView(product: product);
+            final resolvedColor = widget.themeColor ?? CategoryTheme.forUrl(widget.preview?.baseImage ?? product.baseImage).primary;
+            return _DetailsView(product: product, themeColor: resolvedColor);
           },
         ),
       ),
@@ -79,7 +82,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
 class _DetailsView extends StatefulWidget {
   final ProductDetailsModel product;
-  const _DetailsView({Key? key, required this.product}) : super(key: key);
+  final Color themeColor;
+  const _DetailsView({
+    Key? key,
+    required this.product,
+    required this.themeColor,
+  }) : super(key: key);
 
   @override
   State<_DetailsView> createState() => _DetailsViewState();
@@ -162,6 +170,7 @@ class _DetailsViewState extends State<_DetailsView> {
                   discountPercent:
                       hasDiscount ? product.discountPercent : null,
                   inStock: product.inStock,
+                  themeColor: widget.themeColor,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -230,6 +239,7 @@ class _DetailsViewState extends State<_DetailsView> {
                       _PriceRow(
                         product: product,
                         displayPrice: _displayPrice,
+                        themeColor: widget.themeColor,
                       ),
                       const SizedBox(height: 20),
                       _SectionDivider(),
@@ -506,6 +516,7 @@ class _Gallery extends StatelessWidget {
   final ValueChanged<int> onPageChanged;
   final int? discountPercent;
   final bool inStock;
+  final Color themeColor;
 
   const _Gallery({
     Key? key,
@@ -515,6 +526,7 @@ class _Gallery extends StatelessWidget {
     required this.onPageChanged,
     required this.discountPercent,
     required this.inStock,
+    required this.themeColor,
   }) : super(key: key);
 
   @override
@@ -571,7 +583,7 @@ class _Gallery extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: AppColors.accentColor,
+                    color: themeColor,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -696,10 +708,12 @@ class _RatingChip extends StatelessWidget {
 class _PriceRow extends StatelessWidget {
   final ProductDetailsModel product;
   final double displayPrice;
+  final Color themeColor;
   const _PriceRow({
     Key? key,
     required this.product,
     required this.displayPrice,
+    required this.themeColor,
   }) : super(key: key);
 
   @override
@@ -739,15 +753,15 @@ class _PriceRow extends StatelessWidget {
             padding:
                 const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: AppColors.accentColor.withValues(alpha: 0.12),
+              color: themeColor.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
               '${product.discountPercent}% OFF',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w800,
-                color: AppColors.accentColor,
+                color: themeColor,
                 letterSpacing: 0.3,
               ),
             ),
