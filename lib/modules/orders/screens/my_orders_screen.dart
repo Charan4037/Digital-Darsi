@@ -1,17 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../../data/api/api_service.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../data/storage/order_history_storage.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart' show kPageBg;
 import 'order_detail_screen.dart';
 
-/// Lists every order the user has placed on this device, newest first. Reads
-/// straight from [OrderHistoryStorage] — no backend call, because BagistoApi's
-/// customer-orders endpoint requires JWT auth which the app doesn't manage
-/// yet. When JWT auth is wired in, this screen should fetch from the server
-/// and merge with the local cache.
 class MyOrdersScreen extends StatefulWidget {
   const MyOrdersScreen({super.key});
 
@@ -25,21 +22,83 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   @override
   void initState() {
     super.initState();
-    _future = OrderHistoryStorage.load();
+    _future = _loadOrders();
+  }
+
+  Future<List<OrderHistoryEntry>> _loadOrders() async {
+    final localOrders = await OrderHistoryStorage.load();
+
+    List<OrderHistoryEntry>? apiOrders;
+    try {
+      apiOrders = await ApiService().getCustomerOrders();
+    } catch (_) {
+      return localOrders;
+    }
+
+    // Not authenticated — use local cache only
+    if (apiOrders == null) return localOrders;
+
+    // Build a lookup of local orders by orderId so we can enrich API entries
+    // with item details and address that were saved at checkout time.
+    final localById = <int, OrderHistoryEntry>{
+      for (final o in localOrders)
+        if (o.orderId != null) o.orderId!: o,
+    };
+
+    // Enrich API orders: the list endpoint omits items, so copy them from the
+    // local cache entry for the same order when available.
+    final enriched = apiOrders.map((o) {
+      final local = o.orderId != null ? localById[o.orderId] : null;
+      if (local == null || local.items.isEmpty) return o;
+      return OrderHistoryEntry(
+        incrementId: o.incrementId,
+        orderId: o.orderId,
+        placedAt: o.placedAt,
+        status: o.status,
+        grandTotal: o.grandTotal,
+        formattedGrandTotal: o.formattedGrandTotal,
+        subTotal: o.subTotal,
+        formattedSubTotal: o.formattedSubTotal,
+        taxTotal: o.taxTotal,
+        discountAmount: o.discountAmount,
+        itemsCount: o.itemsCount,
+        items: local.items,
+        address: o.address ?? local.address,
+        shippingMethodTitle: o.shippingMethodTitle ?? local.shippingMethodTitle,
+        paymentMethodTitle: o.paymentMethodTitle ?? local.paymentMethodTitle,
+      );
+    }).toList();
+
+    // Include local-only orders that the API didn't return (e.g. guest orders
+    // whose customerId wasn't linked, or orders placed on this device before
+    // the account was verified).
+    final apiIds = {
+      for (final o in apiOrders)
+        if (o.orderId != null) o.orderId!,
+    };
+    for (final local in localOrders) {
+      if (local.orderId == null || !apiIds.contains(local.orderId)) {
+        enriched.add(local);
+      }
+    }
+
+    // Always show newest order first regardless of source.
+    enriched.sort((a, b) => b.placedAt.compareTo(a.placedAt));
+    return enriched;
   }
 
   void _refresh() {
     setState(() {
-      _future = OrderHistoryStorage.load();
+      _future = _loadOrders();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundColor,
+        backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textColor),
         title: const Text(
@@ -263,8 +322,8 @@ class _StatusPill extends StatelessWidget {
           AppColors.errorColor,
         ),
       _ => (
-          AppColors.secondaryColor.withValues(alpha: 0.18),
-          AppColors.secondaryColor,
+          AppColors.surfaceMutedDark,
+          AppColors.secondaryTextColor,
         ),
     };
     final label = status.isEmpty

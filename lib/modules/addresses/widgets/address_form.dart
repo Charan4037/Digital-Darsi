@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../data/models/saved_address_model.dart';
 import '../../../utils/theme/app_colors.dart';
@@ -143,11 +144,28 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
             ],
           ),
           const SizedBox(height: 12),
-          _field(_email, 'Email',
-              keyboardType: TextInputType.emailAddress, required: true),
+          _field(
+            _email,
+            'Email',
+            keyboardType: TextInputType.emailAddress,
+            required: true,
+            extraValidator: (v) {
+              final emailRegex = RegExp(
+                  r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$');
+              return emailRegex.hasMatch(v!) ? null : 'Enter a valid email';
+            },
+          ),
           const SizedBox(height: 12),
-          _field(_phone, 'Phone',
-              keyboardType: TextInputType.phone, required: true),
+          _field(
+            _phone,
+            'Phone',
+            keyboardType: TextInputType.number,
+            maxLength: 10,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            required: true,
+            extraValidator: (v) =>
+                v!.length == 10 ? null : 'Mobile number must be 10 digits',
+          ),
           const SizedBox(height: 12),
           _field(_address, 'Address', required: true, maxLines: 2),
           const SizedBox(height: 12),
@@ -155,7 +173,18 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
             children: [
               Expanded(child: _field(_city, 'City', required: true)),
               const SizedBox(width: 12),
-              Expanded(child: _field(_postcode, 'Postcode', required: true)),
+              Expanded(
+                child: _field(
+                  _postcode,
+                  'Postcode',
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  required: true,
+                  extraValidator: (v) =>
+                      v!.length == 6 ? null : 'Pincode must be 6 digits',
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -223,13 +252,18 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
     String label, {
     TextInputType? keyboardType,
     int maxLines = 1,
+    int? maxLength,
     bool required = false,
     String? helper,
+    List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? extraValidator,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
+      maxLength: maxLength,
+      inputFormatters: inputFormatters,
       style: const TextStyle(color: AppColors.textColor, fontSize: 15),
       decoration: InputDecoration(
         labelText: label,
@@ -252,10 +286,17 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
           borderSide:
               const BorderSide(color: AppColors.primaryColor, width: 1.5),
         ),
+        // hide the built-in counter shown when maxLength is set
+        counterText: '',
       ),
-      validator: required
-          ? (v) => (v == null || v.trim().isEmpty) ? '$label is required' : null
-          : null,
+      validator: (v) {
+        final trimmed = v?.trim() ?? '';
+        if (required && trimmed.isEmpty) return '$label is required';
+        if (trimmed.isNotEmpty && extraValidator != null) {
+          return extraValidator(trimmed);
+        }
+        return null;
+      },
     );
   }
 }

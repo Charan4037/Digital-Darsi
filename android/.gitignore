@@ -8,6 +8,12 @@ build/
 android/.gradle/
 android/local.properties
 
+# Release signing — keep the keystore + password file out of git.
+# Use key.properties.example as the template.
+key.properties
+*.jks
+*.keystore
+
 # iOS
 ios/Pods/
 

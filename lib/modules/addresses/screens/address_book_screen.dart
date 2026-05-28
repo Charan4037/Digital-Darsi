@@ -5,6 +5,7 @@ import '../../../data/models/saved_address_model.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart' show kPageBg;
 import 'address_form_screen.dart';
 
 /// Standalone "My Addresses" list — accessible from the Profile menu.
@@ -116,9 +117,9 @@ class _AddressBookScreenState extends State<AddressBookScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       appBar: AppBar(
-        backgroundColor: AppColors.backgroundColor,
+        backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textColor),
         title: const Text(

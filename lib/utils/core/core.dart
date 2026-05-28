@@ -1,6 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 
 class CoreUtils {
+  static void showErrorToast() {
+    Fluttertoast.showToast(
+      msg: 'Something went wrong, please try again later.!',
+      toastLength: Toast.LENGTH_LONG,
+      gravity: ToastGravity.BOTTOM,
+      backgroundColor: const Color(0xFFD32F2F),
+      textColor: Colors.white,
+      fontSize: 14.0,
+    );
+  }
+
   static double deviceHeight(BuildContext context) {
     return MediaQuery.of(context).size.height;
   }

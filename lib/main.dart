@@ -2,11 +2,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'data/services/deep_link_service.dart';
 import 'data/services/policy_config_service.dart';
 import 'data/services/push_notification_service.dart';
 import 'modules/auth/screens/splash_screen.dart';
 import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
+import 'modules/wishlist/bloc/wishlist_bloc.dart';
+import 'modules/wishlist/bloc/wishlist_event.dart';
 import 'utils/locale/locale_service.dart';
 import 'utils/theme/app_colors.dart';
 
@@ -15,6 +18,7 @@ void main() async {
   // Load the saved language BEFORE any API calls can fire so the first
   // request already carries the correct Accept-Language header.
   await LocaleService.init();
+  await DeepLinkService.instance.init();
   // Hydrate cached policy URLs synchronously, then fire-and-forget a refresh
   // so a backend change propagates without blocking startup.
   PolicyConfigService.instance.load().then(
@@ -28,13 +32,13 @@ void main() async {
   // the catch keeps startup graceful until then.
   try {
     await Firebase.initializeApp();
-    // Wire FCM right after Firebase init. registerWithBackend() short-circuits
-    // when no auth tokens are present, so it's safe to call from a cold boot
-    // before the user has logged in — the OTP screen calls it again post-login.
+    // Wire FCM right after Firebase init. Safe to call before the user logs in
+    // — if no auth tokens exist it falls through to the guest path, which
+    // re-registers using the cached cart/session token (if any).
     await PushNotificationService.instance.initialize();
-    // Best-effort: if a token pair is already cached from a previous session,
+    // Best-effort: if tokens are already cached from a previous session,
     // re-register so today's FCM token reaches the server even when the user
-    // never re-logs in.
+    // never re-logs in. For guests, the cart token drives this.
     PushNotificationService.instance.registerWithBackend();
   } catch (e) {
     debugPrint('[Firebase] Initialization skipped: $e');
@@ -78,8 +82,15 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => CartBloc()..add(const CartLoadRequested()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (_) => CartBloc()..add(const CartLoadRequested()),
+        ),
+        BlocProvider(
+          create: (_) => WishlistBloc()..add(const WishlistLoadRequested()),
+        ),
+      ],
       child: _buildApp(context),
     );
   }
@@ -96,9 +107,9 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
           primary: AppColors.primaryColor,
           secondary: AppColors.secondaryColor,
           surface: AppColors.surfaceColor,
-          surfaceContainerHighest: AppColors.backgroundColor,
+          surfaceContainerHighest: AppColors.surfaceMuted,
         ),
-        scaffoldBackgroundColor: AppColors.backgroundColor,
+        scaffoldBackgroundColor: Colors.white,
         splashFactory: InkRipple.splashFactory,
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.transparent,

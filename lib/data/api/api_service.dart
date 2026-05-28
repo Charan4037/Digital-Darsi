@@ -1,16 +1,21 @@
 import 'dart:convert';
+import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/constants/api_config.dart';
 import '../../utils/locale/locale_service.dart';
 import '../models/banner_model.dart';
 import '../models/category_model.dart';
+import '../models/customer_profile_model.dart';
 import '../models/product_model.dart';
 import '../models/product_details_model.dart';
 import '../models/cart_model.dart';
 import '../models/checkout_models.dart';
 import '../models/saved_address_model.dart';
+import '../models/wishlist_model.dart';
+import '../models/order_history_model.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -44,6 +49,11 @@ class ApiService {
 
   final http.Client _client = http.Client();
   String? _cartToken;
+
+  // Deduplicates concurrent getMainCategories calls. Both _HomePage and
+  // _CategoriesPage are alive simultaneously in IndexedStack and call this
+  // on initState — without deduplication they fire two identical requests.
+  Future<List<CategoryModel>>? _mainCategoriesFuture;
 
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
@@ -102,6 +112,7 @@ class ApiService {
   }
 
   void _logHeaders(Map<String, String> headers) {
+    if (!kDebugMode) return;
     final filtered = Map<String, String>.from(headers)
       ..remove('Content-Type')
       ..remove('Accept');
@@ -118,6 +129,7 @@ class ApiService {
   static const int _kMaxBodyLogChars = 2000;
 
   void _logResponse(http.Response response) {
+    if (!kDebugMode) return;
     debugPrint('[API] <-- ${response.statusCode} ${response.request?.url}');
     if (response.headers.isNotEmpty) {
       debugPrint('[API] <-- Headers: ${response.headers}');
@@ -142,6 +154,7 @@ class ApiService {
   /// Android's logcat / Flutter's debugPrint drops characters past ~1000 per
   /// line, so we split long strings ourselves to see the whole payload.
   void _logChunked(String s, {int chunk = 900}) {
+    if (!kDebugMode) return;
     for (var i = 0; i < s.length; i += chunk) {
       final end = (i + chunk < s.length) ? i + chunk : s.length;
       debugPrint('[API]   ${s.substring(i, end)}');
@@ -151,6 +164,22 @@ class ApiService {
   String _truncate(String s, [int max = 4000]) =>
       s.length <= max ? s : '${s.substring(0, max)}... (+${s.length - max})';
 
+  /// Shows a generic "Something went wrong" toast for unexpected HTTP errors.
+  /// Skips 2xx/3xx (success), 401 (handled by auth retry), and 404 (used as
+  /// a silent "not found" sentinel by optional endpoints like banners).
+  void _maybeShowErrorToast(http.Response response) {
+    final code = response.statusCode;
+    if (code < 400 || code == 401 || code == 404) return;
+    Fluttertoast.showToast(
+      msg: 'Something went wrong, please try again later.!',
+      toastLength: Toast.LENGTH_LONG,
+      gravity: ToastGravity.BOTTOM,
+      backgroundColor: const Color(0xFFD32F2F),
+      textColor: const Color(0xFFFFFFFF),
+      fontSize: 14.0,
+    );
+  }
+
   /// Authenticated GET. Attaches `Authorization: Bearer <accessToken>`
   /// when a token is stored, and silently retries once after refreshing
   /// if the server replies 401 (or sets `Token-Expired: true`).
@@ -159,17 +188,21 @@ class ApiService {
   /// the Bearer header is harmless on anonymous routes.
   Future<http.Response> _get(String url, {Map<String, String>? headers}) async {
     final base = headers ?? _headers;
-    debugPrint('[API] --> GET $url');
-    _logHeaders(base);
+    if (kDebugMode) {
+      debugPrint('[API] --> GET $url');
+      _logHeaders(base);
+    }
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .get(Uri.parse(url), headers: merged)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR GET $url -> $e');
       rethrow;
@@ -184,20 +217,22 @@ class ApiService {
   }) async {
     final base = headers ?? _headers;
     final encoded = body == null ? null : jsonEncode(body);
-    debugPrint('[API] --> POST $url');
-    _logHeaders(base);
-    if (encoded != null) {
-      debugPrint('[API] --> Body: ${_truncate(encoded)}');
+    if (kDebugMode) {
+      debugPrint('[API] --> POST $url');
+      _logHeaders(base);
+      if (encoded != null) debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .post(Uri.parse(url), headers: merged, body: encoded)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR POST $url -> $e');
       rethrow;
@@ -213,20 +248,22 @@ class ApiService {
   }) async {
     final base = headers ?? _headers;
     final encoded = body == null ? null : jsonEncode(body);
-    debugPrint('[API] --> PUT $url');
-    _logHeaders(base);
-    if (encoded != null) {
-      debugPrint('[API] --> Body: ${_truncate(encoded)}');
+    if (kDebugMode) {
+      debugPrint('[API] --> PUT $url');
+      _logHeaders(base);
+      if (encoded != null) debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .put(Uri.parse(url), headers: merged, body: encoded)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR PUT $url -> $e');
       rethrow;
@@ -239,36 +276,56 @@ class ApiService {
     Map<String, String>? headers,
   }) async {
     final base = headers ?? _headers;
-    debugPrint('[API] --> DELETE $url');
-    _logHeaders(base);
+    if (kDebugMode) {
+      debugPrint('[API] --> DELETE $url');
+      _logHeaders(base);
+    }
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .delete(Uri.parse(url), headers: merged)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR DELETE $url -> $e');
       rethrow;
     }
   }
 
-  /// Get the 4 main store categories (Build Store, Food Store, etc.)
-  Future<List<CategoryModel>> getMainCategories() async {
-    final response = await _get('$baseUrl/api/v1/categories/main');
+  /// Get the 4 main store categories (Build Store, Food Store, etc.).
+  /// Concurrent callers share the same in-flight request — call
+  /// [invalidateMainCategories] before this to force a fresh fetch.
+  Future<List<CategoryModel>> getMainCategories() {
+    _mainCategoriesFuture ??= _fetchMainCategories();
+    return _mainCategoriesFuture!;
+  }
 
-    if (response.statusCode == 200) {
-      final json = jsonDecode(response.body) as Map<String, dynamic>;
-      final data = json['data'] as List<dynamic>;
-      debugPrint('[API] Loaded ${data.length} main categories');
-      return data
-          .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
-          .toList();
+  /// Clears the cached main-categories future so the next call re-fetches.
+  /// Call this before pull-to-refresh or locale changes.
+  void invalidateMainCategories() => _mainCategoriesFuture = null;
+
+  Future<List<CategoryModel>> _fetchMainCategories() async {
+    try {
+      final response = await _get('$baseUrl/api/v1/categories/main');
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = json['data'] as List<dynamic>;
+        final categories = data
+            .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        if (kDebugMode) debugPrint('[API] Loaded ${categories.length} main categories');
+        return categories;
+      }
+      throw Exception('Failed to load main categories: ${response.statusCode}');
+    } catch (e) {
+      _mainCategoriesFuture = null; // allow retry on error
+      rethrow;
     }
-    throw Exception('Failed to load main categories: ${response.statusCode}');
   }
 
   /// Get subcategories of a given category
@@ -489,20 +546,89 @@ class ApiService {
   }
 
   // ===========================================================================
+  // CUSTOMER PROFILE APIs
+  // ===========================================================================
+
+  /// Fetch the authenticated customer's profile.
+  /// Returns null on 401 or when not logged in.
+  Future<CustomerProfile?> getCustomerProfile() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/customer-profiles');
+      if (response.statusCode == 401 || response.statusCode == 403) return null;
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List && decoded.isNotEmpty) {
+          return CustomerProfile.fromJson(decoded.first as Map<String, dynamic>);
+        }
+        if (decoded is Map<String, dynamic>) {
+          return CustomerProfile.fromJson(decoded);
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getCustomerProfile error: $e');
+      return null;
+    }
+  }
+
+  /// Update the authenticated customer's profile fields. Pass only the fields
+  /// to change; omit (null) any field that should stay unchanged.
+  /// Throws on non-2xx so the caller can surface the error to the user.
+  Future<CustomerProfile> updateCustomerProfile({
+    required int customerId,
+    String? firstName,
+    String? lastName,
+    String? email,
+    String? phone,
+    String? gender,
+    String? dateOfBirth,
+  }) async {
+    final body = <String, dynamic>{
+      if (firstName != null) 'FirstName': firstName,
+      if (lastName != null) 'LastName': lastName,
+      if (email != null) 'Email': email,
+      if (phone != null) 'Phone': phone,
+      if (gender != null) 'Gender': gender,
+      if (dateOfBirth != null) 'DateOfBirth': dateOfBirth,
+    };
+    final response = await _put(
+      '$baseUrl/api/shop/customer-profile-updates/$customerId',
+      body: body,
+    );
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        response.body.isNotEmpty) {
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = decoded['data'] is Map<String, dynamic>
+          ? decoded['data'] as Map<String, dynamic>
+          : decoded;
+      return CustomerProfile.fromJson(data);
+    }
+    throw Exception(_extractMessage(response) ?? 'Failed to update profile');
+  }
+
+  // ===========================================================================
   // CART APIs
   // ===========================================================================
 
-  /// Get the current cart. The server does not return a cart-token header or
-  /// cookie, so we identify the guest's cart by the id we saved from the last
-  /// mutation. Returns null when we have no known cart yet.
+  /// Get the current cart. The server identifies the cart via the
+  /// X-Cart-Token header (HMAC-signed token for guests, or JWT for auth
+  /// users). Returns null when we have no known cart yet.
   Future<CartModel?> getCart() async {
     final token = await _getCartToken();
-    // No token yet → we have no cart to fetch. Asking the server with no
-    // identifier just yields 204 and a misleading "no cart" result.
-    if (token == null || token.isEmpty) return null;
+    // Guests with no cart token have nothing to fetch.
+    // Authenticated users can skip the token check — the backend finds
+    // their cart via the JWT customer ID attached by authenticatedRequest.
+    if (token == null || token.isEmpty) {
+      final isLoggedIn = await AuthStorage.instance.hasValidAccessToken();
+      if (!isLoggedIn) return null;
+    }
 
+    // Use the header-based endpoint so the server's TryReadGuestCartToken
+    // can validate the HMAC token. Putting the token in the URL path only
+    // works for integer IDs ({id:int} route), which breaks HMAC tokens.
     final response = await _get(
-      '$baseUrl/api/shop/cart-tokens/$token',
+      '$baseUrl/api/shop/cart-tokens',
       headers: await _cartHeaders(),
     );
 
@@ -641,6 +767,44 @@ class ApiService {
       return response.statusCode >= 200 && response.statusCode < 300;
     } catch (e) {
       debugPrint('[API] registerDeviceToken error: $e');
+      return false;
+    }
+  }
+
+  /// Register an FCM token for a guest (unauthenticated) session.
+  /// The backend stores the token keyed by [sessionToken] (the same
+  /// X-Session-Token / cart token sent on every checkout request) so it can
+  /// target this device when the guest places an order.
+  ///
+  /// No auth required — the endpoint is public (`[AllowAnonymous]`).
+  Future<bool> registerGuestDeviceToken({
+    required String token,
+    required String sessionToken,
+    String? platform,
+    String? deviceId,
+    String? appVersion,
+    String? deviceModel,
+  }) async {
+    try {
+      final headers = Map<String, String>.from(_headers);
+      headers['X-Session-Token'] = sessionToken;
+      final response = await _client
+          .post(
+            Uri.parse('$baseUrl/api/v1/guest/devices'),
+            headers: headers,
+            body: jsonEncode(<String, dynamic>{
+              'token': token,
+              if (platform != null) 'platform': platform,
+              if (deviceId != null) 'deviceId': deviceId,
+              if (appVersion != null) 'appVersion': appVersion,
+              if (deviceModel != null) 'deviceModel': deviceModel,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      _logResponse(response);
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] registerGuestDeviceToken error: $e');
       return false;
     }
   }
@@ -1238,6 +1402,203 @@ class ApiService {
     return order;
   }
 
+  // ===========================================================================
+  // ORDER APIs
+  // ===========================================================================
+
+  /// Fetch all orders for the authenticated customer from the backend.
+  /// Returns `null` when the user is not authenticated (401/403) so the
+  /// caller can fall back to the local [OrderHistoryStorage] cache.
+  /// Throws on unexpected server errors so the UI can show an error state.
+  Future<List<OrderHistoryEntry>?> getCustomerOrders() async {
+    final response = await _get('$baseUrl/api/shop/customer-orders');
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      return null;
+    }
+    if (response.statusCode != 200 || response.body.isEmpty) {
+      throw Exception('Failed to load orders (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    final List<dynamic> list;
+    if (decoded is List) {
+      list = decoded;
+    } else if (decoded is Map<String, dynamic>) {
+      final d = decoded['data'];
+      list = d is List ? d : const [];
+    } else {
+      list = const [];
+    }
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(_orderEntryFromApi)
+        .toList();
+  }
+
+  static OrderHistoryEntry _orderEntryFromApi(Map<String, dynamic> o) {
+    final grandTotal = (o['grand_total'] as num?)?.toDouble() ?? 0;
+    final subTotal = (o['sub_total'] as num?)?.toDouble() ?? 0;
+    return OrderHistoryEntry(
+      orderId: (o['id'] as num?)?.toInt(),
+      incrementId: o['increment_id'] as String? ?? '',
+      status: o['status'] as String? ?? 'pending',
+      grandTotal: grandTotal,
+      formattedGrandTotal: '₹${grandTotal.toStringAsFixed(0)}',
+      subTotal: subTotal,
+      formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
+      taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
+      discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
+      itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
+      placedAt:
+          DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
+      items: const [],
+      shippingMethodTitle: o['shipping_title'] as String?,
+    );
+  }
+
+  /// Fetch full detail for one order, including its line items.
+  /// Returns `null` when unauthenticated or the order isn't found.
+  Future<OrderHistoryEntry?> getCustomerOrderDetail(int orderId) async {
+    try {
+      final response =
+          await _get('$baseUrl/api/shop/customer-orders/$orderId');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return null;
+      }
+      if (response.statusCode != 200 || response.body.isEmpty) return null;
+
+      final o = jsonDecode(response.body) as Map<String, dynamic>;
+      final grandTotal = (o['grand_total'] as num?)?.toDouble() ?? 0;
+      final subTotal = (o['sub_total'] as num?)?.toDouble() ?? 0;
+
+      final rawItems = o['items'] as List<dynamic>? ?? const [];
+      final items = rawItems
+          .whereType<Map<String, dynamic>>()
+          .map((i) => OrderHistoryItem(
+                id: (i['id'] as num?)?.toInt(),
+                productId: (i['product_id'] as num?)?.toInt(),
+                name: i['name'] as String? ?? '',
+                quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
+                price: (i['price'] as num?)?.toDouble() ?? 0,
+                formattedPrice:
+                    '₹${((i['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+                total: (i['total'] as num?)?.toDouble() ?? 0,
+                formattedTotal:
+                    '₹${((i['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+                imageUrl: i['image_url'] as String?,
+              ))
+          .toList();
+
+      // Map the shipping address (fall back to billing if shipping absent)
+      final rawAddr = (o['shipping_address'] ?? o['billing_address'])
+          as Map<String, dynamic>?;
+      OrderHistoryAddress? address;
+      if (rawAddr != null) {
+        final lines = rawAddr['address'];
+        final addrStr = lines is List
+            ? (lines).join(', ')
+            : lines?.toString() ?? '';
+        address = OrderHistoryAddress(
+          fullName:
+              '${rawAddr['first_name'] ?? ''} ${rawAddr['last_name'] ?? ''}'
+                  .trim(),
+          address: addrStr,
+          city: rawAddr['city'] as String? ?? '',
+          state: rawAddr['state'] as String? ?? '',
+          country: rawAddr['country'] as String? ?? '',
+          postcode: rawAddr['postcode'] as String? ?? '',
+          phone: rawAddr['phone'] as String? ?? '',
+          email: rawAddr['email'] as String? ?? '',
+        );
+      }
+
+      final payment = o['payment'] as Map<String, dynamic>?;
+
+      return OrderHistoryEntry(
+        orderId: (o['id'] as num?)?.toInt(),
+        incrementId: o['increment_id'] as String? ?? '',
+        status: o['status'] as String? ?? 'pending',
+        grandTotal: grandTotal,
+        formattedGrandTotal: '₹${grandTotal.toStringAsFixed(0)}',
+        subTotal: subTotal,
+        formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
+        taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
+        discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
+        itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
+        placedAt:
+            DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
+        items: items,
+        address: address,
+        shippingMethodTitle: o['shipping_title'] as String?,
+        paymentMethodTitle: payment?['method_title'] as String?,
+      );
+    } catch (e) {
+      debugPrint('[API] getCustomerOrderDetail error: $e');
+      return null;
+    }
+  }
+
+  // ===========================================================================
+  // WISHLIST APIs
+  // ===========================================================================
+
+  /// Fetch all wishlist items for the authenticated customer.
+  /// Returns an empty list for guests (401) or on transport error.
+  Future<List<WishlistItem>> getWishlist() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/wishlists');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return const [];
+      }
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list;
+        if (decoded is List) {
+          list = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          final d = decoded['data'];
+          list = d is List ? d : const [];
+        } else {
+          list = const [];
+        }
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(WishlistItem.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (e) {
+      debugPrint('[API] getWishlist error: $e');
+      return const [];
+    }
+  }
+
+  /// Add a product to the authenticated customer's wishlist.
+  /// Throws on non-2xx so the caller can surface the error.
+  Future<void> addToWishlist(int productId) async {
+    final response = await _post(
+      '$baseUrl/api/shop/wishlists',
+      body: {'productId': productId},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to add to wishlist',
+      );
+    }
+  }
+
+  /// Remove a wishlist item by its wishlist-row id (not the product id).
+  /// Throws on non-2xx.
+  Future<void> removeFromWishlist(int wishlistItemId) async {
+    final response = await _delete(
+      '$baseUrl/api/shop/wishlists/$wishlistItemId',
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to remove from wishlist',
+      );
+    }
+  }
+
   /// Low-level GraphQL POST. Adds the storefront key + cart token headers
   /// and decodes the JSON envelope. The Bearer JWT is attached by [_post]
   /// via the auth interceptor — this layer only handles the cart-session
@@ -1273,9 +1634,91 @@ class ApiService {
       final msg = (first is Map && first['message'] is String)
           ? first['message'] as String
           : 'GraphQL error';
+      Fluttertoast.showToast(
+        msg: 'Something went wrong, please try again later.!',
+        toastLength: Toast.LENGTH_LONG,
+        gravity: ToastGravity.BOTTOM,
+        backgroundColor: const Color(0xFFD32F2F),
+        textColor: const Color(0xFFFFFFFF),
+        fontSize: 14.0,
+      );
       throw Exception(msg);
     }
     return json;
+  }
+
+  // ===========================================================================
+  // REVIEW APIs
+  // ===========================================================================
+
+  /// Check if the authenticated customer can review a product.
+  /// Returns [ReviewEligibility] with canReview, alreadyReviewed flags.
+  /// Returns null when unauthenticated.
+  Future<ReviewEligibility?> checkReviewEligibility(int productId) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/reviews/eligibility?productId=$productId',
+      );
+      if (response.statusCode == 401 || response.statusCode == 403) return null;
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        return ReviewEligibility.fromJson(json);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] checkReviewEligibility error: $e');
+      return null;
+    }
+  }
+
+  /// Submit a product review for a product the customer has purchased and received.
+  /// Throws on failure (e.g. already reviewed, no completed order, server error).
+  Future<void> submitProductReview({
+    required int productId,
+    required int rating,
+    String? title,
+    String? comment,
+    String? name,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/shop/reviews',
+      body: {
+        'productId': productId,
+        'rating': rating,
+        if (title != null && title.isNotEmpty) 'title': title,
+        if (comment != null && comment.isNotEmpty) 'comment': comment,
+        if (name != null && name.isNotEmpty) 'name': name,
+      },
+    );
+    if (response.statusCode == 409) {
+      throw const AlreadyReviewedException();
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to submit review (${response.statusCode})',
+      );
+    }
+  }
+
+  /// Fetch all approved reviews for a product by its numeric ID.
+  Future<List<ProductReviewModel>> getProductReviews(int productId) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/reviews?product_id=$productId',
+      );
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list = decoded is List ? decoded : const [];
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(ProductReviewModel.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (e) {
+      debugPrint('[API] getProductReviews error: $e');
+      return const [];
+    }
   }
 
   Future<CartMutationResult> _parseCartMutation(
@@ -1291,10 +1734,7 @@ class ApiService {
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      // Dump top-level and data keys so we can discover any session/token
-      // field the server returns (debugPrint truncates long lines, so the
-      // raw Body log often hides fields near the end).
-      if (json != null) {
+      if (kDebugMode && json != null) {
         debugPrint('[API] Mutation JSON keys: ${json.keys.toList()}');
         final data = json['data'];
         if (data is Map<String, dynamic>) {
@@ -1308,12 +1748,16 @@ class ApiService {
         }
       }
       final cart = _extractCart(json);
-      // Prefer an explicit token field if the server ships one; fall back to
-      // the cart id. (We persist something so later requests can identify
-      // the cart — the backend contract is still unknown.)
-      final token = _pickToken(json) ?? cart?.id.toString();
-      if (token != null && token.isNotEmpty) {
-        await _saveCartToken(token);
+      // Only persist a token that the server explicitly ships in the response
+      // body AND that looks like an HMAC session token (contains '.').
+      // _captureTokenFromResponse() above already handles the X-Cart-Token
+      // header. Never overwrite the header-derived HMAC token with a bare
+      // numeric cart-id — the server's TryReadGuestCartToken rejects values
+      // that lack the 'payload.signature' dot separator, which makes every
+      // subsequent guest checkout call return "Cart not found".
+      final pickedToken = _pickToken(json);
+      if (pickedToken != null && pickedToken.isNotEmpty && pickedToken.contains('.')) {
+        await _saveCartToken(pickedToken);
       }
       return CartMutationResult(
         message: (json?['message'] as String?) ?? 'Success',
@@ -1326,4 +1770,37 @@ class ApiService {
         '$fallbackError (${response.statusCode})';
     throw Exception(message);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Review-related value types
+// ---------------------------------------------------------------------------
+
+class ReviewEligibility {
+  final bool canReview;
+  final bool alreadyReviewed;
+  final int? existingReviewId;
+  final bool hasCompletedOrder;
+
+  const ReviewEligibility({
+    required this.canReview,
+    required this.alreadyReviewed,
+    this.existingReviewId,
+    required this.hasCompletedOrder,
+  });
+
+  factory ReviewEligibility.fromJson(Map<String, dynamic> json) {
+    return ReviewEligibility(
+      canReview: json['canReview'] as bool? ?? false,
+      alreadyReviewed: json['alreadyReviewed'] as bool? ?? false,
+      existingReviewId: (json['existingReviewId'] as num?)?.toInt(),
+      hasCompletedOrder: json['hasCompletedOrder'] as bool? ?? false,
+    );
+  }
+}
+
+class AlreadyReviewedException implements Exception {
+  const AlreadyReviewedException();
+  @override
+  String toString() => 'You have already reviewed this product.';
 }

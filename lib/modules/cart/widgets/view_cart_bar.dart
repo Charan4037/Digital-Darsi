@@ -18,7 +18,7 @@ class ViewCartBar extends StatelessWidget {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => const Scaffold(
-          backgroundColor: AppColors.backgroundColor,
+          backgroundColor: Colors.white,
           body: CartScreen(),
         ),
       ),

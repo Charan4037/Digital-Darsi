@@ -89,6 +89,7 @@ class OrderHistoryEntry {
 
 class OrderHistoryItem {
   final int? id;
+  final int? productId;
   final String name;
   final int quantity;
   final double price;
@@ -99,6 +100,7 @@ class OrderHistoryItem {
 
   const OrderHistoryItem({
     this.id,
+    this.productId,
     required this.name,
     required this.quantity,
     required this.price,
@@ -110,6 +112,7 @@ class OrderHistoryItem {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'productId': productId,
         'name': name,
         'quantity': quantity,
         'price': price,
@@ -122,6 +125,7 @@ class OrderHistoryItem {
   factory OrderHistoryItem.fromJson(Map<String, dynamic> json) {
     return OrderHistoryItem(
       id: (json['id'] as num?)?.toInt(),
+      productId: (json['productId'] as num?)?.toInt(),
       name: json['name'] as String? ?? '',
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       price: (json['price'] as num?)?.toDouble() ?? 0,

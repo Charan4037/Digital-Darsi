@@ -152,6 +152,7 @@ class ProductReviewModel {
   final String? comment;
   final double rating;
   final String? name;
+  final DateTime? createdAt;
 
   ProductReviewModel({
     required this.id,
@@ -159,6 +160,7 @@ class ProductReviewModel {
     this.comment,
     required this.rating,
     this.name,
+    this.createdAt,
   });
 
   factory ProductReviewModel.fromJson(Map<String, dynamic> json) {
@@ -168,6 +170,9 @@ class ProductReviewModel {
       comment: json['comment'] as String?,
       rating: (json['rating'] as num?)?.toDouble() ?? 0,
       name: json['name'] as String?,
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'] as String)
+          : null,
     );
   }
 }

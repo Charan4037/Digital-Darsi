@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/models/checkout_models.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../home/screens/home_screen.dart' show kPageBg;
 
 /// Shown after a successful `POST /api/shop/checkout-orders`. Displays the
 /// order increment id and gives the user a single button back to the home
@@ -14,7 +15,7 @@ class OrderSuccessScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),

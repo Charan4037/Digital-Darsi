@@ -12,7 +12,9 @@ import '../../legal/screens/policy_webview_screen.dart';
 import 'otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({Key? key}) : super(key: key);
+  final bool fromCart;
+
+  const LoginScreen({Key? key, this.fromCart = false}) : super(key: key);
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -93,6 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 mobileNumber: number,
                 verificationId: '',
                 autoCredential: credential,
+                fromCart: widget.fromCart,
               ),
             ),
           );
@@ -100,10 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
         verificationFailed: (FirebaseAuthException e) {
           if (!mounted) return;
           setState(() => _isLoading = false);
-          CoreUtils.showSnackBar(
-            context,
-            e.message ?? 'Failed to send OTP. Please try again.',
-          );
+          CoreUtils.showErrorToast();
         },
         codeSent: (String verificationId, int? resendToken) {
           if (!mounted) return;
@@ -115,6 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 mobileNumber: number,
                 verificationId: verificationId,
                 resendToken: resendToken,
+                fromCart: widget.fromCart,
               ),
             ),
           );
@@ -125,10 +126,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      CoreUtils.showSnackBar(
-        context,
-        'Could not start OTP verification: $e',
-      );
+      CoreUtils.showErrorToast();
     }
   }
 
@@ -143,8 +141,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
     setState(() => _isGuestLoading = false);
 
-    Navigator.pushAndRemoveUntil(
-      context,
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const HomeScreen()),
       (route) => false,
     );
@@ -153,16 +150,20 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _isLoading || _isGuestLoading;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom +
+        MediaQuery.of(context).padding.bottom;
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
+        bottom: false,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => FocusScope.of(context).unfocus(),
           child: SingleChildScrollView(
             keyboardDismissBehavior:
                 ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(28, 32, 28, 24),
+            padding: EdgeInsets.fromLTRB(28, 32, 28, 24 + bottomInset),
             child: Form(
               key: _formKey,
               child: Column(
@@ -173,34 +174,23 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Container(
                       height: 88,
                       width: 88,
-                      alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            AppColors.gradientStart,
-                            AppColors.gradientMiddle,
-                            AppColors.gradientEnd,
-                          ],
-                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.accentColor.withValues(alpha: 0.28),
-                            blurRadius: 24,
-                            offset: const Offset(0, 12),
+                            color: AppColors.accentColor.withValues(alpha: 0.15),
+                            blurRadius: 20,
+                            offset: const Offset(0, 10),
                           ),
                         ],
                       ),
-                      child: const Text(
-                        'DD',
-                        style: TextStyle(
-                          fontSize: 36,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: -1.5,
-                          height: 1.0,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Image.asset(
+                          'assets/images/app_logo.png',
+                          fit: BoxFit.contain,
                         ),
                       ),
                     ),

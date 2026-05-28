@@ -22,12 +22,18 @@ class ApiConfig {
   // Keep both URLs in source so a checkout-and-run works without env flags.
   // Update these as the deployment topology evolves.
   static const String _devBaseUrl = 'http://192.168.0.118:8000';
-  static const String _prodBaseUrl = 'https://api.digitaldarsi.com';
+  static const String _prodBaseUrl = 'http://192.168.0.118:8000';
+
+  static const String _devStoreFrontUrl = 'http://192.168.0.118:3000';
+  static const String _prodStoreFrontUrl = 'https://digitaldarsi.com';
 
   static String get baseUrl {
     if (_baseUrlOverride.isNotEmpty) return _baseUrlOverride;
     return isProd ? _prodBaseUrl : _devBaseUrl;
   }
+
+  static String get storeFrontUrl =>
+      isProd ? _prodStoreFrontUrl : _devStoreFrontUrl;
 
   static bool get isProd => _envName.toLowerCase() == 'prod';
   static bool get isDev => !isProd;

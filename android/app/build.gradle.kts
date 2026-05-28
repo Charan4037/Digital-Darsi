@@ -1,3 +1,6 @@
+import java.util.Properties
+import java.io.FileInputStream
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -10,10 +13,21 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+// Release signing — read from android/key.properties (gitignored). When the
+// file isn't present (fresh checkout, CI without secrets), the release build
+// falls back to the debug signing config so `flutter build apk --release`
+// still produces an installable APK. See BUILD.md for keystore setup.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties()
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+if (hasReleaseKeystore) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace = "com.digitaldarsi.digital_darsi_app"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         // flutter_local_notifications 18+ uses java.time APIs that need
@@ -41,11 +55,33 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                // storeFile in key.properties is resolved relative to the
+                // android/ directory (next to key.properties itself), not
+                // the app/ module — so `upload-keystore.jks` points at
+                // android/upload-keystore.jks. Matches the Flutter docs.
+                storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use the release keystore when key.properties is present; fall
+            // back to debug signing otherwise so the build never breaks on a
+            // teammate's machine before they've set the keystore up.
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 

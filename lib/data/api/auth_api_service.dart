@@ -262,11 +262,13 @@ class AuthApiService {
     final data = json['data'] as Map<String, dynamic>?;
     final customerId = (data?['id'] as num?)?.toInt();
     final email = data?['email'] as String?;
+    final phone = data?['phone'] as String?;
     final firstName = data?['firstName'] as String? ?? '';
     final lastName = data?['lastName'] as String? ?? '';
     final fullName = [firstName, lastName]
         .where((s) => s.isNotEmpty)
         .join(' ');
+    final isNewUser = json['isNewUser'] as bool? ?? false;
 
     await _storage.saveTokens(
       accessToken: tokens.accessToken,
@@ -283,7 +285,9 @@ class AuthApiService {
       tokens: tokens,
       customerId: customerId,
       email: email,
+      phone: phone,
       name: fullName.isEmpty ? null : fullName,
+      isNewUser: isNewUser,
     );
   }
 
@@ -331,7 +335,9 @@ class AuthResult {
   final TokenBundle? tokens;
   final int? customerId;
   final String? email;
+  final String? phone;
   final String? name;
+  final bool isNewUser;
 
   const AuthResult._({
     required this.success,
@@ -339,7 +345,9 @@ class AuthResult {
     this.tokens,
     this.customerId,
     this.email,
+    this.phone,
     this.name,
+    this.isNewUser = false,
   });
 
   factory AuthResult.success({
@@ -347,7 +355,9 @@ class AuthResult {
     required TokenBundle tokens,
     int? customerId,
     String? email,
+    String? phone,
     String? name,
+    bool isNewUser = false,
   }) =>
       AuthResult._(
         success: true,
@@ -355,7 +365,9 @@ class AuthResult {
         tokens: tokens,
         customerId: customerId,
         email: email,
+        phone: phone,
         name: name,
+        isNewUser: isNewUser,
       );
 
   factory AuthResult.failure(String message) =>

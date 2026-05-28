@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
@@ -8,6 +9,7 @@ import '../../../data/models/product_details_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
+import 'home_screen.dart' show kPageBg;
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
@@ -18,11 +20,13 @@ import '../../cart/bloc/cart_state.dart';
 class ProductDetailsScreen extends StatefulWidget {
   final String urlKey;
   final ProductModel? preview;
+  final Color? themeColor;
 
   const ProductDetailsScreen({
     Key? key,
     required this.urlKey,
     this.preview,
+    this.themeColor,
   }) : super(key: key);
 
   @override
@@ -47,7 +51,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: kPageBg,
       body: SafeArea(
         child: FutureBuilder<ProductDetailsModel>(
           future: _future,
@@ -69,7 +73,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               );
             }
             final product = snapshot.data!;
-            return _DetailsView(product: product);
+            final resolvedColor = widget.themeColor ?? CategoryTheme.forUrl(widget.preview?.baseImage ?? product.baseImage).primary;
+            return _DetailsView(product: product, themeColor: resolvedColor);
           },
         ),
       ),
@@ -79,7 +84,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
 class _DetailsView extends StatefulWidget {
   final ProductDetailsModel product;
-  const _DetailsView({Key? key, required this.product}) : super(key: key);
+  final Color themeColor;
+  const _DetailsView({
+    Key? key,
+    required this.product,
+    required this.themeColor,
+  }) : super(key: key);
 
   @override
   State<_DetailsView> createState() => _DetailsViewState();
@@ -139,6 +149,24 @@ class _DetailsViewState extends State<_DetailsView> {
     return true;
   }
 
+  void _shareProduct() {
+    final product = widget.product;
+    final urlKey = product.urlKey ?? '';
+    final price =
+        '₹${_displayPrice % 1 == 0 ? _displayPrice.toStringAsFixed(0) : _displayPrice.toStringAsFixed(2)}';
+    final text = StringBuffer();
+    text.write('Check out *${product.name}* on Digital Darsi!\n');
+    text.write('Price: $price\n');
+    if ((product.shortDescription ?? '').isNotEmpty) {
+      final desc = _stripHtml(product.shortDescription!);
+      if (desc.isNotEmpty) text.write('\n$desc\n');
+    }
+    if (urlKey.isNotEmpty) {
+      text.write('\nhttps://digital-darsi-prod.web.app/product/$urlKey');
+    }
+    Share.share(text.toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
@@ -147,7 +175,7 @@ class _DetailsViewState extends State<_DetailsView> {
 
     return Column(
       children: [
-        _BackBar(title: product.name),
+        _BackBar(title: product.name, onShare: _shareProduct),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.only(bottom: 24),
@@ -162,6 +190,7 @@ class _DetailsViewState extends State<_DetailsView> {
                   discountPercent:
                       hasDiscount ? product.discountPercent : null,
                   inStock: product.inStock,
+                  themeColor: widget.themeColor,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -227,9 +256,13 @@ class _DetailsViewState extends State<_DetailsView> {
                         ),
                       ],
                       const SizedBox(height: 16),
-                      _PriceRow(
+                      _PriceAndCartRow(
                         product: product,
                         displayPrice: _displayPrice,
+                        themeColor: widget.themeColor,
+                        addToCartProductId: _addToCartProductId,
+                        enabled: _addToCartEnabled,
+                        selectedVariation: _selectedVariation,
                       ),
                       const SizedBox(height: 20),
                       _SectionDivider(),
@@ -274,16 +307,8 @@ class _DetailsViewState extends State<_DetailsView> {
                         const SizedBox(height: 22),
                         _SectionDivider(),
                         const SizedBox(height: 18),
-                        Text(
-                          'Reviews (${product.reviewsCount})',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textColor,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
+                        _ReviewsSectionHeader(product: product),
+                        const SizedBox(height: 12),
                         ...product.reviews.take(5).map(
                               (r) => _ReviewTile(review: r),
                             ),
@@ -310,13 +335,6 @@ class _DetailsViewState extends State<_DetailsView> {
               ],
             ),
           ),
-        ),
-        _BottomBar(
-          product: product,
-          displayPrice: _displayPrice,
-          addToCartProductId: _addToCartProductId,
-          enabled: _addToCartEnabled,
-          selectedVariation: _selectedVariation,
         ),
       ],
     );
@@ -462,12 +480,13 @@ String _stripHtml(String input) {
 
 class _BackBar extends StatelessWidget {
   final String title;
-  const _BackBar({Key? key, required this.title}) : super(key: key);
+  final VoidCallback? onShare;
+  const _BackBar({Key? key, required this.title, this.onShare}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       child: Row(
         children: [
           IconButton(
@@ -493,6 +512,17 @@ class _BackBar extends StatelessWidget {
               ),
             ),
           ),
+          if (onShare != null) ...[
+            const SizedBox(width: 6),
+            IconButton(
+              onPressed: onShare,
+              icon: const Icon(Icons.share_outlined, color: AppColors.textColor),
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.surfaceColor,
+                shape: const CircleBorder(),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -506,6 +536,7 @@ class _Gallery extends StatelessWidget {
   final ValueChanged<int> onPageChanged;
   final int? discountPercent;
   final bool inStock;
+  final Color themeColor;
 
   const _Gallery({
     Key? key,
@@ -515,6 +546,7 @@ class _Gallery extends StatelessWidget {
     required this.onPageChanged,
     required this.discountPercent,
     required this.inStock,
+    required this.themeColor,
   }) : super(key: key);
 
   @override
@@ -571,7 +603,7 @@ class _Gallery extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: AppColors.accentColor,
+                    color: themeColor,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -651,41 +683,47 @@ class _RatingChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = rating > 0 ? rating : 4.3;
+    final hasRating = rating > 0 && reviewsCount > 0;
     return Row(
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: AppColors.successColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.star_rounded,
-                  size: 13, color: AppColors.successColor),
-              const SizedBox(width: 3),
-              Text(
-                shown.toStringAsFixed(1),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.successColor,
+        if (hasRating) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.successColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.star_rounded,
+                    size: 13, color: AppColors.successColor),
+                const SizedBox(width: 3),
+                Text(
+                  rating.toStringAsFixed(1),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.successColor,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          reviewsCount > 0
-              ? '$reviewsCount ${reviewsCount == 1 ? 'review' : 'reviews'}'
-              : 'No reviews yet',
-          style: const TextStyle(
-            fontSize: 12,
-            color: AppColors.secondaryTextColor,
-            fontWeight: FontWeight.w500,
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Text(
+            reviewsCount > 0
+                ? '$reviewsCount ${reviewsCount == 1 ? 'rating' : 'ratings'}'
+                : 'No ratings yet',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.secondaryTextColor,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],
@@ -693,66 +731,178 @@ class _RatingChip extends StatelessWidget {
   }
 }
 
-class _PriceRow extends StatelessWidget {
+class _PriceAndCartRow extends StatelessWidget {
   final ProductDetailsModel product;
   final double displayPrice;
-  const _PriceRow({
+  final Color themeColor;
+  final int addToCartProductId;
+  final bool enabled;
+  final ProductVariation? selectedVariation;
+
+  const _PriceAndCartRow({
     Key? key,
     required this.product,
     required this.displayPrice,
+    required this.themeColor,
+    required this.addToCartProductId,
+    required this.enabled,
+    this.selectedVariation,
   }) : super(key: key);
+
+  void _onAdd(BuildContext context) {
+    final selected = <CartItemOption>[];
+    final v = selectedVariation;
+    if (v != null) {
+      final label = v.label.isNotEmpty ? v.label : 'Option';
+      final value = v.value.isNotEmpty ? v.value : v.label;
+      if (value.isNotEmpty) {
+        selected.add(CartItemOption(label: label, value: value));
+      }
+    }
+    context.read<CartBloc>().add(
+          CartItemAdded(
+            productId: addToCartProductId,
+            quantity: 1,
+            selectedOptions: selected,
+          ),
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Strike-through old price + discount badge are only meaningful when the
-    // displayed price actually came from the parent product's special-price
-    // discount. A variant-driven price has no comparable "MRP" so we hide
-    // those affordances.
     final showDiscount = product.oldPrice != null &&
         displayPrice == product.effectivePrice;
+
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          '₹${displayPrice.toStringAsFixed(0)}',
-          style: const TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textColor,
-            letterSpacing: -0.6,
+        // Price on the left
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showDiscount) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: themeColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '${product.discountPercent}% OFF',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: themeColor,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+              ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '₹${displayPrice.toStringAsFixed(0)}',
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textColor,
+                      letterSpacing: -0.6,
+                    ),
+                  ),
+                  if (showDiscount) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '₹${product.oldPrice!.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.tertiaryTextColor,
+                        decoration: TextDecoration.lineThrough,
+                        decorationColor: AppColors.tertiaryTextColor,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ),
         ),
-        if (showDiscount) ...[
-          const SizedBox(width: 10),
-          Text(
-            '₹${product.oldPrice!.toStringAsFixed(0)}',
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.tertiaryTextColor,
-              decoration: TextDecoration.lineThrough,
-              decorationColor: AppColors.tertiaryTextColor,
-            ),
+        const SizedBox(width: 12),
+        // Cart button / stepper on the right
+        SizedBox(
+          width: 148,
+          child: BlocBuilder<CartBloc, CartState>(
+            buildWhen: (p, c) {
+              final prevItem = _findCartItem(p.cart, addToCartProductId);
+              final currItem = _findCartItem(c.cart, addToCartProductId);
+              final prevQty = prevItem?.quantity ?? 0;
+              final currQty = currItem?.quantity ?? 0;
+              final wasAdding = p.addingProductId == addToCartProductId;
+              final isAdding = c.addingProductId == addToCartProductId;
+              return prevQty != currQty ||
+                  prevItem?.id != currItem?.id ||
+                  wasAdding != isAdding;
+            },
+            builder: (context, state) {
+              final item = _findCartItem(state.cart, addToCartProductId);
+              final isAdding = state.addingProductId == addToCartProductId;
+              if (item != null && !isAdding) {
+                return _BottomQuantityStepper(item: item);
+              }
+              final disabled = !enabled || isAdding;
+              return SizedBox(
+                height: 52,
+                child: Material(
+                  color: disabled ? AppColors.surfaceMuted : AppColors.textColor,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: disabled ? null : () => _onAdd(context),
+                    child: Center(
+                      child: isAdding
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_shopping_cart_rounded,
+                                  size: 16,
+                                  color: disabled
+                                      ? AppColors.tertiaryTextColor
+                                      : Colors.white,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  enabled ? 'Add to Cart' : 'Unavailable',
+                                  style: TextStyle(
+                                    color: disabled
+                                        ? AppColors.tertiaryTextColor
+                                        : Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          const SizedBox(width: 10),
-          Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.accentColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              '${product.discountPercent}% OFF',
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: AppColors.accentColor,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ),
-        ],
+        ),
       ],
     );
   }
@@ -823,12 +973,146 @@ class _SpecsTable extends StatelessWidget {
   }
 }
 
+class _ReviewsSectionHeader extends StatelessWidget {
+  final ProductDetailsModel product;
+  const _ReviewsSectionHeader({Key? key, required this.product}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final reviews = product.reviews;
+    final count = product.reviewsCount;
+    final avg = product.averageRating;
+
+    // Count per star (1-5)
+    final dist = List.filled(5, 0);
+    for (final r in reviews) {
+      final star = r.rating.round().clamp(1, 5);
+      dist[star - 1]++;
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Left: average + title
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Ratings & Reviews',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textColor,
+                letterSpacing: -0.2,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              avg.toStringAsFixed(1),
+              style: const TextStyle(
+                fontSize: 36,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textColor,
+                letterSpacing: -1,
+              ),
+            ),
+            Row(
+              children: List.generate(5, (i) {
+                final filled = i < avg.round();
+                return Icon(
+                  filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                  size: 14,
+                  color: filled
+                      ? const Color(0xFFF59E0B)
+                      : AppColors.tertiaryTextColor,
+                );
+              }),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$count ${count == 1 ? 'rating' : 'ratings'}',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.secondaryTextColor,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: 20),
+        // Right: distribution bars
+        Expanded(
+          child: Column(
+            children: List.generate(5, (i) {
+              final star = 5 - i;
+              final barCount = dist[star - 1];
+              final fraction = count > 0 ? barCount / count : 0.0;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Text(
+                      '$star',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.secondaryTextColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.star_rounded,
+                        size: 11, color: Color(0xFFF59E0B)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: fraction,
+                          minHeight: 6,
+                          backgroundColor: AppColors.dividerColor,
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 22,
+                      child: Text(
+                        '$barCount',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.secondaryTextColor,
+                        ),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ReviewTile extends StatelessWidget {
   final ProductReviewModel review;
   const _ReviewTile({Key? key, required this.review}) : super(key: key);
 
+  String _fmtDate(DateTime d) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${months[d.month - 1]} ${d.day}, ${d.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final starCount = review.rating.round().clamp(1, 5);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -841,36 +1125,49 @@ class _ReviewTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  review.name ?? 'Anonymous',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textColor,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      review.name ?? 'Anonymous',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textColor,
+                      ),
+                    ),
+                    if (review.createdAt != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        _fmtDate(review.createdAt!),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.tertiaryTextColor,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
+              // Star row
               Row(
-                children: [
-                  const Icon(Icons.star_rounded,
-                      size: 13, color: AppColors.successColor),
-                  const SizedBox(width: 2),
-                  Text(
-                    review.rating.toStringAsFixed(1),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.successColor,
-                    ),
-                  ),
-                ],
+                children: List.generate(5, (i) => Icon(
+                  i < starCount
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  size: 14,
+                  color: i < starCount
+                      ? const Color(0xFFF59E0B)
+                      : AppColors.tertiaryTextColor,
+                )),
               ),
             ],
           ),
           if ((review.title ?? '').isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               review.title!,
               style: const TextStyle(
@@ -980,171 +1277,6 @@ class _RelatedList extends StatelessWidget {
   }
 }
 
-class _BottomBar extends StatelessWidget {
-  final ProductDetailsModel product;
-  final double displayPrice;
-  final int addToCartProductId;
-  final bool enabled;
-  final ProductVariation? selectedVariation;
-
-  const _BottomBar({
-    Key? key,
-    required this.product,
-    required this.displayPrice,
-    required this.addToCartProductId,
-    required this.enabled,
-    this.selectedVariation,
-  }) : super(key: key);
-
-  void _onAdd(BuildContext context) {
-    // Carry the chosen variant attributes (and SKU when known) into the
-    // cart event — the backend's add-to-cart response strips these, so the
-    // cart row would otherwise have no way to surface which SKU was placed.
-    final selected = <CartItemOption>[];
-    final v = selectedVariation;
-    if (v != null) {
-      final label = v.label.isNotEmpty ? v.label : 'Option';
-      final value = v.value.isNotEmpty ? v.value : v.label;
-      if (value.isNotEmpty) {
-        selected.add(CartItemOption(label: label, value: value));
-      }
-    }
-    context.read<CartBloc>().add(
-          CartItemAdded(
-            productId: addToCartProductId,
-            quantity: 1,
-            selectedOptions: selected,
-          ),
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceColor,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 18,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Total price',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.secondaryTextColor,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    '₹${displayPrice.toStringAsFixed(0)}',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textColor,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 5,
-              child: BlocBuilder<CartBloc, CartState>(
-                buildWhen: (p, c) {
-                  final prevItem = _findCartItem(p.cart, addToCartProductId);
-                  final currItem = _findCartItem(c.cart, addToCartProductId);
-                  final prevQty = prevItem?.quantity ?? 0;
-                  final currQty = currItem?.quantity ?? 0;
-                  final wasAdding = p.addingProductId == addToCartProductId;
-                  final isAdding = c.addingProductId == addToCartProductId;
-                  return prevQty != currQty ||
-                      prevItem?.id != currItem?.id ||
-                      wasAdding != isAdding;
-                },
-                builder: (context, state) {
-                  final item = _findCartItem(state.cart, addToCartProductId);
-                  final isAdding =
-                      state.addingProductId == addToCartProductId;
-                  if (item != null && !isAdding) {
-                    return _BottomQuantityStepper(item: item);
-                  }
-                  final disabled = !enabled || isAdding;
-                  return SizedBox(
-                    height: 52,
-                    child: Material(
-                      color: disabled
-                          ? AppColors.surfaceMuted
-                          : AppColors.textColor,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: disabled ? null : () => _onAdd(context),
-                        child: Center(
-                          child: isAdding
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.add_shopping_cart_rounded,
-                                      size: 18,
-                                      color: disabled
-                                          ? AppColors.tertiaryTextColor
-                                          : Colors.white,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      enabled
-                                          ? 'ADD TO CART'
-                                          : 'UNAVAILABLE',
-                                      style: TextStyle(
-                                        color: disabled
-                                            ? AppColors.tertiaryTextColor
-                                            : Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.8,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _BottomQuantityStepper extends StatelessWidget {
   final CartItemModel item;
   const _BottomQuantityStepper({Key? key, required this.item})
@@ -1169,19 +1301,23 @@ class _BottomQuantityStepper extends StatelessWidget {
         color: AppColors.textColor,
         borderRadius: BorderRadius.circular(14),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             _StepperButton(
               icon: Icons.remove_rounded,
               onTap: () => _change(context, -1),
             ),
-            Text(
-              '${item.quantity} in cart',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.4,
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${item.quantity} in cart',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
+                ),
               ),
             ),
             _StepperButton(
