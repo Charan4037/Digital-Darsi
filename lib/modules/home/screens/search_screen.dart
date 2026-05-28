@@ -7,7 +7,7 @@ import '../../../data/api/api_service.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
-import 'home_screen.dart' show ProductRow, kInk, kMuted, kPageBg;
+import 'home_screen.dart' show ProductRow, kInk, kMuted, kPageBg, kEmeraldDark;
 
 /// Full-screen product search.
 ///
@@ -165,6 +165,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         child: Scaffold(
           backgroundColor: kPageBg,
+          resizeToAvoidBottomInset: false,
           appBar: _buildAppBar(context),
           body: _buildBody(),
         ),
@@ -174,7 +175,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   PreferredSizeWidget _buildAppBar(BuildContext context) {
     return AppBar(
-      backgroundColor: AppColors.primaryColor,
+      backgroundColor: kEmeraldDark,
       foregroundColor: Colors.white,
       elevation: 0,
       titleSpacing: 0,
@@ -301,7 +302,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildIdleState() {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -309,11 +310,11 @@ class _SearchScreenState extends State<SearchScreen> {
               width: 96,
               height: 96,
               decoration: BoxDecoration(
-                color: AppColors.accentColor.withValues(alpha: 0.08),
+                color: kEmeraldDark.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.search_rounded,
-                  size: 44, color: AppColors.accentColor),
+                  size: 44, color: kEmeraldDark),
             ),
             const SizedBox(height: 16),
             const Text(

@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'data/services/deep_link_service.dart';
 import 'data/services/policy_config_service.dart';
 import 'data/services/push_notification_service.dart';
 import 'modules/auth/screens/splash_screen.dart';
@@ -17,6 +18,7 @@ void main() async {
   // Load the saved language BEFORE any API calls can fire so the first
   // request already carries the correct Accept-Language header.
   await LocaleService.init();
+  await DeepLinkService.instance.init();
   // Hydrate cached policy URLs synchronously, then fire-and-forget a refresh
   // so a backend change propagates without blocking startup.
   PolicyConfigService.instance.load().then(

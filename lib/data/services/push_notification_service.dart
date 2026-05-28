@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_service.dart';
 import '../api/auth_storage.dart';
 import 'device_info_service.dart';
-import '../../utils/theme/app_colors.dart';
 
 /// Top-level handler for FCM messages received while the app is in the
 /// background or terminated. **Must** be a top-level (or static) function
@@ -143,106 +142,12 @@ class PushNotificationService {
         ?.createNotificationChannel(channel);
   }
 
-  /// Show an in-app rationale dialog explaining why we want notification
-  /// permission, then trigger the OS permission prompt if the user accepts.
-  /// Called once per install from the splash screen.
-  ///
-  /// We deliberately show the dialog *regardless* of the current OS auth
-  /// state — on Android < 13 (e.g. Redmi Note 5 Pro) the OS auto-reports
-  /// `authorized` and would otherwise skip the dialog entirely, leaving
-  /// the user with no idea what notifications they're about to receive.
+  /// Request OS notification permission once per install.
+  /// Called from the splash screen — the OS dialog is the only prompt shown.
   Future<void> requestPermissionWithRationale(BuildContext context) async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_permissionAskedKey) == true) return;
-    if (!context.mounted) return;
-
-    final allow = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: AppColors.primaryColor,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.notifications_rounded,
-                  color: Colors.white,
-                  size: 30,
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Stay in the loop',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textColor,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Get notified about your orders,\ndelivery updates, and offers.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: AppColors.secondaryTextColor,
-                ),
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryColor,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    'Allow notifications',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.tertiaryTextColor,
-                ),
-                child: const Text(
-                  'Not now',
-                  style: TextStyle(fontSize: 13),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    // Whatever the user picked, mark prompted=true so we don't re-pester.
     await prefs.setBool(_permissionAskedKey, true);
-
-    if (allow != true) {
-      debugPrint('[Push] User declined notification rationale.');
-      return;
-    }
 
     try {
       final settings = await FirebaseMessaging.instance.requestPermission(

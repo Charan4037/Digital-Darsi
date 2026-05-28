@@ -74,6 +74,7 @@ class _CheckoutView extends StatelessWidget {
       },
       child: Scaffold(
       backgroundColor: kPageBg,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -591,9 +592,10 @@ class _AddressFormStep extends StatelessWidget {
     final submitLabel = _canReturnToPicker
         ? 'Use this address & continue'
         : 'Continue to Shipping';
+    final keyboardInset = MediaQuery.of(context).viewInsets.bottom;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + keyboardInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

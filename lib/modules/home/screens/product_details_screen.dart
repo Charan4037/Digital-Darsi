@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
@@ -148,6 +149,24 @@ class _DetailsViewState extends State<_DetailsView> {
     return true;
   }
 
+  void _shareProduct() {
+    final product = widget.product;
+    final urlKey = product.urlKey ?? '';
+    final price =
+        '₹${_displayPrice % 1 == 0 ? _displayPrice.toStringAsFixed(0) : _displayPrice.toStringAsFixed(2)}';
+    final text = StringBuffer();
+    text.write('Check out *${product.name}* on Digital Darsi!\n');
+    text.write('Price: $price\n');
+    if ((product.shortDescription ?? '').isNotEmpty) {
+      final desc = _stripHtml(product.shortDescription!);
+      if (desc.isNotEmpty) text.write('\n$desc\n');
+    }
+    if (urlKey.isNotEmpty) {
+      text.write('\nhttps://digital-darsi-prod.web.app/product/$urlKey');
+    }
+    Share.share(text.toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
@@ -156,7 +175,7 @@ class _DetailsViewState extends State<_DetailsView> {
 
     return Column(
       children: [
-        _BackBar(title: product.name),
+        _BackBar(title: product.name, onShare: _shareProduct),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.only(bottom: 24),
@@ -288,16 +307,8 @@ class _DetailsViewState extends State<_DetailsView> {
                         const SizedBox(height: 22),
                         _SectionDivider(),
                         const SizedBox(height: 18),
-                        Text(
-                          'Reviews (${product.reviewsCount})',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textColor,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
+                        _ReviewsSectionHeader(product: product),
+                        const SizedBox(height: 12),
                         ...product.reviews.take(5).map(
                               (r) => _ReviewTile(review: r),
                             ),
@@ -469,12 +480,13 @@ String _stripHtml(String input) {
 
 class _BackBar extends StatelessWidget {
   final String title;
-  const _BackBar({Key? key, required this.title}) : super(key: key);
+  final VoidCallback? onShare;
+  const _BackBar({Key? key, required this.title, this.onShare}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       child: Row(
         children: [
           IconButton(
@@ -500,6 +512,17 @@ class _BackBar extends StatelessWidget {
               ),
             ),
           ),
+          if (onShare != null) ...[
+            const SizedBox(width: 6),
+            IconButton(
+              onPressed: onShare,
+              icon: const Icon(Icons.share_outlined, color: AppColors.textColor),
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.surfaceColor,
+                shape: const CircleBorder(),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -660,38 +683,40 @@ class _RatingChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shown = rating > 0 ? rating : 4.3;
+    final hasRating = rating > 0 && reviewsCount > 0;
     return Row(
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: AppColors.successColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.star_rounded,
-                  size: 13, color: AppColors.successColor),
-              const SizedBox(width: 3),
-              Text(
-                shown.toStringAsFixed(1),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.successColor,
+        if (hasRating) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.successColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.star_rounded,
+                    size: 13, color: AppColors.successColor),
+                const SizedBox(width: 3),
+                Text(
+                  rating.toStringAsFixed(1),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.successColor,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
+          const SizedBox(width: 8),
+        ],
         Flexible(
           child: Text(
             reviewsCount > 0
-                ? '$reviewsCount ${reviewsCount == 1 ? 'review' : 'reviews'}'
-                : 'No reviews yet',
+                ? '$reviewsCount ${reviewsCount == 1 ? 'rating' : 'ratings'}'
+                : 'No ratings yet',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
@@ -948,12 +973,146 @@ class _SpecsTable extends StatelessWidget {
   }
 }
 
+class _ReviewsSectionHeader extends StatelessWidget {
+  final ProductDetailsModel product;
+  const _ReviewsSectionHeader({Key? key, required this.product}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final reviews = product.reviews;
+    final count = product.reviewsCount;
+    final avg = product.averageRating;
+
+    // Count per star (1-5)
+    final dist = List.filled(5, 0);
+    for (final r in reviews) {
+      final star = r.rating.round().clamp(1, 5);
+      dist[star - 1]++;
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Left: average + title
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Ratings & Reviews',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textColor,
+                letterSpacing: -0.2,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              avg.toStringAsFixed(1),
+              style: const TextStyle(
+                fontSize: 36,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textColor,
+                letterSpacing: -1,
+              ),
+            ),
+            Row(
+              children: List.generate(5, (i) {
+                final filled = i < avg.round();
+                return Icon(
+                  filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                  size: 14,
+                  color: filled
+                      ? const Color(0xFFF59E0B)
+                      : AppColors.tertiaryTextColor,
+                );
+              }),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$count ${count == 1 ? 'rating' : 'ratings'}',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.secondaryTextColor,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: 20),
+        // Right: distribution bars
+        Expanded(
+          child: Column(
+            children: List.generate(5, (i) {
+              final star = 5 - i;
+              final barCount = dist[star - 1];
+              final fraction = count > 0 ? barCount / count : 0.0;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Text(
+                      '$star',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.secondaryTextColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.star_rounded,
+                        size: 11, color: Color(0xFFF59E0B)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: fraction,
+                          minHeight: 6,
+                          backgroundColor: AppColors.dividerColor,
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFFF59E0B),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 22,
+                      child: Text(
+                        '$barCount',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.secondaryTextColor,
+                        ),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ReviewTile extends StatelessWidget {
   final ProductReviewModel review;
   const _ReviewTile({Key? key, required this.review}) : super(key: key);
 
+  String _fmtDate(DateTime d) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${months[d.month - 1]} ${d.day}, ${d.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final starCount = review.rating.round().clamp(1, 5);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -966,36 +1125,49 @@ class _ReviewTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  review.name ?? 'Anonymous',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textColor,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      review.name ?? 'Anonymous',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textColor,
+                      ),
+                    ),
+                    if (review.createdAt != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        _fmtDate(review.createdAt!),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.tertiaryTextColor,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
+              // Star row
               Row(
-                children: [
-                  const Icon(Icons.star_rounded,
-                      size: 13, color: AppColors.successColor),
-                  const SizedBox(width: 2),
-                  Text(
-                    review.rating.toStringAsFixed(1),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.successColor,
-                    ),
-                  ),
-                ],
+                children: List.generate(5, (i) => Icon(
+                  i < starCount
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  size: 14,
+                  color: i < starCount
+                      ? const Color(0xFFF59E0B)
+                      : AppColors.tertiaryTextColor,
+                )),
               ),
             ],
           ),
           if ((review.title ?? '').isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               review.title!,
               style: const TextStyle(

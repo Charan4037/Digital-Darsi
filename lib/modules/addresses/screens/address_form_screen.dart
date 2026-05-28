@@ -61,8 +61,11 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom +
+        MediaQuery.of(context).padding.bottom;
     return Scaffold(
       backgroundColor: kPageBg,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -77,8 +80,9 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
         ),
       ),
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + bottomInset),
           child: AddressFormWidget(
             initial: widget.initial,
             submitLabel: _isEdit ? 'Save Changes' : 'Save Address',

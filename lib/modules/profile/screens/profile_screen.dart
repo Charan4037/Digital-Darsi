@@ -48,10 +48,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final prefs = await SharedPreferences.getInstance();
       final packageInfo = await PackageInfo.fromPlatform();
       final isLoggedIn = prefs.getBool('is_logged_in') ?? false;
+      final isGuest = prefs.getBool('is_guest') ?? false;
       final imagePath = prefs.getString('profile_image');
       final appVersion = 'v${packageInfo.version} (${packageInfo.buildNumber})';
 
-      if (isLoggedIn) {
+      if (isLoggedIn && !isGuest) {
         final profile = await ApiService().getCustomerProfile();
         if (!mounted) return;
         setState(() {
@@ -141,8 +142,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await prefs.clear();
 
       if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
         MaterialPageRoute(builder: (context) => const LoginScreen()),
         (route) => false,
       );
@@ -178,9 +178,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       return _buildGuestView();
     }
 
-    return Scaffold(
-      backgroundColor: kPageBg,
-      body: ValueListenableBuilder<String>(
+    return ColoredBox(
+      color: kPageBg,
+      child: ValueListenableBuilder<String>(
         valueListenable: LocaleService.notifier,
         builder: (context, currentLang, _) {
           return SafeArea(
@@ -528,9 +528,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildGuestView() {
-    return Scaffold(
-      backgroundColor: kPageBg,
-      body: SafeArea(
+    return ColoredBox(
+      color: kPageBg,
+      child: SafeArea(
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -618,6 +618,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
               ),
+              Card(
+                color: Colors.white,
+                elevation: 1,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: _buildStandardRow(
+                  title: 'Help & Support',
+                  icon: Icons.help_outline_rounded,
+                  onTap: () => Navigator.of(context, rootNavigator: true).push(
+                    MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
               _buildVersionFooter(),
               const SizedBox(height: 8),
             ],

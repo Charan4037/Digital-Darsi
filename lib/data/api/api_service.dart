@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/constants/api_config.dart';
@@ -154,6 +156,22 @@ class ApiService {
   String _truncate(String s, [int max = 4000]) =>
       s.length <= max ? s : '${s.substring(0, max)}... (+${s.length - max})';
 
+  /// Shows a generic "Something went wrong" toast for unexpected HTTP errors.
+  /// Skips 2xx/3xx (success), 401 (handled by auth retry), and 404 (used as
+  /// a silent "not found" sentinel by optional endpoints like banners).
+  void _maybeShowErrorToast(http.Response response) {
+    final code = response.statusCode;
+    if (code < 400 || code == 401 || code == 404) return;
+    Fluttertoast.showToast(
+      msg: 'Something went wrong, please try again later.!',
+      toastLength: Toast.LENGTH_LONG,
+      gravity: ToastGravity.BOTTOM,
+      backgroundColor: const Color(0xFFD32F2F),
+      textColor: const Color(0xFFFFFFFF),
+      fontSize: 14.0,
+    );
+  }
+
   /// Authenticated GET. Attaches `Authorization: Bearer <accessToken>`
   /// when a token is stored, and silently retries once after refreshing
   /// if the server replies 401 (or sets `Token-Expired: true`).
@@ -165,14 +183,16 @@ class ApiService {
     debugPrint('[API] --> GET $url');
     _logHeaders(base);
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .get(Uri.parse(url), headers: merged)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR GET $url -> $e');
       rethrow;
@@ -193,14 +213,16 @@ class ApiService {
       debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .post(Uri.parse(url), headers: merged, body: encoded)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR POST $url -> $e');
       rethrow;
@@ -222,14 +244,16 @@ class ApiService {
       debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .put(Uri.parse(url), headers: merged, body: encoded)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR PUT $url -> $e');
       rethrow;
@@ -245,14 +269,16 @@ class ApiService {
     debugPrint('[API] --> DELETE $url');
     _logHeaders(base);
     try {
-      return await auth.authenticatedRequest((authHeaders) async {
+      final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
-        final response = await _client
+        final r = await _client
             .delete(Uri.parse(url), headers: merged)
             .timeout(const Duration(seconds: 15));
-        _logResponse(response);
-        return response;
+        _logResponse(r);
+        return r;
       });
+      _maybeShowErrorToast(response);
+      return response;
     } catch (e) {
       debugPrint('[API] !! ERROR DELETE $url -> $e');
       rethrow;
@@ -1421,6 +1447,7 @@ class ApiService {
           .whereType<Map<String, dynamic>>()
           .map((i) => OrderHistoryItem(
                 id: (i['id'] as num?)?.toInt(),
+                productId: (i['product_id'] as num?)?.toInt(),
                 name: i['name'] as String? ?? '',
                 quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
                 price: (i['price'] as num?)?.toDouble() ?? 0,
@@ -1579,9 +1606,91 @@ class ApiService {
       final msg = (first is Map && first['message'] is String)
           ? first['message'] as String
           : 'GraphQL error';
+      Fluttertoast.showToast(
+        msg: 'Something went wrong, please try again later.!',
+        toastLength: Toast.LENGTH_LONG,
+        gravity: ToastGravity.BOTTOM,
+        backgroundColor: const Color(0xFFD32F2F),
+        textColor: const Color(0xFFFFFFFF),
+        fontSize: 14.0,
+      );
       throw Exception(msg);
     }
     return json;
+  }
+
+  // ===========================================================================
+  // REVIEW APIs
+  // ===========================================================================
+
+  /// Check if the authenticated customer can review a product.
+  /// Returns [ReviewEligibility] with canReview, alreadyReviewed flags.
+  /// Returns null when unauthenticated.
+  Future<ReviewEligibility?> checkReviewEligibility(int productId) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/reviews/eligibility?productId=$productId',
+      );
+      if (response.statusCode == 401 || response.statusCode == 403) return null;
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        return ReviewEligibility.fromJson(json);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] checkReviewEligibility error: $e');
+      return null;
+    }
+  }
+
+  /// Submit a product review for a product the customer has purchased and received.
+  /// Throws on failure (e.g. already reviewed, no completed order, server error).
+  Future<void> submitProductReview({
+    required int productId,
+    required int rating,
+    String? title,
+    String? comment,
+    String? name,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/shop/reviews',
+      body: {
+        'productId': productId,
+        'rating': rating,
+        if (title != null && title.isNotEmpty) 'title': title,
+        if (comment != null && comment.isNotEmpty) 'comment': comment,
+        if (name != null && name.isNotEmpty) 'name': name,
+      },
+    );
+    if (response.statusCode == 409) {
+      throw const AlreadyReviewedException();
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to submit review (${response.statusCode})',
+      );
+    }
+  }
+
+  /// Fetch all approved reviews for a product by its numeric ID.
+  Future<List<ProductReviewModel>> getProductReviews(int productId) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/reviews?product_id=$productId',
+      );
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list = decoded is List ? decoded : const [];
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(ProductReviewModel.fromJson)
+            .toList();
+      }
+      return const [];
+    } catch (e) {
+      debugPrint('[API] getProductReviews error: $e');
+      return const [];
+    }
   }
 
   Future<CartMutationResult> _parseCartMutation(
@@ -1636,4 +1745,37 @@ class ApiService {
         '$fallbackError (${response.statusCode})';
     throw Exception(message);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Review-related value types
+// ---------------------------------------------------------------------------
+
+class ReviewEligibility {
+  final bool canReview;
+  final bool alreadyReviewed;
+  final int? existingReviewId;
+  final bool hasCompletedOrder;
+
+  const ReviewEligibility({
+    required this.canReview,
+    required this.alreadyReviewed,
+    this.existingReviewId,
+    required this.hasCompletedOrder,
+  });
+
+  factory ReviewEligibility.fromJson(Map<String, dynamic> json) {
+    return ReviewEligibility(
+      canReview: json['canReview'] as bool? ?? false,
+      alreadyReviewed: json['alreadyReviewed'] as bool? ?? false,
+      existingReviewId: (json['existingReviewId'] as num?)?.toInt(),
+      hasCompletedOrder: json['hasCompletedOrder'] as bool? ?? false,
+    );
+  }
+}
+
+class AlreadyReviewedException implements Exception {
+  const AlreadyReviewedException();
+  @override
+  String toString() => 'You have already reviewed this product.';
 }

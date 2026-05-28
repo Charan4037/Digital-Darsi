@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/services/deep_link_service.dart';
 import '../../../data/models/banner_model.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/category_model.dart';
@@ -62,6 +63,34 @@ class _HomeScreenState extends State<HomeScreen> {
     3,
     (_) => GlobalKey<NavigatorState>(),
   );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = DeepLinkService.instance.pendingUrlKey;
+      if (pending != null) {
+        DeepLinkService.instance.clearPending();
+        _openProductFromDeepLink(pending);
+      }
+    });
+    DeepLinkService.instance.startListening(_openProductFromDeepLink);
+  }
+
+  @override
+  void dispose() {
+    DeepLinkService.instance.stopListening();
+    super.dispose();
+  }
+
+  void _openProductFromDeepLink(String urlKey) {
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => ProductDetailsScreen(urlKey: urlKey),
+      ),
+    );
+  }
 
   int _navToStack(int navIndex) => navIndex == 3 ? 2 : navIndex;
 
@@ -1063,6 +1092,8 @@ class _HomePageState extends State<_HomePage> {
         children: [
           Text(
             _selectedCategoryName ?? Loc.get('just_for_you'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w900,

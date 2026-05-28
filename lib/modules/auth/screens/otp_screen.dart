@@ -173,23 +173,22 @@ class _OTPScreenState extends State<OTPScreen> {
 
       if (!mounted) return;
       CoreUtils.showSnackBar(context, StringConstants.otpVerified);
-      Navigator.pushAndRemoveUntil(
-        context,
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const HomeScreen()),
         (route) => false,
       );
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      // 'invalid-verification-code' is what we want to surface most often.
-      final msg = e.code == 'invalid-verification-code'
-          ? StringConstants.invalidOTP
-          : (e.message ?? 'Verification failed. Please try again.');
-      CoreUtils.showSnackBar(context, msg);
+      if (e.code == 'invalid-verification-code') {
+        CoreUtils.showSnackBar(context, StringConstants.invalidOTP);
+      } else {
+        CoreUtils.showErrorToast();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      CoreUtils.showSnackBar(context, e.toString());
+      CoreUtils.showErrorToast();
     }
   }
 
@@ -208,10 +207,7 @@ class _OTPScreenState extends State<OTPScreen> {
         verificationFailed: (e) {
           if (!mounted) return;
           setState(() => _isLoading = false);
-          CoreUtils.showSnackBar(
-            context,
-            e.message ?? 'Failed to resend OTP.',
-          );
+          CoreUtils.showErrorToast();
         },
         codeSent: (verificationId, resendToken) {
           if (!mounted) return;
@@ -229,7 +225,7 @@ class _OTPScreenState extends State<OTPScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      CoreUtils.showSnackBar(context, 'Could not resend OTP: $e');
+      CoreUtils.showErrorToast();
     }
   }
 
@@ -257,6 +253,7 @@ class _OTPScreenState extends State<OTPScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -266,10 +263,13 @@ class _OTPScreenState extends State<OTPScreen> {
         ),
       ),
       body: SafeArea(
+        bottom: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final bottomInset = MediaQuery.of(context).viewInsets.bottom +
+                MediaQuery.of(context).padding.bottom;
             return SingleChildScrollView(
-              padding: const EdgeInsets.all(24.0),
+              padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   minHeight: constraints.maxHeight - 48,

@@ -5,6 +5,7 @@ import '../../../data/api/api_service.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
+import 'rate_order_screen.dart';
 
 /// Full details for a single order. When the order was loaded from the API
 /// list endpoint its items list is empty (the list API omits items for
@@ -144,10 +145,35 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _sectionTitle('Order Summary'),
             const SizedBox(height: 8),
             _summaryCard(),
+            if (_isCompleted && _order.items.isNotEmpty && !_loadingItems) ...[
+              const SizedBox(height: 20),
+              _RateProductsButton(
+                onTap: () async {
+                  final rated = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) => RateOrderScreen(order: _order),
+                    ),
+                  );
+                  if (rated == true && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Reviews submitted! Thank you.'),
+                        backgroundColor: AppColors.successColor,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  bool get _isCompleted {
+    final s = _order.status.toLowerCase();
+    return s == 'completed' || s == 'complete' || s == 'delivered';
   }
 
   Widget _headerCard() {
@@ -573,6 +599,43 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RateProductsButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _RateProductsButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.primaryColor,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 15),
+          alignment: Alignment.center,
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.star_rate_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Rate Your Products',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
