@@ -50,6 +50,11 @@ class ApiService {
   final http.Client _client = http.Client();
   String? _cartToken;
 
+  // Deduplicates concurrent getMainCategories calls. Both _HomePage and
+  // _CategoriesPage are alive simultaneously in IndexedStack and call this
+  // on initState — without deduplication they fire two identical requests.
+  Future<List<CategoryModel>>? _mainCategoriesFuture;
+
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -107,6 +112,7 @@ class ApiService {
   }
 
   void _logHeaders(Map<String, String> headers) {
+    if (!kDebugMode) return;
     final filtered = Map<String, String>.from(headers)
       ..remove('Content-Type')
       ..remove('Accept');
@@ -123,6 +129,7 @@ class ApiService {
   static const int _kMaxBodyLogChars = 2000;
 
   void _logResponse(http.Response response) {
+    if (!kDebugMode) return;
     debugPrint('[API] <-- ${response.statusCode} ${response.request?.url}');
     if (response.headers.isNotEmpty) {
       debugPrint('[API] <-- Headers: ${response.headers}');
@@ -147,6 +154,7 @@ class ApiService {
   /// Android's logcat / Flutter's debugPrint drops characters past ~1000 per
   /// line, so we split long strings ourselves to see the whole payload.
   void _logChunked(String s, {int chunk = 900}) {
+    if (!kDebugMode) return;
     for (var i = 0; i < s.length; i += chunk) {
       final end = (i + chunk < s.length) ? i + chunk : s.length;
       debugPrint('[API]   ${s.substring(i, end)}');
@@ -180,8 +188,10 @@ class ApiService {
   /// the Bearer header is harmless on anonymous routes.
   Future<http.Response> _get(String url, {Map<String, String>? headers}) async {
     final base = headers ?? _headers;
-    debugPrint('[API] --> GET $url');
-    _logHeaders(base);
+    if (kDebugMode) {
+      debugPrint('[API] --> GET $url');
+      _logHeaders(base);
+    }
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
@@ -207,10 +217,10 @@ class ApiService {
   }) async {
     final base = headers ?? _headers;
     final encoded = body == null ? null : jsonEncode(body);
-    debugPrint('[API] --> POST $url');
-    _logHeaders(base);
-    if (encoded != null) {
-      debugPrint('[API] --> Body: ${_truncate(encoded)}');
+    if (kDebugMode) {
+      debugPrint('[API] --> POST $url');
+      _logHeaders(base);
+      if (encoded != null) debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
@@ -238,10 +248,10 @@ class ApiService {
   }) async {
     final base = headers ?? _headers;
     final encoded = body == null ? null : jsonEncode(body);
-    debugPrint('[API] --> PUT $url');
-    _logHeaders(base);
-    if (encoded != null) {
-      debugPrint('[API] --> Body: ${_truncate(encoded)}');
+    if (kDebugMode) {
+      debugPrint('[API] --> PUT $url');
+      _logHeaders(base);
+      if (encoded != null) debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
@@ -266,8 +276,10 @@ class ApiService {
     Map<String, String>? headers,
   }) async {
     final base = headers ?? _headers;
-    debugPrint('[API] --> DELETE $url');
-    _logHeaders(base);
+    if (kDebugMode) {
+      debugPrint('[API] --> DELETE $url');
+      _logHeaders(base);
+    }
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
@@ -285,19 +297,35 @@ class ApiService {
     }
   }
 
-  /// Get the 4 main store categories (Build Store, Food Store, etc.)
-  Future<List<CategoryModel>> getMainCategories() async {
-    final response = await _get('$baseUrl/api/v1/categories/main');
+  /// Get the 4 main store categories (Build Store, Food Store, etc.).
+  /// Concurrent callers share the same in-flight request — call
+  /// [invalidateMainCategories] before this to force a fresh fetch.
+  Future<List<CategoryModel>> getMainCategories() {
+    _mainCategoriesFuture ??= _fetchMainCategories();
+    return _mainCategoriesFuture!;
+  }
 
-    if (response.statusCode == 200) {
-      final json = jsonDecode(response.body) as Map<String, dynamic>;
-      final data = json['data'] as List<dynamic>;
-      debugPrint('[API] Loaded ${data.length} main categories');
-      return data
-          .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
-          .toList();
+  /// Clears the cached main-categories future so the next call re-fetches.
+  /// Call this before pull-to-refresh or locale changes.
+  void invalidateMainCategories() => _mainCategoriesFuture = null;
+
+  Future<List<CategoryModel>> _fetchMainCategories() async {
+    try {
+      final response = await _get('$baseUrl/api/v1/categories/main');
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = json['data'] as List<dynamic>;
+        final categories = data
+            .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+        if (kDebugMode) debugPrint('[API] Loaded ${categories.length} main categories');
+        return categories;
+      }
+      throw Exception('Failed to load main categories: ${response.statusCode}');
+    } catch (e) {
+      _mainCategoriesFuture = null; // allow retry on error
+      rethrow;
     }
-    throw Exception('Failed to load main categories: ${response.statusCode}');
   }
 
   /// Get subcategories of a given category
@@ -1706,10 +1734,7 @@ class ApiService {
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      // Dump top-level and data keys so we can discover any session/token
-      // field the server returns (debugPrint truncates long lines, so the
-      // raw Body log often hides fields near the end).
-      if (json != null) {
+      if (kDebugMode && json != null) {
         debugPrint('[API] Mutation JSON keys: ${json.keys.toList()}');
         final data = json['data'];
         if (data is Map<String, dynamic>) {

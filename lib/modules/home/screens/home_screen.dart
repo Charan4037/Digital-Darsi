@@ -482,6 +482,7 @@ class _HomePageState extends State<_HomePage> {
 
   void _onLocaleChanged() {
     if (!mounted) return;
+    _api.invalidateMainCategories();
     _loadMainCategories();
   }
 
@@ -551,6 +552,7 @@ class _HomePageState extends State<_HomePage> {
   }
 
   Future<void> _loadMainCategories() async {
+    _api.invalidateMainCategories();
     setState(() {
       _loadingCategories = true;
       _categoryError = null;
@@ -745,7 +747,8 @@ class _HomePageState extends State<_HomePage> {
                       ),
                       const SliverToBoxAdapter(child: SizedBox(height: 20)),
                     ],
-                    SliverToBoxAdapter(child: _buildProductsSection()),
+                    SliverToBoxAdapter(child: _buildProductsSectionHeader()),
+                    ..._buildProductsSliver(),
                     if (_loadingMoreProducts)
                       SliverToBoxAdapter(
                         child: Padding(
@@ -1084,9 +1087,10 @@ class _HomePageState extends State<_HomePage> {
   }
 
   // ── PRODUCTS SECTION ────────────────────────────────────────────
-  Widget _buildProductsSection() {
+
+  Widget _buildProductsSectionHeader() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1112,37 +1116,65 @@ class _HomePageState extends State<_HomePage> {
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 16),
-          if (_loadingProducts)
-            const ProductGridShimmer(itemCount: 4)
-          else if (_productError != null)
-            SizedBox(
-              height: 340,
-              child: ErrorStateView(
-                message: 'We couldn\'t load products right now.',
-                onRetry: () {
-                  if (_mainCategories.isEmpty) return;
-                  final storeId =
-                      _mainCategories[_selectedMainCategoryIndex].id;
-                  _loadProducts(_selectedCategoryId ?? storeId);
-                },
-              ),
-            )
-          else if (_products.isEmpty)
-            const SizedBox(
-              height: 280,
-              child: EmptyStateView(
-                icon: Icons.inventory_2_outlined,
-                title: 'No products yet',
-                message: 'Check back soon for new arrivals in this store.',
-              ),
-            )
-          else
-            for (var rowIdx = 0;
-                rowIdx < ((_products.length + 1) ~/ 2);
-                rowIdx++) ...[
-              if (rowIdx > 0) const SizedBox(height: 16),
-              ProductRow(
+        ],
+      ),
+    );
+  }
+
+  // Returns slivers for the product grid so items are built lazily as the
+  // user scrolls rather than all 20 at once (which was causing 60+ frame skips).
+  List<Widget> _buildProductsSliver() {
+    if (_loadingProducts) {
+      return [
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: ProductGridShimmer(itemCount: 4),
+          ),
+        ),
+      ];
+    }
+    if (_productError != null) {
+      return [
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 340,
+            child: ErrorStateView(
+              message: 'We couldn\'t load products right now.',
+              onRetry: () {
+                if (_mainCategories.isEmpty) return;
+                final storeId = _mainCategories[_selectedMainCategoryIndex].id;
+                _loadProducts(_selectedCategoryId ?? storeId);
+              },
+            ),
+          ),
+        ),
+      ];
+    }
+    if (_products.isEmpty) {
+      return [
+        const SliverToBoxAdapter(
+          child: SizedBox(
+            height: 280,
+            child: EmptyStateView(
+              icon: Icons.inventory_2_outlined,
+              title: 'No products yet',
+              message: 'Check back soon for new arrivals in this store.',
+            ),
+          ),
+        ),
+      ];
+    }
+    final rowCount = (_products.length + 1) ~/ 2;
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverList.builder(
+          itemCount: rowCount,
+          itemBuilder: (context, rowIdx) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: rowIdx < rowCount - 1 ? 16.0 : 0),
+              child: ProductRow(
                 left: _products[rowIdx * 2],
                 right: rowIdx * 2 + 1 < _products.length
                     ? _products[rowIdx * 2 + 1]
@@ -1150,10 +1182,11 @@ class _HomePageState extends State<_HomePage> {
                 themeColor: _currentThemeColor,
                 accentColor: _currentAccentColor,
               ),
-            ],
-        ],
+            );
+          },
+        ),
       ),
-    );
+    ];
   }
 }
 
