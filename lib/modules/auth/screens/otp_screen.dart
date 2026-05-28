@@ -10,7 +10,9 @@ import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../checkout/screens/checkout_screen.dart';
 import '../../home/screens/home_screen.dart';
+import 'profile_completion_screen.dart';
 
 /// OTP verification screen.
 ///
@@ -30,6 +32,7 @@ class OTPScreen extends StatefulWidget {
   final String verificationId;
   final int? resendToken;
   final PhoneAuthCredential? autoCredential;
+  final bool fromCart;
 
   const OTPScreen({
     Key? key,
@@ -37,6 +40,7 @@ class OTPScreen extends StatefulWidget {
     required this.verificationId,
     this.resendToken,
     this.autoCredential,
+    this.fromCart = false,
   }) : super(key: key);
 
   @override
@@ -163,20 +167,39 @@ class _OTPScreenState extends State<OTPScreen> {
       await prefs.setString('mobile_number', widget.mobileNumber);
 
       // Now that the JWT is stored, register the FCM token so order-placed
-      // and promotional pushes can target this device. We AWAIT this so
-      // a silent failure shows up in logs (and so subsequent screens that
-      // depend on push working can rely on the registration being done).
-      // The call has its own retries for the case where FCM hasn't
-      // produced a token yet on a fresh install.
+      // and promotional pushes can target this device.
       final pushOk = await PushNotificationService.instance.registerWithBackend(force: true);
       debugPrint('[OTP] FCM register result: $pushOk');
 
       if (!mounted) return;
       CoreUtils.showSnackBar(context, StringConstants.otpVerified);
-      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-        (route) => false,
-      );
+
+      // New user (or existing user with no name on file) → profile completion.
+      final needsProfile = result.isNewUser ||
+          (result.name == null || result.name!.trim().isEmpty);
+
+      if (needsProfile) {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) => ProfileCompletionScreen(fromCart: widget.fromCart),
+          ),
+          (route) => false,
+        );
+        return;
+      }
+
+      // Existing user with a complete profile.
+      if (widget.fromCart) {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const CheckoutScreen()),
+          (route) => false,
+        );
+      } else {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const HomeScreen()),
+          (route) => false,
+        );
+      }
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);

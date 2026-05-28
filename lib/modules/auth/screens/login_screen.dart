@@ -12,7 +12,9 @@ import '../../legal/screens/policy_webview_screen.dart';
 import 'otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({Key? key}) : super(key: key);
+  final bool fromCart;
+
+  const LoginScreen({Key? key, this.fromCart = false}) : super(key: key);
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -93,6 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 mobileNumber: number,
                 verificationId: '',
                 autoCredential: credential,
+                fromCart: widget.fromCart,
               ),
             ),
           );
@@ -112,6 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 mobileNumber: number,
                 verificationId: verificationId,
                 resendToken: resendToken,
+                fromCart: widget.fromCart,
               ),
             ),
           );

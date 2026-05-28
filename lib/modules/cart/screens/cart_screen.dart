@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../auth/screens/profile_completion_screen.dart';
+import '../../auth/widgets/login_bottom_sheet.dart';
 import '../../checkout/screens/checkout_screen.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kEmeraldDark, kPageBg, kInk, kCardBorder, kEyebrow,
@@ -323,7 +327,57 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
-  void _openCheckout(BuildContext context) {
+  Future<void> _openCheckout(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    final isGuest = prefs.getBool('is_guest') ?? true;
+
+    if (!context.mounted) return;
+
+    if (isGuest) {
+      // Capture guest cart ID before login so we can merge it after auth.
+      final guestCartId = context.read<CartBloc>().state.cart?.id;
+
+      final result = await showModalBottomSheet<LoginBottomSheetResult>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) => const LoginBottomSheet(),
+      );
+
+      if (result == null) return; // user dismissed without logging in
+      if (!context.mounted) return;
+
+      // Merge the guest cart into the authenticated customer's cart so items
+      // added before login are not lost.
+      if (guestCartId != null) {
+        try {
+          await ApiService().mergeCart(guestCartId);
+        } catch (e) {
+          debugPrint('[Cart] guest cart merge failed: $e');
+        }
+        if (context.mounted) {
+          context.read<CartBloc>().add(const CartLoadRequested());
+        }
+      }
+
+      if (!context.mounted) return;
+
+      if (result.needsProfileCompletion) {
+        // New user — collect profile details first, then go to checkout.
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const ProfileCompletionScreen(fromCart: true),
+          ),
+        );
+        return;
+      }
+      // Existing user — fall through to checkout.
+    }
+
+    if (!context.mounted) return;
     final cartBloc = context.read<CartBloc>();
     Navigator.of(context).push(
       MaterialPageRoute(
