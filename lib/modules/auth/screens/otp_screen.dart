@@ -119,13 +119,14 @@ class _OTPScreenState extends State<OTPScreen> {
     if (code.length != 6) {
       // Firebase issues 6-digit OTPs. The previous mocked screen used 5,
       // which would always fail against a real verification.
-      CoreUtils.showSnackBar(context, 'Please enter the 6-digit OTP.');
+      CoreUtils.showSnackBar(context, 'Please enter the 6-digit OTP.', backgroundColor: AppColors.errorColor);
       return;
     }
     if (_verificationId.isEmpty) {
       CoreUtils.showSnackBar(
         context,
         'Verification session expired. Please request a new OTP.',
+        backgroundColor: AppColors.errorColor,
       );
       return;
     }
@@ -172,7 +173,7 @@ class _OTPScreenState extends State<OTPScreen> {
       debugPrint('[OTP] FCM register result: $pushOk');
 
       if (!mounted) return;
-      CoreUtils.showSnackBar(context, StringConstants.otpVerified);
+      CoreUtils.showSnackBar(context, StringConstants.otpVerified, backgroundColor: AppColors.successColor);
 
       // New user (or existing user with no name on file) → profile completion.
       final needsProfile = result.isNewUser ||
@@ -204,7 +205,7 @@ class _OTPScreenState extends State<OTPScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
       if (e.code == 'invalid-verification-code') {
-        CoreUtils.showSnackBar(context, StringConstants.invalidOTP);
+        CoreUtils.showSnackBar(context, StringConstants.invalidOTP, backgroundColor: AppColors.errorColor);
       } else {
         CoreUtils.showErrorToast();
       }
@@ -241,7 +242,7 @@ class _OTPScreenState extends State<OTPScreen> {
             _pinController.clear();
           });
           _startTimer();
-          CoreUtils.showSnackBar(context, StringConstants.otpSent);
+          CoreUtils.showSnackBar(context, StringConstants.otpSent, backgroundColor: AppColors.successColor);
         },
         codeAutoRetrievalTimeout: (_) {},
       );

@@ -38,7 +38,7 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
 
   Future<void> _submit() async {
     if (!_hasAnyRating) {
-      Fluttertoast.showToast(msg: 'Please rate at least one product.');
+      Fluttertoast.showToast(msg: 'Please rate at least one product.', backgroundColor: AppColors.errorColor, textColor: Colors.white);
       return;
     }
     setState(() => _submitting = true);
@@ -77,11 +77,13 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
       final msg = skipCount > 0
           ? 'Thanks! $successCount ${successCount == 1 ? 'review' : 'reviews'} submitted. $skipCount already reviewed.'
           : 'Thanks! Your ${successCount == 1 ? 'review has' : 'reviews have'} been submitted.';
-      Fluttertoast.showToast(msg: msg);
+      Fluttertoast.showToast(msg: msg, backgroundColor: AppColors.successColor, textColor: Colors.white);
       Navigator.of(context).pop(true);
     } else {
       Fluttertoast.showToast(
         msg: 'Some reviews failed: ${errors.join(', ')}. Please try again.',
+        backgroundColor: AppColors.errorColor,
+        textColor: Colors.white,
       );
     }
   }

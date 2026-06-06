@@ -7,6 +7,7 @@ import '../../../data/api/api_service.dart';
 import '../../../data/models/customer_profile_model.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../utils/core/core.dart';
+import '../../../utils/theme/app_colors.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/locale/locale_service.dart';
 import '../../addresses/screens/address_book_screen.dart';
@@ -99,7 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() {
         _profileImagePath = image.path;
       });
-      CoreUtils.showSnackBar(context, 'Profile picture updated');
+      CoreUtils.showSnackBar(context, 'Profile picture updated', backgroundColor: AppColors.successColor);
     }
   }
 
@@ -119,7 +120,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await prefs.setString('mobile_number', updated.phone!);
       }
       if (mounted) {
-        CoreUtils.showSnackBar(context, 'Profile updated successfully');
+        CoreUtils.showSnackBar(context, 'Profile updated successfully', backgroundColor: AppColors.successColor);
       }
     }
   }
@@ -147,7 +148,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         (route) => false,
       );
       if (!mounted) return;
-      CoreUtils.showSnackBar(context, 'Logged out successfully');
+      CoreUtils.showSnackBar(context, 'Logged out successfully', backgroundColor: AppColors.successColor);
     }
   }
 
@@ -320,14 +321,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ],
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            _profile?.email ?? '',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: kMuted.withValues(alpha: 0.8),
+                          if (_profile?.email != null && _profile!.email!.isNotEmpty)
+                            Text(
+                              _profile!.email!,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: kMuted.withValues(alpha: 0.8),
+                              ),
                             ),
-                          ),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 16.0),
                             child: Divider(height: 1, color: kCardBorder),
@@ -340,11 +342,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             const SizedBox(height: 12),
                           ],
-                          _buildInfoRow(
-                            icon: Icons.mail_outline_rounded,
-                            label: 'Email Address',
-                            value: _profile?.email ?? '',
-                          ),
+                          if (_profile?.email != null && _profile!.email!.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _buildInfoRow(
+                              icon: Icons.mail_outline_rounded,
+                              label: 'Email Address',
+                              value: _profile!.email!,
+                            ),
+                          ],
                           if (_profile?.gender != null && _profile!.gender!.isNotEmpty) ...[
                             const SizedBox(height: 12),
                             _buildInfoRow(

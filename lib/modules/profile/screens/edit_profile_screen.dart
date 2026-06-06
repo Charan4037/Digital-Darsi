@@ -34,7 +34,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final p = widget.profile;
     _firstNameCtrl.text = p.firstName;
     _lastNameCtrl.text = p.lastName;
-    _emailCtrl.text = _isPhoneEmail(p.email) ? '' : p.email;
+    _emailCtrl.text = _isPhoneEmail(p.email) ? '' : (p.email ?? '');
     _phoneCtrl.text = p.phone ?? '';
     _gender = _genders.contains(p.gender) ? p.gender : null;
     if (p.dateOfBirth != null && p.dateOfBirth!.isNotEmpty) {
@@ -43,8 +43,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _dobCtrl.text = _dateOfBirth != null ? _formatDob(_dateOfBirth!) : '';
   }
 
-  bool _isPhoneEmail(String email) =>
-      email.startsWith('phone_') && email.contains('@');
+  bool _isPhoneEmail(String? email) =>
+      email != null && email.startsWith('phone_') && email.contains('@');
 
   String _formatDob(DateTime dt) =>
       '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
