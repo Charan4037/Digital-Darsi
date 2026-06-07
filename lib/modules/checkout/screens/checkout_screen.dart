@@ -147,6 +147,7 @@ class _CheckoutView extends StatelessWidget {
     final items = (cart?.items ?? const <CartItemModel>[])
         .map((i) => OrderHistoryItem(
               id: i.id,
+              productId: i.productId,
               name: i.name,
               quantity: i.quantity,
               price: i.price,

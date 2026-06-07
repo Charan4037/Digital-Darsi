@@ -34,6 +34,7 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
   final _emailController = TextEditingController();
   String? _selectedGender;
   bool _isLoading = false;
+  bool _genderError = false;
 
   @override
   void dispose() {
@@ -44,7 +45,11 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
   }
 
   Future<void> _saveProfile() async {
-    if (!_formKey.currentState!.validate()) return;
+    final formValid = _formKey.currentState!.validate();
+    if (_selectedGender == null) {
+      setState(() => _genderError = true);
+    }
+    if (!formValid || _selectedGender == null) return;
     setState(() => _isLoading = true);
 
     try {
@@ -69,7 +74,7 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
       await prefs.setString('user_name', fullName);
 
       if (!mounted) return;
-      CoreUtils.showSnackBar(context, 'Welcome, ${_firstNameController.text.trim()}!');
+      CoreUtils.showSnackBar(context, 'Welcome, ${_firstNameController.text.trim()}!', backgroundColor: AppColors.successColor);
 
       if (widget.fromCart) {
         Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
@@ -88,6 +93,7 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
       CoreUtils.showSnackBar(
         context,
         e.toString().replaceFirst('Exception: ', ''),
+        backgroundColor: AppColors.errorColor,
       );
     }
   }
@@ -176,9 +182,16 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
                   const SizedBox(height: 20),
 
                   // ── Gender ───────────────────────────────────────────
-                  _buildFieldLabel('Gender', required: false),
+                  _buildFieldLabel('Gender', required: true),
                   const SizedBox(height: 8),
                   _buildGenderSelector(),
+                  if (_genderError) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Please select your gender',
+                      style: TextStyle(fontSize: 12, color: AppColors.errorColor),
+                    ),
+                  ],
                   const SizedBox(height: 20),
 
                   // ── Email (optional) ─────────────────────────────────
@@ -312,9 +325,10 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
                 onTap: _isLoading
                     ? null
                     : () {
-                        final value = _genderOptions[i].$2;
-                        setState(() => _selectedGender =
-                            _selectedGender == value ? null : value);
+                        setState(() {
+                          _selectedGender = _genderOptions[i].$2;
+                          _genderError = false;
+                        });
                       },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
@@ -327,7 +341,9 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
                     border: Border.all(
                       color: _selectedGender == _genderOptions[i].$2
                           ? AppColors.accentColor
-                          : AppColors.borderColor,
+                          : _genderError
+                              ? AppColors.errorColor
+                              : AppColors.borderColor,
                       width: _selectedGender == _genderOptions[i].$2 ? 1.5 : 1.0,
                     ),
                   ),

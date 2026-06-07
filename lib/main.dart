@@ -13,6 +13,11 @@ import 'modules/wishlist/bloc/wishlist_event.dart';
 import 'utils/locale/locale_service.dart';
 import 'utils/theme/app_colors.dart';
 
+/// Observed by HomeScreen to detect when a root-navigator route (cart /
+/// checkout) is dismissed so the home tab can scroll back to the top.
+final RouteObserver<ModalRoute<void>> appRouteObserver =
+    RouteObserver<ModalRoute<void>>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Load the saved language BEFORE any API calls can fire so the first
@@ -199,6 +204,7 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
           ),
         ),
       ),
+      navigatorObservers: [appRouteObserver],
       home: const SplashScreen(),
     );
   }

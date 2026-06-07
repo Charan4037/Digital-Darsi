@@ -297,6 +297,31 @@ class ApiService {
     }
   }
 
+  /// Authenticated PATCH.
+  Future<http.Response> _patch(
+    String url, {
+    Map<String, String>? headers,
+    Object? body,
+  }) async {
+    final base = headers ?? _headers;
+    final encoded = body == null ? null : jsonEncode(body);
+    try {
+      final response = await auth.authenticatedRequest((authHeaders) async {
+        final merged = {...base, ...authHeaders};
+        final r = await _client
+            .patch(Uri.parse(url), headers: merged, body: encoded)
+            .timeout(const Duration(seconds: 15));
+        _logResponse(r);
+        return r;
+      });
+      _maybeShowErrorToast(response);
+      return response;
+    } catch (e) {
+      debugPrint('[API] !! ERROR PATCH $url -> $e');
+      rethrow;
+    }
+  }
+
   /// Get the 4 main store categories (Build Store, Food Store, etc.).
   /// Concurrent callers share the same in-flight request — call
   /// [invalidateMainCategories] before this to force a fresh fetch.
@@ -1450,7 +1475,18 @@ class ApiService {
       itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
       placedAt:
           DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
-      items: const [],
+      items: (o['items'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map((i) => OrderHistoryItem(
+                id: (i['id'] as num?)?.toInt(),
+                productId: (i['product_id'] as num?)?.toInt(),
+                name: i['name'] as String? ?? '',
+                quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
+                price: (i['price'] as num?)?.toDouble() ?? 0,
+                total: (i['total'] as num?)?.toDouble() ?? 0,
+                imageUrl: i['image_url'] as String?,
+              ))
+          .toList(),
       shippingMethodTitle: o['shipping_title'] as String?,
     );
   }
@@ -1533,6 +1569,70 @@ class ApiService {
       );
     } catch (e) {
       debugPrint('[API] getCustomerOrderDetail error: $e');
+      return null;
+    }
+  }
+
+  // ===========================================================================
+  // CANCEL / REFUND APIs
+  // ===========================================================================
+
+  /// Cancel a pending order. Returns (success, errorMessage).
+  Future<(bool, String?)> cancelOrder(int orderId) async {
+    try {
+      final response = await _post(
+        '$baseUrl/api/shop/cancel-order',
+        body: {'orderId': orderId},
+      );
+      if (response.statusCode == 200) return (true, null);
+      final decoded = response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>?
+          : null;
+      return (false, decoded?['message'] as String? ?? 'Failed to cancel order');
+    } catch (e) {
+      debugPrint('[API] cancelOrder error: $e');
+      return (false, 'An error occurred. Please try again.');
+    }
+  }
+
+  /// Submit a refund request for an order.
+  /// [items] is optional — null means refund the whole order.
+  Future<(bool, String?)> requestRefund(
+    int orderId,
+    String reason, {
+    List<Map<String, dynamic>>? items,
+  }) async {
+    try {
+      final body = <String, dynamic>{'reason': reason};
+      if (items != null) body['items'] = items;
+      final response = await _post(
+        '$baseUrl/api/v1/customer/orders/$orderId/refund-request',
+        body: body,
+      );
+      if (response.statusCode == 200) return (true, null);
+      final decoded = response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>?
+          : null;
+      return (false, decoded?['message'] as String? ?? 'Failed to submit refund');
+    } catch (e) {
+      debugPrint('[API] requestRefund error: $e');
+      return (false, 'An error occurred. Please try again.');
+    }
+  }
+
+  /// Get existing refund status for an order. Returns null if no refund exists.
+  Future<Map<String, dynamic>?> getOrderRefund(int orderId) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/v1/customer/orders/$orderId/refund',
+      );
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        return decoded['data'] as Map<String, dynamic>?;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getOrderRefund error: $e');
       return null;
     }
   }
@@ -1650,6 +1750,54 @@ class ApiService {
   // ===========================================================================
   // REVIEW APIs
   // ===========================================================================
+
+  /// Fetch all reviews the authenticated customer has ever submitted, keyed
+  /// by productId. One call covers all products — used to pre-fill the rate
+  /// screen when re-ordering a previously reviewed product.
+  Future<Map<int, CustomerOwnReview>> getCustomerOwnReviews() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/customer-reviews');
+      if (response.statusCode == 401 || response.statusCode == 403) return {};
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> list = decoded is List ? decoded : const [];
+        final result = <int, CustomerOwnReview>{};
+        for (final item in list.whereType<Map<String, dynamic>>()) {
+          try {
+            final r = CustomerOwnReview.fromJson(item);
+            result[r.productId] = r;
+          } catch (_) {}
+        }
+        return result;
+      }
+      return {};
+    } catch (e) {
+      debugPrint('[API] getCustomerOwnReviews error: $e');
+      return {};
+    }
+  }
+
+  /// Update an existing review (owner only). Used when the same product is
+  /// ordered again — instead of blocking with "already reviewed", we let the
+  /// customer update their previous rating.
+  Future<void> updateProductReview({
+    required int reviewId,
+    required int rating,
+    String? comment,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/shop/reviews/$reviewId',
+      body: <String, dynamic>{
+        'rating': rating,
+        if (comment != null && comment.isNotEmpty) 'comment': comment,
+      },
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _extractMessage(response) ?? 'Failed to update review (${response.statusCode})',
+      );
+    }
+  }
 
   /// Check if the authenticated customer can review a product.
   /// Returns [ReviewEligibility] with canReview, alreadyReviewed flags.
@@ -1803,4 +1951,30 @@ class AlreadyReviewedException implements Exception {
   const AlreadyReviewedException();
   @override
   String toString() => 'You have already reviewed this product.';
+}
+
+class CustomerOwnReview {
+  final int id;
+  final int productId;
+  final int rating;
+  final String? comment;
+  final String? title;
+
+  const CustomerOwnReview({
+    required this.id,
+    required this.productId,
+    required this.rating,
+    this.comment,
+    this.title,
+  });
+
+  factory CustomerOwnReview.fromJson(Map<String, dynamic> json) {
+    return CustomerOwnReview(
+      id: (json['id'] as num).toInt(),
+      productId: (json['product_id'] as num).toInt(),
+      rating: (json['rating'] as num).toInt(),
+      comment: json['comment'] as String?,
+      title: json['title'] as String?,
+    );
+  }
 }

@@ -102,7 +102,7 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
         verificationFailed: (e) {
           if (!mounted) return;
           setState(() => _isLoading = false);
-          CoreUtils.showSnackBar(context, 'Failed to send OTP. Please try again.');
+          CoreUtils.showSnackBar(context, 'Failed to send OTP. Please try again.', backgroundColor: AppColors.errorColor);
         },
         codeSent: (verificationId, resendToken) {
           if (!mounted) return;
@@ -116,7 +116,7 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _pinFocusNode.requestFocus();
           });
-          CoreUtils.showSnackBar(context, StringConstants.otpSent);
+          CoreUtils.showSnackBar(context, StringConstants.otpSent, backgroundColor: AppColors.successColor);
         },
         codeAutoRetrievalTimeout: (_) {},
       );
@@ -152,7 +152,7 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
           });
           _pinController.clear();
           _startTimer();
-          CoreUtils.showSnackBar(context, StringConstants.otpSent);
+          CoreUtils.showSnackBar(context, StringConstants.otpSent, backgroundColor: AppColors.successColor);
         },
         codeAutoRetrievalTimeout: (_) {},
       );
@@ -166,11 +166,11 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
   Future<void> _verifyOTP() async {
     final code = _pinController.text.trim();
     if (code.length != 6) {
-      CoreUtils.showSnackBar(context, 'Please enter the 6-digit OTP.');
+      CoreUtils.showSnackBar(context, 'Please enter the 6-digit OTP.', backgroundColor: AppColors.errorColor);
       return;
     }
     if (_verificationId.isEmpty) {
-      CoreUtils.showSnackBar(context, 'Session expired. Please request a new OTP.');
+      CoreUtils.showSnackBar(context, 'Session expired. Please request a new OTP.', backgroundColor: AppColors.errorColor);
       return;
     }
     final credential = PhoneAuthProvider.credential(
@@ -218,7 +218,7 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
       if (!mounted) return;
       setState(() => _isLoading = false);
       if (e.code == 'invalid-verification-code') {
-        CoreUtils.showSnackBar(context, StringConstants.invalidOTP);
+        CoreUtils.showSnackBar(context, StringConstants.invalidOTP, backgroundColor: AppColors.errorColor);
       } else {
         CoreUtils.showErrorToast();
       }

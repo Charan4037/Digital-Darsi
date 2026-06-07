@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../main.dart' show appRouteObserver;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../data/api/api_service.dart';
@@ -52,7 +53,7 @@ class HomeScreen extends StatefulWidget {
   _HomeScreenState createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with RouteAware {
   int _currentIndex = 0;
 
   // Nav indices:   0=Home, 1=Categories, 2=Cart (push-only), 3=Profile
@@ -63,6 +64,9 @@ class _HomeScreenState extends State<HomeScreen> {
     3,
     (_) => GlobalKey<NavigatorState>(),
   );
+
+  // Used to call scrollToTop() on the home page when we return from cart.
+  final _homePageKey = GlobalKey<_HomePageState>();
 
   @override
   void initState() {
@@ -78,9 +82,25 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    appRouteObserver.subscribe(this, ModalRoute.of(context)!);
+  }
+
+  @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
     DeepLinkService.instance.stopListening();
     super.dispose();
+  }
+
+  // Called when a root-navigator route (cart / checkout / order-success) is
+  // popped and HomeScreen becomes the top route again.
+  @override
+  void didPopNext() {
+    if (_currentIndex == 0) {
+      _homePageKey.currentState?.scrollToTop();
+    }
   }
 
   void _openProductFromDeepLink(String urlKey) {
@@ -217,7 +237,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: IndexedStack(
             index: _navToStack(_currentIndex),
             children: [
-              _tabNavigator(0, const _HomePage()),
+              _tabNavigator(0, _HomePage(key: _homePageKey)),
               _tabNavigator(1, const _CategoriesPage()),
               _tabNavigator(2, const ProfileScreen()),
             ],
@@ -398,7 +418,7 @@ class _CategoryStripHeader extends SliverPersistentHeaderDelegate {
 }
 
 class _HomePage extends StatefulWidget {
-  const _HomePage();
+  const _HomePage({super.key});
 
   @override
   _HomePageState createState() => _HomePageState();
@@ -483,6 +503,15 @@ class _HomePageState extends State<_HomePage> {
   void _onLocaleChanged() {
     if (!mounted) return;
     _api.invalidateMainCategories();
+    // Clear products and reset the category tab so _onMainCategorySelected's
+    // guard (_products.isEmpty) forces a fresh product fetch in the new locale.
+    setState(() {
+      _products = const [];
+      _subcategoryTiles = const [];
+      _selectedCategoryId = null;
+      _productsPage = 1;
+      _productsLastPage = 1;
+    });
     _loadMainCategories();
   }
 
@@ -494,6 +523,12 @@ class _HomePageState extends State<_HomePage> {
     _bodyScrollController.dispose();
     LocaleService.notifier.removeListener(_onLocaleChanged);
     super.dispose();
+  }
+
+  void scrollToTop() {
+    if (_bodyScrollController.hasClients) {
+      _bodyScrollController.jumpTo(0);
+    }
   }
 
   void _onBodyScroll() {
@@ -1640,11 +1675,11 @@ class ProductCard extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: const Color(0xFFF0F2F5), width: 1.0),
-          boxShadow: [
+          boxShadow: const [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Color(0x0D000000),
               blurRadius: 16,
-              offset: const Offset(0, 6),
+              offset: Offset(0, 6),
             ),
           ],
         ),
@@ -1676,16 +1711,8 @@ class ProductCard extends StatelessWidget {
                             ? CachedNetworkImage(
                                 imageUrl: product.baseImage!,
                                 fit: BoxFit.cover,
-                                placeholder: (_, __) => const Center(
-                                  child: SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Color(0xFFCBD5E1),
-                                    ),
-                                  ),
-                                ),
+                                placeholder: (_, __) =>
+                                    const ColoredBox(color: Color(0xFFF0F2F5)),
                                 errorWidget: (_, __, ___) => const Icon(
                                   Icons.broken_image_outlined,
                                   size: 32,
@@ -1750,11 +1777,11 @@ class ProductCard extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 shape: BoxShape.circle,
-                                boxShadow: [
+                                boxShadow: const [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.1),
+                                    color: Color(0x1A000000),
                                     blurRadius: 2,
-                                    offset: const Offset(0, 1),
+                                    offset: Offset(0, 1),
                                   ),
                                 ],
                               ),
@@ -1787,7 +1814,7 @@ class ProductCard extends StatelessWidget {
                       right: 6,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.15),
+                          color: const Color(0x26000000),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         padding: const EdgeInsets.symmetric(
@@ -1805,7 +1832,7 @@ class ProductCard extends StatelessWidget {
                     if (!product.inStock)
                       Positioned.fill(
                         child: Container(
-                          color: Colors.white.withOpacity(0.78),
+                          color: const Color(0xC7FFFFFF),
                           alignment: Alignment.center,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -1841,42 +1868,28 @@ class ProductCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            (product.vendorName?.isNotEmpty ?? false
-                                    ? product.vendorName!
-                                    : 'STORES')
-                                .toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: themeColor,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Icon(
-                              Icons.star_rounded,
-                              size: 11,
-                              color: Color(0xFFFFB300),
-                            ),
-                            SizedBox(width: 2),
-                            Text(
-                              '4.5',
-                              style: TextStyle(
-                                color: Color(0xFF5C6BC0),
-                                fontSize: 9,
-                                fontWeight: FontWeight.w900,
+                        if (product.averageRating > 0) ...[
+                          const SizedBox(width: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 11,
+                                color: Color(0xFFFFB300),
                               ),
-                            ),
-                          ],
-                        ),
+                              const SizedBox(width: 2),
+                              Text(
+                                product.averageRating.toStringAsFixed(1),
+                                style: const TextStyle(
+                                  color: Color(0xFF5C6BC0),
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 4),

@@ -45,11 +45,11 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
         if (o.orderId != null) o.orderId!: o,
     };
 
-    // Enrich API orders: the list endpoint omits items, so copy them from the
-    // local cache entry for the same order when available.
+    // Enrich API orders: prefer API items (which now include image_url), but
+    // fall back to local items when the API returned none.
     final enriched = apiOrders.map((o) {
       final local = o.orderId != null ? localById[o.orderId] : null;
-      if (local == null || local.items.isEmpty) return o;
+      final useLocalItems = o.items.isEmpty && local != null && local.items.isNotEmpty;
       return OrderHistoryEntry(
         incrementId: o.incrementId,
         orderId: o.orderId,
@@ -62,10 +62,10 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
         taxTotal: o.taxTotal,
         discountAmount: o.discountAmount,
         itemsCount: o.itemsCount,
-        items: local.items,
-        address: o.address ?? local.address,
-        shippingMethodTitle: o.shippingMethodTitle ?? local.shippingMethodTitle,
-        paymentMethodTitle: o.paymentMethodTitle ?? local.paymentMethodTitle,
+        items: useLocalItems ? local!.items : o.items,
+        address: o.address ?? local?.address,
+        shippingMethodTitle: o.shippingMethodTitle ?? local?.shippingMethodTitle,
+        paymentMethodTitle: o.paymentMethodTitle ?? local?.paymentMethodTitle,
       );
     }).toList();
 
@@ -312,23 +312,37 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg) = switch (status.toLowerCase()) {
-      'completed' || 'complete' => (
+    const infoColor = Color(0xFF1A73E8);
+    final s = status.toLowerCase();
+    final (bg, fg) = switch (s) {
+      'completed' || 'complete' || 'delivered' => (
           AppColors.successColor.withValues(alpha: 0.12),
           AppColors.successColor,
         ),
-      'canceled' || 'cancelled' => (
+      'canceled' || 'cancelled' || 'refunded' || 'closed' => (
           AppColors.errorColor.withValues(alpha: 0.12),
           AppColors.errorColor,
+        ),
+      'pending' || '' => (
+          AppColors.secondaryColor.withValues(alpha: 0.15),
+          AppColors.secondaryColor,
+        ),
+      'processing' || 'confirmed' || 'shipped' || 'out_for_delivery' => (
+          infoColor.withValues(alpha: 0.12),
+          infoColor,
         ),
       _ => (
           AppColors.surfaceMutedDark,
           AppColors.secondaryTextColor,
         ),
     };
-    final label = status.isEmpty
+    final label = s.isEmpty
         ? 'Pending'
-        : '${status[0].toUpperCase()}${status.substring(1)}';
+        : s == 'out_for_delivery'
+            ? 'Out for Delivery'
+            : s == 'closed'
+                ? 'Refunded'
+                : '${status[0].toUpperCase()}${status.substring(1)}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
