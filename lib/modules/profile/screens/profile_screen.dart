@@ -67,7 +67,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         // Keep SharedPreferences in sync for other parts of the app
         if (profile != null) {
           await prefs.setString('user_name', profile.name);
-          await prefs.setString('user_email', profile.email);
+          if (profile.email != null) await prefs.setString('user_email', profile.email!);
           if (profile.phone != null) {
             await prefs.setString('mobile_number', profile.phone!);
           }
@@ -115,7 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() => _profile = updated);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user_name', updated.name);
-      await prefs.setString('user_email', updated.email);
+      if (updated.email != null) await prefs.setString('user_email', updated.email!);
       if (updated.phone != null) {
         await prefs.setString('mobile_number', updated.phone!);
       }

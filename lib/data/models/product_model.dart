@@ -91,6 +91,8 @@ class ProductModel {
   /// storefront uses this to decide whether the card-level ADD button can add
   /// directly or must open a variant picker first.
   final bool hasVariants;
+  final double averageRating;
+  final int reviewsCount;
 
   ProductModel({
     required this.id,
@@ -107,6 +109,8 @@ class ProductModel {
     this.vendorName,
     this.variations = const [],
     this.hasVariants = false,
+    this.averageRating = 0,
+    this.reviewsCount = 0,
   });
 
   double get effectivePrice => (specialPrice != null && specialPrice! > 0)
@@ -151,6 +155,8 @@ class ProductModel {
       // older payloads we infer from the type ("configurable" → variants).
       hasVariants: json['hasVariants'] as bool? ??
           (json['type']?.toString() == 'configurable'),
+      averageRating: (json['averageRating'] as num?)?.toDouble() ?? 0,
+      reviewsCount: (json['reviewsCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

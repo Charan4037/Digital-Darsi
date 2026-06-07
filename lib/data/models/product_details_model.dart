@@ -182,12 +182,16 @@ class RelatedProductModel {
   final String name;
   final double? price;
   final String? baseImage;
+  final double averageRating;
+  final int reviewsCount;
 
   RelatedProductModel({
     required this.id,
     required this.name,
     this.price,
     this.baseImage,
+    this.averageRating = 0,
+    this.reviewsCount = 0,
   });
 
   factory RelatedProductModel.fromJson(Map<String, dynamic> json) {
@@ -196,6 +200,8 @@ class RelatedProductModel {
       name: json['name'] as String? ?? '',
       price: (json['price'] as num?)?.toDouble(),
       baseImage: ApiService.resolveImageUrl(json['baseImage'] as String?),
+      averageRating: (json['averageRating'] as num?)?.toDouble() ?? 0,
+      reviewsCount: (json['reviewsCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

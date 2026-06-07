@@ -264,8 +264,6 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
       );
     }
 
-    final rowCount = (_products.length + 1) ~/ 2;
-
     return RefreshIndicator(
       onRefresh: _loadInitial,
       color: widget.accentColor,
@@ -319,6 +317,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate((context, rowIdx) {
+                  final rowCount = (_products.length + 1) ~/ 2;
                   final leftIdx = rowIdx * 2;
                   final rightIdx = leftIdx + 1;
                   return Padding(
@@ -334,7 +333,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                       accentColor: widget.accentColor.withValues(alpha: 0.1),
                     ),
                   );
-                }, childCount: rowCount),
+                }, childCount: (_products.length + 1) ~/ 2),
               ),
             ),
 

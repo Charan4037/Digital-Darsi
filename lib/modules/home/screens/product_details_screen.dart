@@ -1253,6 +1253,38 @@ class _RelatedList extends StatelessWidget {
                           height: 1.25,
                         ),
                       ),
+                      if (r.averageRating > 0) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 12,
+                              color: Color(0xFFFFB300),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              r.averageRating.toStringAsFixed(1),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.secondaryTextColor,
+                              ),
+                            ),
+                            if (r.reviewsCount > 0) ...[
+                              const SizedBox(width: 2),
+                              Text(
+                                '(${r.reviewsCount})',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.tertiaryTextColor,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                       if (r.price != null) ...[
                         const SizedBox(height: 4),
                         Text(

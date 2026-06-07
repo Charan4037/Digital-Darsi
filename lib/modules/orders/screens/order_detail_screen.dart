@@ -6,6 +6,7 @@ import '../../../data/models/order_history_model.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
 import 'rate_order_screen.dart';
+import 'refund_request_screen.dart';
 
 /// Full details for a single order. When the order was loaded from the API
 /// list endpoint its items list is empty (the list API omits items for
@@ -22,16 +23,41 @@ class OrderDetailScreen extends StatefulWidget {
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late OrderHistoryEntry _order;
   bool _loadingItems = false;
+  bool _canceling    = false;
+  bool _hasRated     = false;
+  Map<int, int> _productRatings = {};
+  Map<String, dynamic>? _refund;
 
   @override
   void initState() {
     super.initState();
     _order = widget.order;
-    // If the order has no items (API list response omits them) and we know the
-    // orderId, fetch the full detail so items are shown.
-    if (_order.items.isEmpty && _order.orderId != null) {
+    // If items are missing or came from local storage without productIds,
+    // fetch the full detail from the API so rating works correctly.
+    final missingProductIds =
+        _order.items.isNotEmpty && _order.items.every((i) => i.productId == null);
+    if (_order.orderId != null && (_order.items.isEmpty || missingProductIds)) {
       _fetchFullDetail();
     }
+    if (_isCompleted) _loadProductRatings();
+    if (_order.orderId != null) _loadRefundStatus();
+  }
+
+  Future<void> _loadRefundStatus() async {
+    final data = await ApiService().getOrderRefund(_order.orderId!);
+    if (mounted && data != null) setState(() => _refund = data);
+  }
+
+  Future<void> _loadProductRatings() async {
+    try {
+      final reviews = await ApiService().getCustomerOwnReviews();
+      if (!mounted) return;
+      setState(() {
+        _productRatings = {
+          for (final e in reviews.entries) e.key: e.value.rating,
+        };
+      });
+    } catch (_) {}
   }
 
   Future<void> _fetchFullDetail() async {
@@ -148,6 +174,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if (_isCompleted && _order.items.isNotEmpty && !_loadingItems) ...[
               const SizedBox(height: 20),
               _RateProductsButton(
+                hasRatings: _productRatings.isNotEmpty,
                 onTap: () async {
                   final rated = await Navigator.of(context).push<bool>(
                     MaterialPageRoute(
@@ -155,6 +182,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     ),
                   );
                   if (rated == true && mounted) {
+                    setState(() => _hasRated = true);
+                    _loadProductRatings();
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text('Reviews submitted! Thank you.'),
@@ -162,6 +191,38 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       ),
                     );
                   }
+                },
+              ),
+            ],
+            if (_isCancelable && _order.orderId != null) ...[
+              const SizedBox(height: 12),
+              _ActionButton(
+                label: 'Cancel Order',
+                icon: Icons.cancel_outlined,
+                color: AppColors.errorColor,
+                loading: _canceling,
+                onTap: _cancelOrder,
+              ),
+            ],
+            if (_refund != null) ...[
+              const SizedBox(height: 20),
+              _refundStatusCard(_refund!),
+            ],
+            if (_isRefundable && _order.orderId != null && _refund == null) ...[
+              const SizedBox(height: 12),
+              _ActionButton(
+                label: 'Request Refund',
+                icon: Icons.undo_rounded,
+                color: AppColors.secondaryColor,
+                loading: false,
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => RefundRequestScreen(order: _order),
+                    ),
+                  );
+                  // Reload refund status after returning
+                  if (mounted && _order.orderId != null) _loadRefundStatus();
                 },
               ),
             ],
@@ -174,6 +235,81 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool get _isCompleted {
     final s = _order.status.toLowerCase();
     return s == 'completed' || s == 'complete' || s == 'delivered';
+  }
+
+  bool get _isCancelable {
+    return _order.status.toLowerCase() == 'pending';
+  }
+
+  bool get _isRefundable {
+    final s = _order.status.toLowerCase();
+    return s == 'completed' || s == 'complete' || s == 'delivered' || s == 'processing';
+  }
+
+  Future<void> _cancelOrder() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Order'),
+        content: const Text(
+          'Are you sure you want to cancel this order? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.errorColor),
+            child: const Text('Yes, Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    setState(() => _canceling = true);
+    try {
+      final (success, error) = await ApiService().cancelOrder(_order.orderId!);
+      if (!mounted) return;
+      if (success) {
+        setState(() {
+          _order = OrderHistoryEntry(
+            incrementId: _order.incrementId,
+            orderId: _order.orderId,
+            placedAt: _order.placedAt,
+            status: 'canceled',
+            grandTotal: _order.grandTotal,
+            formattedGrandTotal: _order.formattedGrandTotal,
+            subTotal: _order.subTotal,
+            formattedSubTotal: _order.formattedSubTotal,
+            taxTotal: _order.taxTotal,
+            discountAmount: _order.discountAmount,
+            itemsCount: _order.itemsCount,
+            items: _order.items,
+            address: _order.address,
+            shippingMethodTitle: _order.shippingMethodTitle,
+            paymentMethodTitle: _order.paymentMethodTitle,
+          );
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Order canceled successfully.'),
+            backgroundColor: AppColors.successColor,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error ?? 'Failed to cancel order.'),
+            backgroundColor: AppColors.errorColor,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _canceling = false);
+    }
   }
 
   Widget _headerCard() {
@@ -246,23 +382,37 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Widget _statusPill(String status) {
-    final (bg, fg) = switch (status.toLowerCase()) {
-      'completed' || 'complete' => (
+    const infoColor = Color(0xFF1A73E8);
+    final s = status.toLowerCase();
+    final (bg, fg) = switch (s) {
+      'completed' || 'complete' || 'delivered' => (
           AppColors.successColor.withValues(alpha: 0.12),
           AppColors.successColor,
         ),
-      'canceled' || 'cancelled' => (
+      'canceled' || 'cancelled' || 'refunded' || 'closed' => (
           AppColors.errorColor.withValues(alpha: 0.12),
           AppColors.errorColor,
         ),
-      _ => (
+      'pending' || '' => (
           AppColors.secondaryColor.withValues(alpha: 0.18),
           AppColors.secondaryColor,
         ),
+      'processing' || 'confirmed' || 'shipped' || 'out_for_delivery' => (
+          infoColor.withValues(alpha: 0.12),
+          infoColor,
+        ),
+      _ => (
+          AppColors.surfaceMutedDark,
+          AppColors.secondaryTextColor,
+        ),
     };
-    final label = status.isEmpty
+    final label = s.isEmpty
         ? 'Pending'
-        : '${status[0].toUpperCase()}${status.substring(1)}';
+        : s == 'out_for_delivery'
+            ? 'Out for Delivery'
+            : s == 'closed'
+                ? 'Refunded'
+                : '${status[0].toUpperCase()}${status.substring(1)}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
@@ -366,6 +516,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     color: AppColors.secondaryTextColor,
                   ),
                 ),
+                if (item.productId != null && _productRatings.containsKey(item.productId)) ...[
+                  const SizedBox(height: 5),
+                  Row(
+                    children: List.generate(5, (i) {
+                      final filled = i < (_productRatings[item.productId] ?? 0);
+                      return Icon(
+                        filled ? Icons.star_rounded : Icons.star_outline_rounded,
+                        size: 14,
+                        color: filled ? const Color(0xFFF59E0B) : AppColors.tertiaryTextColor,
+                      );
+                    }),
+                  ),
+                ],
               ],
             ),
           ),
@@ -602,14 +765,152 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
     );
   }
+
+  Widget _refundStatusCard(Map<String, dynamic> refund) {
+    final state = (refund['state'] as String? ?? '').toLowerCase();
+    final reason = refund['reason'] as String?;
+    final total = refund['grand_total'];
+    final totalStr = total != null ? '₹${(total as num).toStringAsFixed(0)}' : null;
+
+    final (bg, fg, icon, label) = switch (state) {
+      'refunded' => (
+          AppColors.successColor.withValues(alpha: 0.08),
+          AppColors.successColor,
+          Icons.check_circle_outline_rounded,
+          'Refund Approved',
+        ),
+      'rejected' => (
+          AppColors.errorColor.withValues(alpha: 0.08),
+          AppColors.errorColor,
+          Icons.cancel_outlined,
+          'Refund Rejected',
+        ),
+      _ => (
+          AppColors.secondaryColor.withValues(alpha: 0.08),
+          AppColors.secondaryColor,
+          Icons.hourglass_top_rounded,
+          'Refund Pending Review',
+        ),
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: fg, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+                if (totalStr != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Amount: $totalStr',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textColor,
+                    ),
+                  ),
+                ],
+                if (reason != null && reason.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Reason: $reason',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondaryTextColor,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final bool loading;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.loading,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: loading ? null : onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 15),
+          alignment: Alignment.center,
+          child: loading
+              ? SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                  ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, color: color, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
 }
 
 class _RateProductsButton extends StatelessWidget {
   final VoidCallback onTap;
-  const _RateProductsButton({required this.onTap});
+  final bool hasRatings;
+  const _RateProductsButton({required this.onTap, this.hasRatings = false});
 
   @override
   Widget build(BuildContext context) {
+    final label = hasRatings ? 'Rate / Update Reviews' : 'Rate Your Products';
     return Material(
       color: AppColors.primaryColor,
       borderRadius: BorderRadius.circular(14),
@@ -619,14 +920,14 @@ class _RateProductsButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 15),
           alignment: Alignment.center,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.star_rate_rounded, color: Colors.white, size: 20),
-              SizedBox(width: 8),
+              const Icon(Icons.star_rate_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 8),
               Text(
-                'Rate Your Products',
-                style: TextStyle(
+                label,
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,

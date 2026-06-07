@@ -32,6 +32,32 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
         .where((i) => i.productId != null && seen.add(i.productId!))
         .map((i) => _ItemRatingState(item: i))
         .toList();
+    _loadExistingReviews();
+  }
+
+  // Fetch the customer's existing reviews and pre-fill any products they've
+  // already rated. This lets them update the rating instead of hitting a
+  // "already reviewed" error when re-ordering the same product.
+  Future<void> _loadExistingReviews() async {
+    if (_items.isEmpty) return;
+    try {
+      final reviews = await ApiService().getCustomerOwnReviews();
+      if (!mounted) return;
+      var changed = false;
+      for (final item in _items) {
+        final pid = item.item.productId;
+        if (pid == null) continue;
+        final review = reviews[pid];
+        if (review != null) {
+          item.existingReviewId = review.id;
+          item.alreadyReviewed = true;
+          item.rating = review.rating;
+          item.commentController.text = review.comment ?? '';
+          changed = true;
+        }
+      }
+      if (changed && mounted) setState(() {});
+    } catch (_) {}
   }
 
   bool get _hasAnyRating => _items.any((s) => s.rating > 0);
@@ -49,17 +75,23 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
     for (final state in _items) {
       if (state.rating == 0) continue;
       final productId = state.item.productId!;
+      final comment = state.commentController.text.trim().isEmpty
+          ? null
+          : state.commentController.text.trim();
       try {
-        await ApiService().submitProductReview(
-          productId: productId,
-          rating: state.rating,
-          title: state.titleController.text.trim().isEmpty
-              ? null
-              : state.titleController.text.trim(),
-          comment: state.commentController.text.trim().isEmpty
-              ? null
-              : state.commentController.text.trim(),
-        );
+        if (state.alreadyReviewed && state.existingReviewId != null) {
+          await ApiService().updateProductReview(
+            reviewId: state.existingReviewId!,
+            rating: state.rating,
+            comment: comment,
+          );
+        } else {
+          await ApiService().submitProductReview(
+            productId: productId,
+            rating: state.rating,
+            comment: comment,
+          );
+        }
         successCount++;
         _submitted[productId] = true;
       } on AlreadyReviewedException {
@@ -91,7 +123,6 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
   @override
   void dispose() {
     for (final s in _items) {
-      s.titleController.dispose();
       s.commentController.dispose();
     }
     super.dispose();
@@ -165,9 +196,9 @@ class _RateOrderScreenState extends State<RateOrderScreen> {
 class _ItemRatingState {
   final OrderHistoryItem item;
   int rating = 0;
-  final TextEditingController titleController = TextEditingController();
+  int? existingReviewId;
+  bool alreadyReviewed = false;
   final TextEditingController commentController = TextEditingController();
-  bool expanded = false;
 
   _ItemRatingState({required this.item});
 }
@@ -238,6 +269,24 @@ class _ProductRatingCardState extends State<_ProductRatingCard> {
                           color: AppColors.secondaryTextColor,
                         ),
                       ),
+                      if (s.alreadyReviewed) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            'Previously reviewed — tap to update',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primaryColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -250,8 +299,8 @@ class _ProductRatingCardState extends State<_ProductRatingCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Your Rating',
+                Text(
+                  s.alreadyReviewed ? 'Update Your Rating' : 'Your Rating',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -280,59 +329,18 @@ class _ProductRatingCardState extends State<_ProductRatingCard> {
               ],
             ),
           ),
-          // Expandable review text section
+          // Review comment shown directly once a star rating is selected
           if (s.rating > 0) ...[
             const SizedBox(height: 12),
-            InkWell(
-              onTap: () => setState(() => s.expanded = !s.expanded),
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                child: Row(
-                  children: [
-                    Text(
-                      s.expanded ? 'Hide review details' : 'Add review details (optional)',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primaryColor,
-                      ),
-                    ),
-                    const Spacer(),
-                    Icon(
-                      s.expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                      size: 18,
-                      color: AppColors.primaryColor,
-                    ),
-                  ],
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: _ReviewTextField(
+                controller: s.commentController,
+                label: 'Your Review (optional)',
+                hint: 'Share your experience with this product…',
+                maxLines: 4,
               ),
             ),
-            if (s.expanded)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ReviewTextField(
-                      controller: s.titleController,
-                      label: 'Review Title',
-                      hint: 'e.g. Great product!',
-                      maxLines: 1,
-                    ),
-                    const SizedBox(height: 10),
-                    _ReviewTextField(
-                      controller: s.commentController,
-                      label: 'Your Review',
-                      hint: 'Share your experience with this product…',
-                      maxLines: 4,
-                    ),
-                  ],
-                ),
-              ),
           ] else
             const SizedBox(height: 14),
         ],
