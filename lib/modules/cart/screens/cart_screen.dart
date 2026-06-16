@@ -28,6 +28,21 @@ class CartScreen extends StatefulWidget {
 }
 
 class _CartScreenState extends State<CartScreen> {
+  CheckoutSettings _settings = CheckoutSettings.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchSettings();
+  }
+
+  Future<void> _fetchSettings() async {
+    try {
+      final s = await ApiService().getCheckoutSettings();
+      if (mounted) setState(() => _settings = s);
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -213,121 +228,257 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildBottomBar(BuildContext context, CartModel cart) {
     final grandTotal =
         cart.formattedGrandTotal ?? '₹${cart.grandTotal.toStringAsFixed(0)}';
+    final belowMin = _settings.isBelowMinimum(cart.grandTotal);
+    final shortfall = _settings.shortfall(cart.grandTotal);
+    final progress =
+        (_settings.hasMinimum ? cart.grandTotal / _settings.minimumOrderValue : 1.0)
+            .clamp(0.0, 1.0);
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         boxShadow: [
           BoxShadow(
-            color: kInk.withValues(alpha: 0.08),
-            blurRadius: 20,
+            color: kInk.withValues(alpha: 0.10),
+            blurRadius: 24,
             offset: const Offset(0, -4),
           ),
         ],
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 16, 14),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 4,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Minimum order progress row — integrated inside the white panel.
+            if (belowMin) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'Cart Total',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: kEyebrow,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        grandTotal,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: kInk,
-                          letterSpacing: -0.5,
-                          height: 1.05,
+                    Row(
+                      children: [
+                        Icon(
+                          belowMin
+                              ? Icons.shopping_bag_outlined
+                              : Icons.check_circle_rounded,
+                          size: 13,
+                          color: belowMin
+                              ? const Color(0xFFE65100)
+                              : const Color(0xFF2E7D32),
                         ),
-                      ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            belowMin
+                                ? 'Add ₹${shortfall.toStringAsFixed(0)} more · Min. order ₹${_settings.minimumOrderValue.toStringAsFixed(0)}'
+                                : 'Minimum order value met!',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: belowMin
+                                  ? const Color(0xFFE65100)
+                                  : const Color(0xFF2E7D32),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const Text(
-                      'Inclusive of all taxes',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: kEyebrow,
-                        fontWeight: FontWeight.w500,
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 4,
+                        backgroundColor: const Color(0xFFEEEEEE),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          belowMin
+                              ? const Color(0xFFE65100)
+                              : const Color(0xFF2E7D32),
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                flex: 6,
-                child: Container(
-                  height: 54,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [kEmerald, kEmeraldDark],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: kEmerald.withValues(alpha: 0.38),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => _openCheckout(context),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'CHECKOUT',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.6,
-                              color: Colors.white,
-                            ),
-                          ),
-                          SizedBox(width: 8),
-                          Icon(Icons.arrow_forward_rounded,
-                              size: 17, color: Colors.white),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Divider(height: 1, color: Color(0xFFF0F0F0)),
               ),
             ],
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 16, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Cart Total',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: kEyebrow,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            grandTotal,
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              color: kInk,
+                              letterSpacing: -0.5,
+                              height: 1.05,
+                            ),
+                          ),
+                        ),
+                        const Text(
+                          'Inclusive of all taxes',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: kEyebrow,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    flex: 6,
+                    child: Container(
+                      height: 54,
+                      decoration: BoxDecoration(
+                        gradient: belowMin
+                            ? const LinearGradient(
+                                colors: [Color(0xFFBDBDBD), Color(0xFF9E9E9E)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              )
+                            : const LinearGradient(
+                                colors: [kEmerald, kEmeraldDark],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (belowMin
+                                    ? Colors.grey
+                                    : kEmerald)
+                                .withValues(alpha: 0.20),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _openCheckout(context),
+                          child: Center(
+                            child: belowMin
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.add_shopping_cart_rounded,
+                                          size: 15, color: Colors.white),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'ADD ₹${shortfall.toStringAsFixed(0)} MORE',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 1.1,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'CHECKOUT',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 1.6,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      SizedBox(width: 8),
+                                      Icon(Icons.arrow_forward_rounded,
+                                          size: 17, color: Colors.white),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Future<void> _openCheckout(BuildContext context) async {
+    // Check minimum order value before proceeding.
+    if (!context.mounted) return;
+    final cartTotal =
+        context.read<CartBloc>().state.cart?.grandTotal ?? 0.0;
+    if (_settings.isBelowMinimum(cartTotal)) {
+      final shortfall = _settings.shortfall(cartTotal);
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.shopping_cart_outlined,
+                  color: Color(0xFFE65100), size: 22),
+              SizedBox(width: 10),
+              Text('Minimum Order Required',
+                  style: TextStyle(fontSize: 16,
+                      fontWeight: FontWeight.w800)),
+            ],
+          ),
+          content: Text(
+            'The minimum order value is '
+            '₹${_settings.minimumOrderValue.toStringAsFixed(0)}.\n\n'
+            'Please add ₹${shortfall.toStringAsFixed(0)} more to proceed.',
+            style: const TextStyle(fontSize: 14, height: 1.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('GOT IT',
+                  style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final prefs = await SharedPreferences.getInstance();
     final isGuest = prefs.getBool('is_guest') ?? true;
 
@@ -1277,3 +1428,4 @@ class _EmptyCartView extends StatelessWidget {
     );
   }
 }
+

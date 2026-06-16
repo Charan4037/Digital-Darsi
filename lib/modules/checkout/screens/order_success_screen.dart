@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/models/checkout_models.dart';
 import '../../../utils/theme/app_colors.dart';
-import '../../home/screens/home_screen.dart' show kPageBg;
+import '../../home/screens/home_screen.dart' show HomeScreen, kPageBg;
 
 /// Shown after a successful `POST /api/shop/checkout-orders`. Displays the
 /// order increment id and gives the user a single button back to the home
@@ -92,8 +92,11 @@ class OrderSuccessScreen extends StatelessWidget {
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: () => Navigator.of(context)
-                      .popUntil((route) => route.isFirst),
+                  onPressed: () => Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(
+                        builder: (_) => const HomeScreen()),
+                    (route) => false,
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primaryColor,
                     foregroundColor: Colors.white,

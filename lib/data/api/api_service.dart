@@ -530,6 +530,24 @@ class ApiService {
     }
   }
 
+  /// Fetch checkout configuration — currently just the minimum order value.
+  /// Returns [CheckoutSettings.zero] on any failure so the UI stays permissive
+  /// when the network is unavailable.
+  Future<CheckoutSettings> getCheckoutSettings() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/checkout-settings');
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (json['data'] ?? json) as Map<String, dynamic>;
+        final min = (data['minimum_order_value'] as num?)?.toDouble() ?? 0.0;
+        return CheckoutSettings(minimumOrderValue: min);
+      }
+    } catch (e) {
+      debugPrint('[API] getCheckoutSettings error: $e');
+    }
+    return CheckoutSettings.zero;
+  }
+
   // ===========================================================================
   // LEGAL / CMS PAGES
   // ===========================================================================
@@ -1565,7 +1583,7 @@ class ApiService {
         items: items,
         address: address,
         shippingMethodTitle: o['shipping_title'] as String?,
-        paymentMethodTitle: payment?['method_title'] as String?,
+        paymentMethodTitle: _resolvePaymentTitle(payment),
       );
     } catch (e) {
       debugPrint('[API] getCustomerOrderDetail error: $e');
@@ -1869,6 +1887,31 @@ class ApiService {
     }
   }
 
+  static String? _resolvePaymentTitle(Map<String, dynamic>? payment) {
+    if (payment == null) return null;
+    final title = payment['method_title'] as String?;
+    if (title != null && title.trim().isNotEmpty) return title.trim();
+    return _formatPaymentMethod(payment['method'] as String?);
+  }
+
+  static String? _formatPaymentMethod(String? method) {
+    if (method == null || method.trim().isEmpty) return null;
+    return switch (method.toLowerCase().trim()) {
+      'cashondelivery' || 'cash_on_delivery' => 'Cash on Delivery',
+      'razorpay' => 'Razorpay (UPI / Card)',
+      'upi' => 'UPI',
+      'card' || 'creditcard' || 'credit_card' => 'Credit / Debit Card',
+      'netbanking' || 'net_banking' => 'Net Banking',
+      'wallet' => 'Wallet',
+      'free' => 'Free',
+      _ => method
+            .replaceAll('_', ' ')
+            .split(' ')
+            .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' '),
+    };
+  }
+
   Future<CartMutationResult> _parseCartMutation(
     http.Response response,
     String fallbackError,
@@ -1951,6 +1994,26 @@ class AlreadyReviewedException implements Exception {
   const AlreadyReviewedException();
   @override
   String toString() => 'You have already reviewed this product.';
+}
+
+// ---------------------------------------------------------------------------
+// Checkout settings
+// ---------------------------------------------------------------------------
+
+class CheckoutSettings {
+  final double minimumOrderValue;
+
+  const CheckoutSettings({required this.minimumOrderValue});
+
+  static const CheckoutSettings zero = CheckoutSettings(minimumOrderValue: 0);
+
+  bool get hasMinimum => minimumOrderValue > 0;
+
+  bool isBelowMinimum(double cartTotal) =>
+      hasMinimum && cartTotal < minimumOrderValue;
+
+  double shortfall(double cartTotal) =>
+      hasMinimum ? (minimumOrderValue - cartTotal).clamp(0, double.infinity) : 0;
 }
 
 class CustomerOwnReview {

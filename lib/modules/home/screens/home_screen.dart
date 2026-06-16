@@ -1809,26 +1809,68 @@ class ProductCard extends StatelessWidget {
                         );
                       },
                     ),
-                    Positioned(
-                      bottom: 6,
-                      right: 6,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0x26000000),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        child: Text(
-                          _sizeText(),
-                          style: const TextStyle(
-                            color: Color(0xFF37474F),
-                            fontSize: 9,
-                            fontWeight: FontWeight.w900,
+                    if (product.variations.isNotEmpty)
+                      Positioned(
+                        bottom: 6,
+                        left: product.averageRating > 0 ? 6 : null,
+                        right: product.averageRating > 0 ? null : 6,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0x26000000),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          child: Text(
+                            _sizeText(),
+                            style: const TextStyle(
+                              color: Color(0xFF37474F),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    if (product.averageRating > 0)
+                      Positioned(
+                        bottom: 6,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF388E3C),
+                            borderRadius: BorderRadius.circular(5),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x33000000),
+                                blurRadius: 4,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 11,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                product.averageRating.toStringAsFixed(1),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (!product.inStock)
                       Positioned.fill(
                         child: Container(
@@ -1865,34 +1907,6 @@ class ProductCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (product.averageRating > 0) ...[
-                          const SizedBox(width: 4),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.star_rounded,
-                                size: 11,
-                                color: Color(0xFFFFB300),
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                product.averageRating.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  color: Color(0xFF5C6BC0),
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
                     Text(
                       product.name,
                       maxLines: 2,

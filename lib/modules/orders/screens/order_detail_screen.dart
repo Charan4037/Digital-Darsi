@@ -36,7 +36,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     // fetch the full detail from the API so rating works correctly.
     final missingProductIds =
         _order.items.isNotEmpty && _order.items.every((i) => i.productId == null);
-    if (_order.orderId != null && (_order.items.isEmpty || missingProductIds)) {
+    if (_order.orderId != null && (_order.items.isEmpty || missingProductIds || _order.paymentMethodTitle == null)) {
       _fetchFullDetail();
     }
     if (_isCompleted) _loadProductRatings();
@@ -83,7 +83,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             shippingMethodTitle:
                 _order.shippingMethodTitle ?? full.shippingMethodTitle,
             paymentMethodTitle:
-                _order.paymentMethodTitle ?? full.paymentMethodTitle,
+                full.paymentMethodTitle ?? _order.paymentMethodTitle,
           );
         });
       }

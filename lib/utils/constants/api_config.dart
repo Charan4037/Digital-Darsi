@@ -21,8 +21,8 @@ class ApiConfig {
 
   // Keep both URLs in source so a checkout-and-run works without env flags.
   // Update these as the deployment topology evolves.
-  static const String _devBaseUrl = 'http://192.168.0.111:8000';
-  static const String _prodBaseUrl = 'http://192.168.0.111:8000';
+  static const String _devBaseUrl = 'http://localhost:8000';
+  static const String _prodBaseUrl = 'http://localhost:8000';
 
   static const String _devStoreFrontUrl = 'http://192.168.0.118:3000';
   static const String _prodStoreFrontUrl = 'https://digitaldarsi.com';

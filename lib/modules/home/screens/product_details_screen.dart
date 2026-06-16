@@ -175,7 +175,7 @@ class _DetailsViewState extends State<_DetailsView> {
 
     return Column(
       children: [
-        _BackBar(title: product.name, onShare: _shareProduct),
+        _BackBar(title: product.name),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.only(bottom: 24),

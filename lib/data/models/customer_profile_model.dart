@@ -25,12 +25,15 @@ class CustomerProfile {
 
   factory CustomerProfile.fromJson(Map<String, dynamic> json) {
     final rawEmail = json['email'] as String?;
+    final isRealEmail = rawEmail != null &&
+        rawEmail.trim().isNotEmpty &&
+        !rawEmail.contains('@digitaldarsi.local');
     return CustomerProfile(
       id: (json['id'] as num).toInt(),
       firstName: json['first_name'] as String? ?? '',
       lastName: json['last_name'] as String? ?? '',
       name: json['name'] as String? ?? '',
-      email: (rawEmail == null || rawEmail.trim().isEmpty) ? null : rawEmail,
+      email: isRealEmail ? rawEmail : null,
       phone: json['phone'] as String?,
       gender: json['gender'] as String?,
       dateOfBirth: json['date_of_birth'] as String?,
