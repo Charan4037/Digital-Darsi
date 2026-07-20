@@ -9,6 +9,31 @@ import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
 import 'home_screen.dart' show ProductRow, kInk, kMuted, kPageBg, kEmeraldDark;
 
+// Hides the cursor drag handle that appears as a black bubble below the
+// search bar. The cursor itself still blinks normally.
+class _NoHandle extends MaterialTextSelectionControls {
+  _NoHandle();
+
+  @override
+  Widget buildHandle(
+    BuildContext context,
+    TextSelectionHandleType type,
+    double textLineHeight, [
+    VoidCallback? onTap,
+  ]) =>
+      const SizedBox.shrink();
+
+  @override
+  Size getHandleSize(double textLineHeight) => Size.zero;
+
+  @override
+  Offset getHandleAnchor(
+    TextSelectionHandleType type,
+    double textLineHeight,
+  ) =>
+      Offset.zero;
+}
+
 /// Full-screen product search.
 ///
 /// Pushed when the user taps the fake search bar in the home header. Mirrors
@@ -201,7 +226,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 controller: _controller,
                 focusNode: _focusNode,
                 autofocus: true,
-                cursorColor: AppColors.accentColor,
+                cursorColor: kEmeraldDark,
+                selectionControls: _NoHandle(),
                 textInputAction: TextInputAction.search,
                 style: const TextStyle(
                   color: kInk,

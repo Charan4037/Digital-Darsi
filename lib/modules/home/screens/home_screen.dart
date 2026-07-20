@@ -1159,7 +1159,7 @@ class _HomePageState extends State<_HomePage> {
   // Returns slivers for the product grid so items are built lazily as the
   // user scrolls rather than all 20 at once (which was causing 60+ frame skips).
   List<Widget> _buildProductsSliver() {
-    if (_loadingProducts) {
+    if (_loadingProducts || _loadingCategories) {
       return [
         const SliverToBoxAdapter(
           child: Padding(
@@ -1692,15 +1692,8 @@ class ProductCard extends StatelessWidget {
               child: Container(
                 margin: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      accentColor.withOpacity(0.14),
-                      accentColor.withOpacity(0.05),
-                    ],
-                  ),
                 ),
                 child: Stack(
                   children: [

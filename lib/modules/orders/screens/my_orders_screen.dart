@@ -134,8 +134,10 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                 padding: const EdgeInsets.all(16),
                 itemCount: orders.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) =>
-                    _OrderCard(order: orders[index]),
+                itemBuilder: (context, index) => _OrderCard(
+                  order: orders[index],
+                  onReturn: _refresh,
+                ),
               ),
             );
           },
@@ -147,15 +149,18 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
 
 class _OrderCard extends StatelessWidget {
   final OrderHistoryEntry order;
-  const _OrderCard({required this.order});
+  final VoidCallback? onReturn;
+  const _OrderCard({required this.order, this.onReturn});
 
   String _fmtDate(DateTime d) {
     final y = d.year.toString().padLeft(4, '0');
     final m = d.month.toString().padLeft(2, '0');
     final day = d.day.toString().padLeft(2, '0');
-    final hh = d.hour.toString().padLeft(2, '0');
+    final period = d.hour >= 12 ? 'PM' : 'AM';
+    final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
+    final hh = hour12.toString().padLeft(2, '0');
     final mm = d.minute.toString().padLeft(2, '0');
-    return '$day/$m/$y  $hh:$mm';
+    return '$day/$m/$y  $hh:$mm $period';
   }
 
   @override
@@ -163,12 +168,15 @@ class _OrderCard extends StatelessWidget {
     final total = order.formattedGrandTotal ??
         '\u20B9${order.grandTotal.toStringAsFixed(0)}';
     return InkWell(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => OrderDetailScreen(order: order),
-        ),
-      ),
+      onTap: () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => OrderDetailScreen(order: order),
+          ),
+        );
+        onReturn?.call();
+      },
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.all(14),

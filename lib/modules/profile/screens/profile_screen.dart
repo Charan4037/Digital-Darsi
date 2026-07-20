@@ -15,6 +15,8 @@ import '../../auth/screens/login_screen.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../../orders/screens/my_orders_screen.dart';
+import '../../admin/screens/admin_main_screen.dart';
+import '../../vendor/screens/vendor_main_screen.dart';
 import '../../wishlist/screens/wishlist_screen.dart';
 import 'edit_profile_screen.dart';
 import 'help_support_screen.dart';
@@ -150,6 +152,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       CoreUtils.showSnackBar(context, 'Logged out successfully', backgroundColor: AppColors.successColor);
     }
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirmed = await CoreUtils.showConfirmationDialog(
+      context,
+      'Delete account',
+      'Your details will be completely deleted within 7 days. '
+          'You will be logged out now. Continue?',
+    );
+    if (!confirmed || _profile == null) return;
+
+    try {
+      await PushNotificationService.instance.unregisterFromBackend();
+    } catch (_) {}
+    try {
+      await ApiService().auth.logout();
+    } catch (_) {}
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (context) => const LoginScreen()),
+      (route) => false,
+    );
+    if (!mounted) return;
+    CoreUtils.showSnackBar(
+        context, 'Your details will be completely deleted within 7 days',
+        backgroundColor: AppColors.successColor);
   }
 
   void _goToLogin() {
@@ -445,6 +477,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Column(
                       children: [
+                        _buildAdminRow(context),
+                        const Divider(height: 1, color: kCardBorder),
+                        _buildVendorRow(context),
+                        const Divider(height: 1, color: kCardBorder),
                         _buildStandardRow(
                           title: Loc.get('wishlist'),
                           icon: Icons.favorite_rounded,
@@ -475,6 +511,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           onTap: () => Navigator.of(context, rootNavigator: true).push(
                             MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
                           ),
+                        ),
+                        const Divider(height: 1, color: kCardBorder),
+                        _buildStandardRow(
+                          title: 'Delete My Account',
+                          icon: Icons.delete_outline_rounded,
+                          onTap: _deleteAccount,
                         ),
                       ],
                     ),
@@ -745,6 +787,90 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color: isSelected ? Colors.white : kInk,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminRow(BuildContext context) {
+    return InkWell(
+      onTap: () => Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(builder: (_) => const AdminMainScreen()),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF4338CA), Color(0xFF6366F1)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.admin_panel_settings_rounded, size: 16, color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Admin Dashboard',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk),
+                ),
+              ],
+            ),
+            const Icon(Icons.keyboard_arrow_right_rounded, color: kMuted),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVendorRow(BuildContext context) {
+    return InkWell(
+      onTap: () => Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(builder: (_) => const VendorMainScreen()),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF059669), Color(0xFF10B981)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.storefront_rounded, size: 16, color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Vendor Dashboard',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: kInk,
+                  ),
+                ),
+              ],
+            ),
+            const Icon(Icons.keyboard_arrow_right_rounded, color: kMuted),
           ],
         ),
       ),

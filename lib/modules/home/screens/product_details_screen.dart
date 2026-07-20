@@ -246,12 +246,16 @@ class _DetailsViewState extends State<_DetailsView> {
                       ],
                       if ((product.shortDescription ?? '').isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        Text(
-                          _stripHtml(product.shortDescription!),
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            color: AppColors.secondaryTextColor,
-                            height: 1.45,
+                        Text.rich(
+                          TextSpan(
+                            children: _htmlToSpans(
+                              product.shortDescription!,
+                              const TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.secondaryTextColor,
+                                height: 1.45,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -278,12 +282,16 @@ class _DetailsViewState extends State<_DetailsView> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          _stripHtml(product.description!),
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            color: AppColors.secondaryTextColor,
-                            height: 1.55,
+                        Text.rich(
+                          TextSpan(
+                            children: _htmlToSpans(
+                              product.description!,
+                              const TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.secondaryTextColor,
+                                height: 1.55,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -463,6 +471,64 @@ class _VariationsPicker extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Renders the scraper's product-description HTML (a known, bounded set of
+/// tags — div/p/ul/li/br/strong/b) as styled spans instead of flattening it
+/// to plain text. `_stripHtml` (below) collapses every tag AND every
+/// whitespace run to a single space, which destroys paragraph breaks and
+/// bold section headers alike, turning a structured description into one
+/// unreadable blob. This keeps line breaks and bold emphasis without
+/// pulling in a full HTML-rendering package for a small, known tag set.
+List<InlineSpan> _htmlToSpans(String html, TextStyle baseStyle) {
+  if (html.isEmpty) return [TextSpan(text: html, style: baseStyle)];
+
+  var text = html
+      .replaceAll(RegExp(r'<li[^>]*>', caseSensitive: false), '\n• ')
+      .replaceAll(
+          RegExp(r'</(p|div|li|ul|ol|h[1-6])>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+
+  final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
+  final spans = <InlineSpan>[];
+  final tagPattern = RegExp(r'<(/?)(strong|b)\s*>', caseSensitive: false);
+  var lastEnd = 0;
+  var bold = false;
+
+  void addSpan(String raw) {
+    final cleaned = _decodeAndCollapse(raw);
+    if (cleaned.isNotEmpty) {
+      spans.add(TextSpan(text: cleaned, style: bold ? boldStyle : baseStyle));
+    }
+  }
+
+  for (final match in tagPattern.allMatches(text)) {
+    addSpan(text.substring(lastEnd, match.start));
+    bold = match.group(1) != '/';
+    lastEnd = match.end;
+  }
+  addSpan(text.substring(lastEnd));
+
+  return spans.isEmpty ? [TextSpan(text: '', style: baseStyle)] : spans;
+}
+
+/// Strips any remaining (non-strong/b) tags, decodes entities, and collapses
+/// runs of spaces/tabs and excess blank lines. Deliberately does NOT trim()
+/// — this runs per-chunk between bold/non-bold boundaries in [_htmlToSpans],
+/// and trimming a chunk's edges would eat the space between e.g. "...text "
+/// and "<strong>Bold</strong>", jamming the words together.
+String _decodeAndCollapse(String input) {
+  final noTags = input.replaceAll(RegExp(r'<[^>]*>'), '');
+  final decoded = noTags
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&quot;', '"');
+  return decoded
+      .replaceAll(RegExp(r'[ \t]+'), ' ')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n');
 }
 
 String _stripHtml(String input) {

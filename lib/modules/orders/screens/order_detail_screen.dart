@@ -95,9 +95,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   String _fmtDate(DateTime d) {
     final m = d.month.toString().padLeft(2, '0');
     final day = d.day.toString().padLeft(2, '0');
-    final hh = d.hour.toString().padLeft(2, '0');
+    final period = d.hour >= 12 ? 'PM' : 'AM';
+    final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
+    final hh = hour12.toString().padLeft(2, '0');
     final mm = d.minute.toString().padLeft(2, '0');
-    return '$day/$m/${d.year}  $hh:$mm';
+    return '$day/$m/${d.year}  $hh:$mm $period';
   }
 
   String _money(double v, String? formatted) =>
@@ -171,10 +173,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _sectionTitle('Order Summary'),
             const SizedBox(height: 8),
             _summaryCard(),
-            if (_isCompleted && _order.items.isNotEmpty && !_loadingItems) ...[
+            if (_isCompleted && _order.items.isNotEmpty && !_loadingItems &&
+                _productRatings.isEmpty && !_hasRated) ...[
               const SizedBox(height: 20),
               _RateProductsButton(
-                hasRatings: _productRatings.isNotEmpty,
                 onTap: () async {
                   final rated = await Navigator.of(context).push<bool>(
                     MaterialPageRoute(
@@ -295,7 +297,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Order canceled successfully.'),
+            content: Text('Order canceled successfully.The amount will be refunded to your source account within 4-5 working days.!'),
             backgroundColor: AppColors.successColor,
           ),
         );
@@ -905,12 +907,11 @@ class _ActionButton extends StatelessWidget {
 
 class _RateProductsButton extends StatelessWidget {
   final VoidCallback onTap;
-  final bool hasRatings;
-  const _RateProductsButton({required this.onTap, this.hasRatings = false});
+  const _RateProductsButton({required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final label = hasRatings ? 'Rate / Update Reviews' : 'Rate Your Products';
+    const label = 'Rate Your Products';
     return Material(
       color: AppColors.primaryColor,
       borderRadius: BorderRadius.circular(14),

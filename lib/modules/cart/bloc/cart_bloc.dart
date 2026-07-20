@@ -8,14 +8,33 @@ import 'cart_state.dart';
 class CartBloc extends Bloc<CartEvent, CartState> {
   final ApiService _api;
 
+  // Chains every cart-mutating handler onto one queue, regardless of event
+  // type. flutter_bloc's default behavior starts each handler as soon as its
+  // event arrives, so tapping "-" then quickly "+" on the same item fired
+  // CartItemRemoved and CartItemAdded concurrently — the add's stale cart
+  // snapshot tried to update an item the remove had already deleted,
+  // causing a backend 500. A `transformer:` on `on<T>()` only serializes
+  // events of the *same* type against each other, not across different
+  // event types, so it wouldn't have caught this; this queue does, by
+  // making every mutation wait for the previous one to fully finish first.
+  Future<void> _mutationChain = Future.value();
+
+  Future<void> _serialized(Future<void> Function() action) {
+    final result = _mutationChain.then((_) => action());
+    _mutationChain = result.catchError((_) {});
+    return result;
+  }
+
   CartBloc({ApiService? api})
       : _api = api ?? ApiService(),
         super(const CartState()) {
     on<CartLoadRequested>(_onLoad);
-    on<CartItemAdded>(_onAdd);
-    on<CartItemQuantityChanged>(_onQuantityChanged);
-    on<CartItemRemoved>(_onRemoved);
-    on<CartCleared>(_onCleared);
+    on<CartItemAdded>((event, emit) => _serialized(() => _onAdd(event, emit)));
+    on<CartItemQuantityChanged>(
+        (event, emit) => _serialized(() => _onQuantityChanged(event, emit)));
+    on<CartItemRemoved>(
+        (event, emit) => _serialized(() => _onRemoved(event, emit)));
+    on<CartCleared>((event, emit) => _serialized(() => _onCleared(event, emit)));
   }
 
   Future<void> _onLoad(CartLoadRequested event, Emitter<CartState> emit) async {
@@ -134,6 +153,15 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   ) async {
     final current = state.cart;
     if (current == null) return;
+    // Idempotent no-op: rapid taps on the stepper before the UI rebuilds can
+    // queue up several events for the same item (e.g. "-" then "-" again
+    // fires two CartItemRemoved/CartItemQuantityChanged before the first one
+    // has updated the state). Thanks to the serialized queue above, by the
+    // time a later one of these runs, an earlier one may have already
+    // removed this same item — calling the API again would just get a
+    // harmless-but-noisy "Cart item not found" error toast for something
+    // that already reflects the user's intent.
+    if (!current.items.any((i) => i.id == event.cartItemId)) return;
     // Optimistic update for immediate UI feedback.
     final optimistic = current.items
         .map((i) => i.id == event.cartItemId
@@ -161,6 +189,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   ) async {
     final current = state.cart;
     if (current == null) return;
+    // Idempotent no-op — see _onQuantityChanged for why this can happen.
+    if (!current.items.any((i) => i.id == event.cartItemId)) return;
     // Optimistic update.
     final remaining =
         current.items.where((i) => i.id != event.cartItemId).toList();

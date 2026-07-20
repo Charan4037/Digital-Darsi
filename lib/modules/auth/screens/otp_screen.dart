@@ -204,15 +204,17 @@ class _OTPScreenState extends State<OTPScreen> {
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
+      debugPrint('[OTP] FirebaseAuthException: code=${e.code} message=${e.message}');
       if (e.code == 'invalid-verification-code') {
         CoreUtils.showSnackBar(context, StringConstants.invalidOTP, backgroundColor: AppColors.errorColor);
       } else {
-        CoreUtils.showErrorToast();
+        CoreUtils.showSnackBar(context, e.message ?? 'Firebase error: ${e.code}', backgroundColor: AppColors.errorColor);
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      CoreUtils.showErrorToast();
+      debugPrint('[OTP] Login error: $e');
+      CoreUtils.showSnackBar(context, e.toString(), backgroundColor: AppColors.errorColor);
     }
   }
 

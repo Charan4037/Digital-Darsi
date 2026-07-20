@@ -50,6 +50,13 @@ class ApiService {
   final http.Client _client = http.Client();
   String? _cartToken;
 
+  // Order placement against the remote DB has been measured taking up to
+  // ~15s end-to-end (multiple sequential queries + a multi-statement write
+  // split into many round trips for MySQL-version-compat reasons) — 15s was
+  // cutting it too close and caused false-negative timeouts on orders that
+  // had, in fact, already succeeded server-side.
+  static const _requestTimeout = Duration(seconds: 30);
+
   // Deduplicates concurrent getMainCategories calls. Both _HomePage and
   // _CategoriesPage are alive simultaneously in IndexedStack and call this
   // on initState — without deduplication they fire two identical requests.
@@ -197,7 +204,7 @@ class ApiService {
         final merged = {...base, ...authHeaders};
         final r = await _client
             .get(Uri.parse(url), headers: merged)
-            .timeout(const Duration(seconds: 15));
+            .timeout(_requestTimeout);
         _logResponse(r);
         return r;
       });
@@ -227,7 +234,7 @@ class ApiService {
         final merged = {...base, ...authHeaders};
         final r = await _client
             .post(Uri.parse(url), headers: merged, body: encoded)
-            .timeout(const Duration(seconds: 15));
+            .timeout(_requestTimeout);
         _logResponse(r);
         return r;
       });
@@ -241,12 +248,20 @@ class ApiService {
 
   /// Authenticated PUT. Used by mutation endpoints that follow REST update
   /// semantics (saved-address edits, etc.).
+  ///
+  /// Sent over the wire as POST + `X-Http-Method-Override: PUT`, not a
+  /// native HTTP PUT — the shared IIS host runs the WebDAV Publishing
+  /// module, which claims PUT/DELETE at the server level before they ever
+  /// reach the ASP.NET Core app (comes back as a generic IIS 405, no auth
+  /// middleware runs). POST is untouched by WebDAV; the backend's
+  /// UseHttpMethodOverride() middleware rewrites it back to PUT before
+  /// routing. Requires that middleware server-side for this to work.
   Future<http.Response> _put(
     String url, {
     Map<String, String>? headers,
     Object? body,
   }) async {
-    final base = headers ?? _headers;
+    final base = {...(headers ?? _headers), 'X-Http-Method-Override': 'PUT'};
     final encoded = body == null ? null : jsonEncode(body);
     if (kDebugMode) {
       debugPrint('[API] --> PUT $url');
@@ -257,8 +272,8 @@ class ApiService {
       final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
         final r = await _client
-            .put(Uri.parse(url), headers: merged, body: encoded)
-            .timeout(const Duration(seconds: 15));
+            .post(Uri.parse(url), headers: merged, body: encoded)
+            .timeout(_requestTimeout);
         _logResponse(r);
         return r;
       });
@@ -270,12 +285,16 @@ class ApiService {
     }
   }
 
-  /// Authenticated DELETE.
+  /// Authenticated DELETE. See [_put] — same POST + method-override
+  /// workaround for the shared host's WebDAV module.
   Future<http.Response> _delete(
     String url, {
     Map<String, String>? headers,
   }) async {
-    final base = headers ?? _headers;
+    final base = {
+      ...(headers ?? _headers),
+      'X-Http-Method-Override': 'DELETE',
+    };
     if (kDebugMode) {
       debugPrint('[API] --> DELETE $url');
       _logHeaders(base);
@@ -284,8 +303,8 @@ class ApiService {
       final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
         final r = await _client
-            .delete(Uri.parse(url), headers: merged)
-            .timeout(const Duration(seconds: 15));
+            .post(Uri.parse(url), headers: merged)
+            .timeout(_requestTimeout);
         _logResponse(r);
         return r;
       });
@@ -310,7 +329,7 @@ class ApiService {
         final merged = {...base, ...authHeaders};
         final r = await _client
             .patch(Uri.parse(url), headers: merged, body: encoded)
-            .timeout(const Duration(seconds: 15));
+            .timeout(_requestTimeout);
         _logResponse(r);
         return r;
       });
@@ -1491,8 +1510,13 @@ class ApiService {
       taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
       discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
       itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
-      placedAt:
-          DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
+      placedAt: () {
+          final raw = (o['created_at'] as String?) ?? '';
+          if (raw.isEmpty) return DateTime.now();
+          final iso = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+          final utc = iso.endsWith('Z') || iso.contains('+') ? iso : '${iso}Z';
+          return DateTime.tryParse(utc)?.toLocal() ?? DateTime.now();
+        }(),
       items: (o['items'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map((i) => OrderHistoryItem(

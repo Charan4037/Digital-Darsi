@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Digital Darsi</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f8fafc;
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh;
+    }
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 2.5rem 2rem;
+      text-align: center;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+      max-width: 340px; width: 90%;
+    }
+    .brand { font-size: 1.6rem; font-weight: 800; color: #10b981; margin-bottom: 0.5rem; }
+    .sub { font-size: 0.95rem; color: #64748b; margin-bottom: 1.5rem; }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid #e2e8f0;
+      border-top-color: #10b981;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 1rem;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .fallback { display: none; font-size: 0.9rem; color: #94a3b8; margin-top: 1rem; }
+    .store-btn {
+      display: inline-block; margin-top: 1rem;
+      background: #10b981; color: #fff;
+      padding: 0.6rem 1.4rem; border-radius: 8px;
+      text-decoration: none; font-weight: 600; font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">Digital Darsi</div>
+    <div class="sub">YOUR ONE-STOP SHOP</div>
+    <div class="spinner"></div>
+    <p style="color:#475569;font-size:0.95rem">Opening product in app…</p>
+    <div class="fallback" id="fallback">
+      <p>App not installed?</p>
+      <a class="store-btn" href="https://play.google.com/store/apps/details?id=com.digitaldarsi.digital_darsi_app">
+        Get the App
+      </a>
+    </div>
+  </div>
+  <script>
+    var urlKey = window.location.pathname.replace(/^\/product\//, '');
+    if (urlKey) {
+      window.location.href = 'digitaldarsi://product/' + encodeURIComponent(urlKey);
+    }
+    setTimeout(function () {
+      document.getElementById('fallback').style.display = 'block';
+    }, 2500);
+  </script>
+</body>
+</html>

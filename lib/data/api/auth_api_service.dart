@@ -85,8 +85,11 @@ class AuthApiService {
     String? firstName,
     String? lastName,
   }) async {
+    final url = '$baseUrl/api/v1/customer/firebase-login';
+    debugPrint('[AuthApi] --> POST $url');
+    debugPrint('[AuthApi]     idToken length=${idToken.length}');
     final response = await _client.post(
-      Uri.parse('$baseUrl/api/v1/customer/firebase-login'),
+      Uri.parse(url),
       headers: _jsonHeaders,
       body: jsonEncode({
         'idToken': idToken,
@@ -94,6 +97,8 @@ class AuthApiService {
         if (lastName != null && lastName.isNotEmpty) 'lastName': lastName,
       }),
     );
+    debugPrint('[AuthApi] <-- ${response.statusCode} $url');
+    debugPrint('[AuthApi]     body: ${response.body}');
     return _consumeAuthResponse(response,
         defaultError: 'Phone OTP login failed.');
   }

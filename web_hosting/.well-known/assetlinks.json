@@ -1,0 +1,11 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.digitaldarsi.digital_darsi_app",
+    "sha256_cert_fingerprints": [
+      "4B:D4:C7:FF:3A:6F:6A:4F:E8:84:49:2F:8D:E5:C4:89:8B:85:BD:7F:3B:C1:12:5F:7D:79:1D:03:6C:04:E7:DB",
+      "B1:DC:5D:37:76:6F:F5:F2:27:C7:70:6F:B3:25:55:EF:B8:F4:AE:9F:44:65:12:E4:CB:C2:C4:17:58:5C:9A:62"
+    ]
+  }
+}]

@@ -252,12 +252,15 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
         onRefresh: _loadInitial,
         color: widget.accentColor,
         child: ListView(
-          children: const [
-            SizedBox(height: 80),
-            EmptyStateView(
-              icon: Icons.inventory_2_outlined,
-              title: 'Nothing here yet',
-              message: 'Items in this category will appear here soon.',
+          children: [
+            const SizedBox(height: 80),
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.6,
+              child: const EmptyStateView(
+                icon: Icons.inventory_2_outlined,
+                title: 'Nothing here yet',
+                message: 'Items in this category will appear here soon.',
+              ),
             ),
           ],
         ),
