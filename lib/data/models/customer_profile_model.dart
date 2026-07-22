@@ -9,6 +9,7 @@ class CustomerProfile {
   final String? dateOfBirth;
   final String? image;
   final String? imageUrl;
+  final bool isAdmin;
 
   const CustomerProfile({
     required this.id,
@@ -21,6 +22,7 @@ class CustomerProfile {
     this.dateOfBirth,
     this.image,
     this.imageUrl,
+    this.isAdmin = false,
   });
 
   factory CustomerProfile.fromJson(Map<String, dynamic> json) {
@@ -39,6 +41,7 @@ class CustomerProfile {
       dateOfBirth: json['date_of_birth'] as String?,
       image: json['image'] as String?,
       imageUrl: json['image_url'] as String?,
+      isAdmin: json['is_admin'] as bool? ?? false,
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/api/auth_storage.dart';
 import '../../../data/models/customer_profile_model.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../utils/core/core.dart';
@@ -73,6 +74,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (profile.phone != null) {
             await prefs.setString('mobile_number', profile.phone!);
           }
+          // Refresh the persisted admin flag so a server-side role change
+          // takes effect without requiring a re-login.
+          await AuthStorage.instance.setIsAdmin(profile.isAdmin);
         }
       } else {
         if (!mounted) return;
@@ -477,8 +481,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Column(
                       children: [
-                        _buildAdminRow(context),
-                        const Divider(height: 1, color: kCardBorder),
+                        if (_profile?.isAdmin == true) ...[
+                          _buildAdminRow(context),
+                          const Divider(height: 1, color: kCardBorder),
+                        ],
                         _buildVendorRow(context),
                         const Divider(height: 1, color: kCardBorder),
                         _buildStandardRow(

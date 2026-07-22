@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/admin_models.dart';
@@ -8,47 +9,96 @@ import 'admin_order_detail_screen.dart';
 import 'admin_transactions_screen.dart';
 import 'admin_vendor_detail_screen.dart';
 
-class AdminDashboardScreen extends StatelessWidget {
+class AdminDashboardScreen extends StatefulWidget {
   final void Function(int tabIndex)? onSwitchTab;
   const AdminDashboardScreen({super.key, this.onSwitchTab});
+
+  @override
+  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+}
+
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  final _api = AdminApiService();
+  AdminDashboardData? _data;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.getDashboard();
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kPageBg,
       body: SafeArea(
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            _buildAppBar(),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  const SizedBox(height: 16),
-                  _buildAdminCard(),
-                  const SizedBox(height: 20),
-                  _buildSectionLabel('Platform Overview'),
-                  const SizedBox(height: 12),
-                  _buildStatsGrid(),
-                  const SizedBox(height: 20),
-                  _buildSectionLabel('Quick Actions'),
-                  const SizedBox(height: 12),
-                  _buildQuickActions(context),
-                  const SizedBox(height: 20),
-                  _buildSectionLabel('Recent Vendors'),
-                  const SizedBox(height: 12),
-                  _buildRecentVendors(context),
-                  const SizedBox(height: 20),
-                  _buildSectionLabel('Recent Orders'),
-                  const SizedBox(height: 12),
-                  _buildRecentOrders(context),
-                  const SizedBox(height: 32),
-                ]),
-              ),
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+            : _error != null
+                ? _ErrorState(message: _error!, onRetry: _load)
+                : _buildContent(_data!),
+      ),
+    );
+  }
+
+  Widget _buildContent(AdminDashboardData data) {
+    return RefreshIndicator(
+      color: kAdminPrimary,
+      onRefresh: _load,
+      child: CustomScrollView(
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        slivers: [
+          _buildAppBar(),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                const SizedBox(height: 16),
+                _buildAdminCard(data.stats),
+                const SizedBox(height: 20),
+                _buildSectionLabel('Platform Overview'),
+                const SizedBox(height: 12),
+                _buildStatsGrid(data.stats),
+                const SizedBox(height: 20),
+                _buildSectionLabel('Quick Actions'),
+                const SizedBox(height: 12),
+                _buildQuickActions(context),
+                const SizedBox(height: 20),
+                _buildSectionLabel('Recent Vendors'),
+                const SizedBox(height: 12),
+                _buildRecentVendors(context, data.recentVendors),
+                const SizedBox(height: 20),
+                _buildSectionLabel('Recent Orders'),
+                const SizedBox(height: 12),
+                _buildRecentOrders(context, data.recentOrders),
+                const SizedBox(height: 32),
+              ]),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -91,7 +141,7 @@ class AdminDashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildAdminCard() {
+  Widget _buildAdminCard(AdminStats stats) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -138,7 +188,7 @@ class AdminDashboardScreen extends StatelessWidget {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        '${kAdminStats.activeVendors}/${kAdminStats.totalVendors} vendors active  ·  ${kAdminStats.totalCustomers} customers',
+                        '${stats.activeVendors}/${stats.totalVendors} vendors active  ·  ${stats.totalCustomers} customers',
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -160,12 +210,12 @@ class AdminDashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildStatsGrid() {
-    final stats = [
-      _StatData(icon: Icons.storefront_rounded, label: 'Vendors', value: '${kAdminStats.totalVendors}', sub: '${kAdminStats.activeVendors} active', color: kAdminPrimary),
-      _StatData(icon: Icons.receipt_long_rounded, label: 'Orders', value: '${kAdminStats.totalOrders}', sub: '${kAdminStats.pendingOrders} pending', color: const Color(0xFFF59E0B)),
-      _StatData(icon: Icons.account_balance_wallet_rounded, label: 'This Month', value: '₹${_fmt(kAdminStats.monthRevenue)}', sub: 'Revenue', color: const Color(0xFF10B981)),
-      _StatData(icon: Icons.bar_chart_rounded, label: 'Total Revenue', value: '₹${_fmt(kAdminStats.totalRevenue)}', sub: 'All time', color: const Color(0xFFE85C4B)),
+  Widget _buildStatsGrid(AdminStats stats) {
+    final tiles = [
+      _StatData(icon: Icons.storefront_rounded, label: 'Vendors', value: '${stats.totalVendors}', sub: '${stats.activeVendors} active', color: kAdminPrimary),
+      _StatData(icon: Icons.receipt_long_rounded, label: 'Orders', value: '${stats.totalOrders}', sub: '${stats.pendingOrders} pending', color: const Color(0xFFF59E0B)),
+      _StatData(icon: Icons.account_balance_wallet_rounded, label: 'This Month', value: '₹${_fmt(stats.monthRevenue)}', sub: 'Revenue', color: const Color(0xFF10B981)),
+      _StatData(icon: Icons.bar_chart_rounded, label: 'Total Revenue', value: '₹${_fmt(stats.totalRevenue)}', sub: 'All time', color: const Color(0xFFE85C4B)),
     ];
 
     return Column(
@@ -174,9 +224,9 @@ class AdminDashboardScreen extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _StatCard(data: stats[0])),
+              Expanded(child: _StatCard(data: tiles[0])),
               const SizedBox(width: 12),
-              Expanded(child: _StatCard(data: stats[1])),
+              Expanded(child: _StatCard(data: tiles[1])),
             ],
           ),
         ),
@@ -185,9 +235,9 @@ class AdminDashboardScreen extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _StatCard(data: stats[2])),
+              Expanded(child: _StatCard(data: tiles[2])),
               const SizedBox(width: 12),
-              Expanded(child: _StatCard(data: stats[3])),
+              Expanded(child: _StatCard(data: tiles[3])),
             ],
           ),
         ),
@@ -203,7 +253,7 @@ class AdminDashboardScreen extends StatelessWidget {
 
   Widget _buildQuickActions(BuildContext context) {
     final actions = [
-      _ActionData(icon: Icons.storefront_rounded, label: 'Vendors', color: kAdminPrimary, onTap: () => onSwitchTab?.call(1)),
+      _ActionData(icon: Icons.storefront_rounded, label: 'Vendors', color: kAdminPrimary, onTap: () => widget.onSwitchTab?.call(1)),
       _ActionData(icon: Icons.category_rounded, label: 'Categories', color: const Color(0xFF10B981), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
       _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFF59E0B), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
       _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: const Color(0xFFE85C4B), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
@@ -230,14 +280,18 @@ class AdminDashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildRecentVendors(BuildContext context) {
-    final vendors = kAdminVendors.take(3).toList();
+  Widget _buildRecentVendors(BuildContext context, List<AdminRecentVendor> vendors) {
+    if (vendors.isEmpty) {
+      return const _InlineEmpty(label: 'No vendors yet');
+    }
     return Column(
       children: [
         ...vendors.map((v) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: InkWell(
-                onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendor: v))),
+                onTap: () => Navigator.of(context, rootNavigator: true).push(
+                  MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: v.id)),
+                ),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -286,21 +340,25 @@ class AdminDashboardScreen extends StatelessWidget {
               ),
             )),
         TextButton(
-          onPressed: () => onSwitchTab?.call(1),
+          onPressed: () => widget.onSwitchTab?.call(1),
           child: const Text('View All Vendors', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kAdminPrimary)),
         ),
       ],
     );
   }
 
-  Widget _buildRecentOrders(BuildContext context) {
-    final orders = kAdminOrders.take(4).toList();
+  Widget _buildRecentOrders(BuildContext context, List<AdminRecentOrder> orders) {
+    if (orders.isEmpty) {
+      return const _InlineEmpty(label: 'No orders yet');
+    }
     return Column(
       children: [
         ...orders.map((o) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: InkWell(
-                onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(order: o))),
+                onTap: () => Navigator.of(context, rootNavigator: true).push(
+                  MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id)),
+                ),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -338,12 +396,29 @@ class AdminDashboardScreen extends StatelessWidget {
               ),
             )),
         TextButton(
-          onPressed: () => onSwitchTab?.call(2),
+          onPressed: () => widget.onSwitchTab?.call(2),
           child: const Text('View All Orders', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kAdminPrimary)),
         ),
       ],
     );
   }
+}
+
+class _InlineEmpty extends StatelessWidget {
+  final String label;
+  const _InlineEmpty({required this.label});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(20),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: kCardBorder),
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 13, color: kMuted)),
+      );
 }
 
 class _StatData {
@@ -435,6 +510,35 @@ class _QuickActionTile extends StatelessWidget {
               child: Text(action.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk)),
             ),
             Icon(Icons.chevron_right_rounded, size: 18, color: kEyebrow),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorState({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onRetry,
+              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
+              child: const Text('Retry'),
+            ),
           ],
         ),
       ),

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/admin_models.dart';
@@ -13,41 +15,79 @@ class AdminOrdersScreen extends StatefulWidget {
 
 class _AdminOrdersScreenState extends State<AdminOrdersScreen>
     with SingleTickerProviderStateMixin {
+  final _api = AdminApiService();
   late TabController _tabController;
-  late List<AdminOrder> _orders;
+  List<AdminOrder> _orders = [];
+  AdminPageMeta _meta = AdminPageMeta.empty;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
   String _search = '';
+  Timer? _debounce;
 
-  final _tabs = ['All', 'Pending', 'Processing', 'Shipped', 'Completed'];
+  static const _tabs = ['All', 'Pending', 'Processing', 'Shipped', 'Completed'];
+  static const _statusValues = {
+    'Pending': 'pending',
+    'Processing': 'processing',
+    'Shipped': 'shipped',
+    'Completed': 'completed',
+  };
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: _tabs.length, vsync: this);
-    _orders = List.from(kAdminOrders);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) _load();
+    });
+    _load();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _debounce?.cancel();
     super.dispose();
   }
 
-  List<AdminOrder> _filteredFor(String tab) {
-    var list = _orders;
-    if (_search.isNotEmpty) {
-      list = list.where((o) =>
-          o.incrementId.toLowerCase().contains(_search.toLowerCase()) ||
-          o.customerName.toLowerCase().contains(_search.toLowerCase()) ||
-          o.vendorName.toLowerCase().contains(_search.toLowerCase())).toList();
+  Future<void> _load({bool append = false}) async {
+    setState(() {
+      if (append) {
+        _loadingMore = true;
+      } else {
+        _loading = true;
+        _error = null;
+      }
+    });
+    try {
+      final tab = _tabs[_tabController.index];
+      final page = append ? _meta.currentPage + 1 : 1;
+      final result = await _api.getOrders(
+        page: page,
+        search: _search.isEmpty ? null : _search,
+        status: _statusValues[tab],
+      );
+      if (!mounted) return;
+      setState(() {
+        _orders = append ? [..._orders, ...result.items] : result.items;
+        _meta = result.meta;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+        _loadingMore = false;
+      });
     }
-    if (tab == 'All') return list;
-    final statusMap = {
-      'Pending': AdminOrderStatus.pending,
-      'Processing': AdminOrderStatus.processing,
-      'Shipped': AdminOrderStatus.shipped,
-      'Completed': AdminOrderStatus.completed,
-    };
-    return list.where((o) => o.status == statusMap[tab]).toList();
+  }
+
+  void _onSearchChanged(String v) {
+    _search = v;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), _load);
   }
 
   @override
@@ -69,7 +109,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
                   height: 44,
                   decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(12), border: Border.all(color: kCardBorder)),
                   child: TextField(
-                    onChanged: (v) => setState(() => _search = v),
+                    onChanged: _onSearchChanged,
                     style: const TextStyle(fontSize: 14, color: kInk),
                     decoration: const InputDecoration(
                       hintText: 'Search order, customer, vendor…',
@@ -96,38 +136,60 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
           ),
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: _tabs.map((tab) {
-          final orders = _filteredFor(tab);
-          if (orders.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.receipt_long_rounded, size: 56, color: kEyebrow.withValues(alpha: 0.4)),
-                  const SizedBox(height: 12),
-                  Text(
-                    _search.isNotEmpty ? 'No orders found' : 'No ${tab == 'All' ? '' : tab.toLowerCase()} orders',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kMuted),
-                  ),
-                ],
-              ),
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            itemCount: orders.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (ctx, i) => _OrderCard(
-              order: orders[i],
-              onTap: () => Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(order: orders[i])),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+          : _error != null
+              ? _ErrorState(message: _error!, onRetry: _load)
+              : _orders.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.receipt_long_rounded, size: 56, color: kEyebrow.withValues(alpha: 0.4)),
+                          const SizedBox(height: 12),
+                          Text(
+                            _search.isNotEmpty
+                                ? 'No orders found'
+                                : 'No ${_tabs[_tabController.index] == 'All' ? '' : _tabs[_tabController.index].toLowerCase()} orders',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kMuted),
+                          ),
+                        ],
+                      ),
+                    )
+                  : RefreshIndicator(
+                      color: kAdminPrimary,
+                      onRefresh: _load,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (n) {
+                          if (!_loadingMore &&
+                              _meta.hasMore &&
+                              n.metrics.pixels > n.metrics.maxScrollExtent - 200) {
+                            _load(append: true);
+                          }
+                          return false;
+                        },
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          itemCount: _orders.length + (_loadingMore ? 1 : 0),
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (ctx, i) {
+                            if (i >= _orders.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(child: CircularProgressIndicator(color: kAdminPrimary)),
+                              );
+                            }
+                            final o = _orders[i];
+                            return _OrderCard(
+                              order: o,
+                              onTap: () => Navigator.of(context, rootNavigator: true).push(
+                                MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id)),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
     );
   }
 }
@@ -205,6 +267,35 @@ class _Pill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(6)),
       child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kMuted)),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorState({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onRetry,
+              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

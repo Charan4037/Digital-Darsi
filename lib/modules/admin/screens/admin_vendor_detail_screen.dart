@@ -1,17 +1,16 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
-import '../../vendor/models/vendor_models.dart'
-    show VendorTransaction, VendorTransactionType,
-         VendorTransactionStatus, kVendorTransactions;
 import '../models/admin_models.dart';
 import 'admin_categories_screen.dart' show AdminAddEditCategoryScreen;
 import 'admin_order_detail_screen.dart';
 import 'admin_product_form_screen.dart';
 
 class AdminVendorDetailScreen extends StatefulWidget {
-  final AdminVendor vendor;
-  const AdminVendorDetailScreen({super.key, required this.vendor});
+  final int vendorId;
+  const AdminVendorDetailScreen({super.key, required this.vendorId});
 
   @override
   State<AdminVendorDetailScreen> createState() => _AdminVendorDetailScreenState();
@@ -19,21 +18,29 @@ class AdminVendorDetailScreen extends StatefulWidget {
 
 class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     with SingleTickerProviderStateMixin {
-  late AdminVendor _vendor;
+  final _api = AdminApiService();
+  AdminVendorDetail? _vendor;
+  bool _loading = true;
+  String? _error;
   late TabController _tabController;
-  late List<AdminCategory> _categories;
-  late List<AdminProduct> _localVendorProducts;
+
+  // Bumping these recreates the corresponding tab's State (via ValueKey),
+  // forcing a fresh fetch — used after a mutation made from another tab
+  // (e.g. add product) so the list reflects it without a full screen reload.
+  int _productsTick = 0;
+  int _categoriesTick = 0;
+
+  // Full (non vendor-scoped) category list — needed by AdminAddEditCategoryScreen
+  // for its hierarchy/parent picker, which must be able to see the whole tree.
+  List<AdminCategory> _allCategories = [];
 
   static const _tabs = ['Overview', 'Products', 'Categories', 'Orders', 'Transactions'];
 
   @override
   void initState() {
     super.initState();
-    _vendor = widget.vendor;
     _tabController = TabController(length: _tabs.length, vsync: this);
-    _categories = List.from(kAdminCategories);
-    _localVendorProducts =
-        kAdminProducts.where((p) => p.vendorName == _vendor.name).toList();
+    _load();
   }
 
   @override
@@ -42,15 +49,30 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     super.dispose();
   }
 
-  List<AdminOrder> get _vendorOrders =>
-      kAdminOrders.where((o) => o.vendorName == _vendor.name).toList();
-
-  List<VendorTransaction> get _vendorTransactions => kVendorTransactions;
-
-  String _fmt(double v) {
-    if (v >= 100000) return '₹${(v / 100000).toStringAsFixed(1)}L';
-    if (v >= 1000) return '₹${(v / 1000).toStringAsFixed(1)}K';
-    return '₹${v.toStringAsFixed(0)}';
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final vendor = await _api.getVendorDetail(widget.vendorId);
+      // Best-effort: the parent picker degrades to an empty tree if this
+      // fails, it shouldn't block loading the vendor itself.
+      unawaited(_api.getCategories().then((cats) {
+        if (mounted) setState(() => _allCategories = cats);
+      }).catchError((_) {}));
+      if (!mounted) return;
+      setState(() {
+        _vendor = vendor;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
   }
 
   void _snack(String msg, {bool error = false}) {
@@ -62,21 +84,19 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     ));
   }
 
-  void _toggleVendorActive() {
-    setState(() => _vendor.active = !_vendor.active);
-    _snack(_vendor.active ? '${_vendor.name} activated' : '${_vendor.name} suspended');
-  }
-
-  void _toggleProduct(AdminProduct p) {
-    setState(() => p.active = !p.active);
-    _snack(p.active ? '"${p.name}" activated' : '"${p.name}" deactivated');
-  }
-
-  void _toggleCategory(AdminCategory cat) {
-    setState(() {
-      final idx = _categories.indexWhere((c) => c.id == cat.id);
-      if (idx >= 0) _categories[idx] = cat.copyWith(active: !cat.active);
-    });
+  Future<void> _toggleVendorActive() async {
+    final vendor = _vendor;
+    if (vendor == null) return;
+    final next = !vendor.active;
+    try {
+      await _api.updateVendorStatus(widget.vendorId, next);
+      if (!mounted) return;
+      setState(() => vendor.active = next);
+      _snack(next ? '${vendor.name} activated' : '${vendor.name} suspended');
+    } catch (e) {
+      if (!mounted) return;
+      _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    }
   }
 
   void _openProductForm({AdminProduct? product}) async {
@@ -85,215 +105,183 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
       MaterialPageRoute(
         builder: (_) => AdminProductFormScreen(
           product: product,
-          vendorName: _vendor.name,
+          vendorName: _vendor?.name,
         ),
       ),
     );
     if (result != null && mounted) {
-      setState(() {
-        if (product == null) {
-          _localVendorProducts.add(result);
-          kAdminProducts.add(result);
-        } else {
-          final i = _localVendorProducts.indexWhere((x) => x.id == result.id);
-          if (i >= 0) _localVendorProducts[i] = result;
-          final gi = kAdminProducts.indexWhere((x) => x.id == result.id);
-          if (gi >= 0) kAdminProducts[gi] = result;
-        }
-      });
+      setState(() => _productsTick++);
       _snack(product == null ? '"${result.name}" added' : '"${result.name}" updated');
     }
   }
 
   void _openCategoryForm({AdminCategory? category}) async {
     final result = await Navigator.of(context, rootNavigator: true)
-        .push<AdminCategory>(MaterialPageRoute(
-      builder: (_) => AdminAddEditCategoryScreen(category: category),
+        .push<bool>(MaterialPageRoute(
+      builder: (_) => AdminAddEditCategoryScreen(category: category, allCategories: _allCategories),
     ));
-    if (result != null && mounted) {
-      setState(() {
-        if (category == null) {
-          _categories.insert(0, result);
-          kAdminCategories.insert(0, result);
-        } else {
-          final i = _categories.indexWhere((c) => c.id == result.id);
-          if (i >= 0) _categories[i] = result;
-          final gi = kAdminCategories.indexWhere((c) => c.id == result.id);
-          if (gi >= 0) kAdminCategories[gi] = result;
-        }
-      });
+    if (result == true && mounted) {
+      setState(() => _categoriesTick++);
       _snack(category == null ? 'Category added' : 'Category updated');
     }
   }
 
-  void _openOrderDetail(AdminOrder order) {
+  void _openOrderDetail(int orderId) {
     Navigator.push(context,
-        MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(order: order)));
+        MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: orderId)));
   }
 
   @override
   Widget build(BuildContext context) {
+    final vendor = _vendor;
     return Scaffold(
       backgroundColor: kPageBg,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0.5,
         title: Text(
-          _vendor.name,
+          vendor?.name ?? 'Vendor',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk),
           overflow: TextOverflow.ellipsis,
         ),
-        actions: [
-          GestureDetector(
-            onTap: _toggleVendorActive,
-            child: Container(
-              margin: const EdgeInsets.only(right: 16),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: _vendor.active
-                    ? kAdminPrimary.withValues(alpha: 0.1)
-                    : const Color(0xFFE85C4B).withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
+        actions: vendor == null
+            ? null
+            : [
+                GestureDetector(
+                  onTap: _toggleVendorActive,
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: _vendor.active ? kAdminPrimary : const Color(0xFFE85C4B),
-                      shape: BoxShape.circle,
+                      color: vendor.active
+                          ? kAdminPrimary.withValues(alpha: 0.1)
+                          : const Color(0xFFE85C4B).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: vendor.active ? kAdminPrimary : const Color(0xFFE85C4B),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          vendor.active ? 'Active' : 'Suspended',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: vendor.active ? kAdminPrimary : const Color(0xFFE85C4B),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    _vendor.active ? 'Active' : 'Suspended',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: _vendor.active ? kAdminPrimary : const Color(0xFFE85C4B),
-                    ),
-                  ),
-                ],
+                ),
+              ],
+        bottom: vendor == null
+            ? null
+            : TabBar(
+                controller: _tabController,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                labelColor: kAdminPrimary,
+                unselectedLabelColor: kEyebrow,
+                labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                indicatorColor: kAdminPrimary,
+                indicatorWeight: 3,
+                tabs: _tabs.map((t) => Tab(text: t)).toList(),
               ),
-            ),
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          labelColor: kAdminPrimary,
-          unselectedLabelColor: kEyebrow,
-          labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-          unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-          indicatorColor: kAdminPrimary,
-          indicatorWeight: 3,
-          tabs: _tabs.map((t) => Tab(text: t)).toList(),
-        ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _OverviewTab(
-            vendor: _vendor,
-            products: _localVendorProducts,
-            orders: _vendorOrders,
-            fmt: _fmt,
-            onOrderTap: _openOrderDetail,
-          ),
-          _ProductsTab(
-            products: _localVendorProducts,
-            onToggle: _toggleProduct,
-            onAdd: () => _openProductForm(),
-            onEdit: (p) => _openProductForm(product: p),
-          ),
-          _CategoriesTab(
-            categories: _categories,
-            onToggle: _toggleCategory,
-            onAdd: () => _openCategoryForm(),
-            onEdit: (cat) => _openCategoryForm(category: cat),
-          ),
-          _OrdersTab(
-            orders: _vendorOrders,
-            onTap: _openOrderDetail,
-          ),
-          _TransactionsTab(
-            transactions: _vendorTransactions,
-            fmt: _fmt,
-          ),
-        ],
-      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+          : _error != null
+              ? _ErrorState(message: _error!, onRetry: _load)
+              : vendor == null
+                  ? const SizedBox.shrink()
+                  : TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _OverviewTab(vendor: vendor, onOrderTap: _openOrderDetail),
+                        _ProductsTab(
+                          key: ValueKey('products-$_productsTick'),
+                          vendorId: widget.vendorId,
+                          onAdd: () => _openProductForm(),
+                          onEdit: (p) => _openProductForm(product: p),
+                        ),
+                        _CategoriesTab(
+                          key: ValueKey('categories-$_categoriesTick'),
+                          vendorId: widget.vendorId,
+                          onAdd: () => _openCategoryForm(),
+                          onEdit: (cat) => _openCategoryForm(category: cat),
+                        ),
+                        _OrdersTab(vendorId: widget.vendorId, onTap: _openOrderDetail),
+                        _TransactionsTab(vendorId: widget.vendorId),
+                      ],
+                    ),
     );
   }
+}
+
+String _fmtMoney(double v) {
+  if (v >= 100000) return '₹${(v / 100000).toStringAsFixed(1)}L';
+  if (v >= 1000) return '₹${(v / 1000).toStringAsFixed(1)}K';
+  return '₹${v.toStringAsFixed(0)}';
 }
 
 // ─── Tab: Overview ───────────────────────────────────────────────────────────
 
 class _OverviewTab extends StatelessWidget {
-  final AdminVendor vendor;
-  final List<AdminProduct> products;
-  final List<AdminOrder> orders;
-  final String Function(double) fmt;
-  final void Function(AdminOrder) onOrderTap;
-  const _OverviewTab({
-    required this.vendor,
-    required this.products,
-    required this.orders,
-    required this.fmt,
-    required this.onOrderTap,
-  });
+  final AdminVendorDetail vendor;
+  final void Function(int orderId) onOrderTap;
+  const _OverviewTab({required this.vendor, required this.onOrderTap});
 
   @override
   Widget build(BuildContext context) {
-    final pending = orders.where((o) => o.status == AdminOrderStatus.pending).length;
-    final completed = orders.where((o) => o.status == AdminOrderStatus.completed).length;
+    final stats = vendor.stats;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Vendor profile card
           _buildProfileCard(),
           const SizedBox(height: 16),
-
-          // Stats
           _SectionLabel('Performance'),
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: _StatCard(icon: Icons.inventory_2_rounded, label: 'Products', value: '${vendor.products}', sub: '${products.where((p) => p.inStock).length} in stock', color: kAdminPrimary)),
+            Expanded(child: _StatCard(icon: Icons.inventory_2_rounded, label: 'Products', value: '${stats.totalProducts}', sub: '${stats.inStockProducts} in stock', color: kAdminPrimary)),
             const SizedBox(width: 10),
-            Expanded(child: _StatCard(icon: Icons.receipt_long_rounded, label: 'Orders', value: '${vendor.orders}', sub: '$pending pending', color: const Color(0xFFF59E0B))),
+            Expanded(child: _StatCard(icon: Icons.receipt_long_rounded, label: 'Orders', value: '${stats.totalOrders}', sub: '${stats.pendingOrders} pending', color: const Color(0xFFF59E0B))),
           ]),
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: _StatCard(icon: Icons.account_balance_wallet_rounded, label: 'Revenue', value: fmt(vendor.revenue), sub: 'All time', color: const Color(0xFF10B981))),
+            Expanded(child: _StatCard(icon: Icons.account_balance_wallet_rounded, label: 'Revenue', value: _fmtMoney(stats.totalRevenue), sub: 'All time', color: const Color(0xFF10B981))),
             const SizedBox(width: 10),
-            Expanded(child: _StatCard(icon: Icons.check_circle_rounded, label: 'Completed', value: '$completed', sub: 'orders', color: const Color(0xFF6366F1))),
+            Expanded(child: _StatCard(icon: Icons.check_circle_rounded, label: 'Completed', value: '${stats.completedOrders}', sub: 'orders', color: const Color(0xFF6366F1))),
           ]),
           const SizedBox(height: 20),
-
-          // Recent products
-          if (products.isNotEmpty) ...[
-            _SectionLabel('Products (${products.length})'),
+          if (vendor.recentProducts.isNotEmpty) ...[
+            _SectionLabel('Recent Products'),
             const SizedBox(height: 10),
-            ...products.take(3).map((p) => Padding(
+            ...vendor.recentProducts.map((p) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _MiniProductCard(product: p),
                 )),
             const SizedBox(height: 20),
           ],
-
-          // Recent orders
-          if (orders.isNotEmpty) ...[
+          if (vendor.recentOrders.isNotEmpty) ...[
             _SectionLabel('Recent Orders'),
             const SizedBox(height: 10),
-            ...orders.take(4).map((o) => Padding(
+            ...vendor.recentOrders.map((o) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: InkWell(
-                    onTap: () => onOrderTap(o),
+                    onTap: () => onOrderTap(o.id),
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       padding: const EdgeInsets.all(12),
@@ -326,8 +314,7 @@ class _OverviewTab extends StatelessWidget {
                   ),
                 )),
           ],
-
-          if (products.isEmpty && orders.isEmpty)
+          if (vendor.recentProducts.isEmpty && vendor.recentOrders.isEmpty)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -421,44 +408,87 @@ class _OverviewTab extends StatelessWidget {
 // ─── Tab: Products ───────────────────────────────────────────────────────────
 
 class _ProductsTab extends StatefulWidget {
-  final List<AdminProduct> products;
-  final void Function(AdminProduct) onToggle;
+  final int vendorId;
   final VoidCallback onAdd;
   final void Function(AdminProduct) onEdit;
-  const _ProductsTab({
-    required this.products,
-    required this.onToggle,
-    required this.onAdd,
-    required this.onEdit,
-  });
+  const _ProductsTab({super.key, required this.vendorId, required this.onAdd, required this.onEdit});
 
   @override
   State<_ProductsTab> createState() => _ProductsTabState();
 }
 
 class _ProductsTabState extends State<_ProductsTab> {
+  final _api = AdminApiService();
+  List<AdminProduct> _products = [];
+  bool _loading = true;
+  String? _error;
   String _search = '';
   String _filter = 'All';
 
-  List<AdminProduct> get _filtered {
-    var list = widget.products;
-    if (_search.isNotEmpty) {
-      list = list
-          .where((p) =>
-              p.name.toLowerCase().contains(_search.toLowerCase()) ||
-              p.sku.toLowerCase().contains(_search.toLowerCase()))
-          .toList();
+  static const _filterValues = {
+    'In Stock': 'inStock',
+    'Out of Stock': 'outOfStock',
+    'Active': 'active',
+    'Inactive': 'inactive',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await _api.getVendorProducts(
+        widget.vendorId,
+        limit: 100,
+        search: _search.isEmpty ? null : _search,
+        filter: _filterValues[_filter],
+      );
+      if (!mounted) return;
+      setState(() {
+        _products = result.items;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     }
-    if (_filter == 'In Stock') list = list.where((p) => p.inStock).toList();
-    if (_filter == 'Out of Stock') list = list.where((p) => !p.inStock).toList();
-    if (_filter == 'Active') list = list.where((p) => p.active).toList();
-    if (_filter == 'Inactive') list = list.where((p) => !p.active).toList();
-    return list;
+  }
+
+  Future<void> _toggle(AdminProduct p) async {
+    final next = !p.active;
+    try {
+      await _api.updateVendorProductStatus(widget.vendorId, p.id, next);
+      if (!mounted) return;
+      setState(() => p.active = next);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(next ? '"${p.name}" activated' : '"${p.name}" deactivated'),
+        backgroundColor: kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: const Color(0xFFE85C4B),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final products = _filtered;
     return Column(
       children: [
         Container(
@@ -468,7 +498,10 @@ class _ProductsTabState extends State<_ProductsTab> {
             Row(children: [
               Expanded(child: _SearchBar(
                   hint: 'Search products or SKU…',
-                  onChanged: (v) => setState(() => _search = v))),
+                  onChanged: (v) {
+                    setState(() => _search = v);
+                    _load();
+                  })),
               const SizedBox(width: 8),
               GestureDetector(
                 onTap: widget.onAdd,
@@ -491,31 +524,39 @@ class _ProductsTabState extends State<_ProductsTab> {
             _FilterRow(
               filters: const ['All', 'In Stock', 'Out of Stock', 'Active', 'Inactive'],
               selected: _filter,
-              onSelect: (f) => setState(() => _filter = f),
+              onSelect: (f) {
+                setState(() => _filter = f);
+                _load();
+              },
             ),
           ]),
         ),
         Expanded(
-          child: products.isEmpty
-              ? _EmptyState(
-                  icon: Icons.inventory_2_rounded,
-                  label: _search.isNotEmpty ? 'No products found' : 'No products')
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: products.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (ctx, i) {
-                    final p = products[i];
-                    return _ProductCard(
-                      product: p,
-                      onToggle: () {
-                        widget.onToggle(p);
-                        setState(() {});
-                      },
-                      onEdit: () => widget.onEdit(p),
-                    );
-                  },
-                ),
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+              : _error != null
+                  ? _ErrorState(message: _error!, onRetry: _load)
+                  : _products.isEmpty
+                      ? _EmptyState(
+                          icon: Icons.inventory_2_rounded,
+                          label: _search.isNotEmpty ? 'No products found' : 'No products')
+                      : RefreshIndicator(
+                          color: kAdminPrimary,
+                          onRefresh: _load,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _products.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (ctx, i) {
+                              final p = _products[i];
+                              return _ProductCard(
+                                product: p,
+                                onToggle: () => _toggle(p),
+                                onEdit: () => widget.onEdit(p),
+                              );
+                            },
+                          ),
+                        ),
         ),
       ],
     );
@@ -540,16 +581,7 @@ class _ProductCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-                color: kPillBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kCardBorder)),
-            alignment: Alignment.center,
-            child: const Icon(Icons.inventory_2_rounded, size: 28, color: kEyebrow),
-          ),
+          _ProductThumb(imageUrl: product.imageUrl, size: 64),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -635,19 +667,70 @@ class _ProductCard extends StatelessWidget {
   }
 }
 
-// ─── Tab: Categories ─────────────────────────────────────────────────────────
+// ─── Tab: Categories (platform-wide list, shared with Global Categories) ────
 
-class _CategoriesTab extends StatelessWidget {
-  final List<AdminCategory> categories;
-  final void Function(AdminCategory) onToggle;
+class _CategoriesTab extends StatefulWidget {
+  final int vendorId;
   final VoidCallback onAdd;
   final void Function(AdminCategory) onEdit;
-  const _CategoriesTab({
-    required this.categories,
-    required this.onToggle,
-    required this.onAdd,
-    required this.onEdit,
-  });
+  const _CategoriesTab({super.key, required this.vendorId, required this.onAdd, required this.onEdit});
+
+  @override
+  State<_CategoriesTab> createState() => _CategoriesTabState();
+}
+
+class _CategoriesTabState extends State<_CategoriesTab> {
+  final _api = AdminApiService();
+  List<AdminCategory> _categories = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final categories = await _api.getVendorCategories(widget.vendorId);
+      if (!mounted) return;
+      setState(() {
+        _categories = categories;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _toggle(AdminCategory cat) async {
+    final next = !cat.active;
+    try {
+      await _api.updateCategoryStatus(cat.id, next);
+      if (!mounted) return;
+      setState(() {
+        final idx = _categories.indexWhere((c) => c.id == cat.id);
+        if (idx >= 0) _categories[idx] = cat.copyWith(active: next);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: const Color(0xFFE85C4B),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -660,7 +743,7 @@ class _CategoriesTab extends StatelessWidget {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk)),
           const Spacer(),
           GestureDetector(
-            onTap: onAdd,
+            onTap: widget.onAdd,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
@@ -679,89 +762,97 @@ class _CategoriesTab extends StatelessWidget {
         ]),
       ),
       Expanded(
-        child: categories.isEmpty
-            ? const _EmptyState(icon: Icons.category_rounded, label: 'No categories')
-            : ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: categories.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (ctx, i) {
-                  final cat = categories[i];
-                  return Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: kCardBorder)),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Container(
-                          width: 44, height: 44,
-                          decoration: BoxDecoration(
-                              color: kAdminPrimary.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12)),
-                          alignment: Alignment.center,
-                          child: const Icon(Icons.category_rounded, size: 22, color: kAdminPrimary),
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+            : _error != null
+                ? _ErrorState(message: _error!, onRetry: _load)
+                : _categories.isEmpty
+                    ? const _EmptyState(icon: Icons.category_rounded, label: 'No categories')
+                    : RefreshIndicator(
+                        color: kAdminPrimary,
+                        onRefresh: _load,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _categories.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (ctx, i) {
+                            final cat = _categories[i];
+                            return Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: kCardBorder)),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Row(children: [
+                                  Container(
+                                    width: 44, height: 44,
+                                    decoration: BoxDecoration(
+                                        color: kAdminPrimary.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(12)),
+                                    alignment: Alignment.center,
+                                    child: const Icon(Icons.category_rounded, size: 22, color: kAdminPrimary),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text(cat.name,
+                                          style: const TextStyle(
+                                              fontSize: 14, fontWeight: FontWeight.w800, color: kInk)),
+                                      const SizedBox(height: 3),
+                                      Text(cat.slug,
+                                          style: const TextStyle(fontSize: 11, color: kEyebrow)),
+                                    ]),
+                                  ),
+                                  Column(children: [
+                                    Text(
+                                      cat.active ? 'Active' : 'Off',
+                                      style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: cat.active ? const Color(0xFF10B981) : kEyebrow),
+                                    ),
+                                    Switch.adaptive(
+                                      value: cat.active,
+                                      activeThumbColor: kAdminPrimary,
+                                      onChanged: (_) => _toggle(cat),
+                                    ),
+                                  ]),
+                                ]),
+                                if (cat.description != null && cat.description!.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(cat.description!,
+                                      style: const TextStyle(fontSize: 11, color: kMuted),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis),
+                                ],
+                                const SizedBox(height: 8),
+                                Row(children: [
+                                  _MiniPill(
+                                      icon: Icons.inventory_2_outlined,
+                                      label: '${cat.productCount} products'),
+                                  const Spacer(),
+                                  OutlinedButton.icon(
+                                    onPressed: () => widget.onEdit(cat),
+                                    icon: const Icon(Icons.edit_rounded, size: 13),
+                                    label: const Text('Edit',
+                                        style: TextStyle(
+                                            fontSize: 12, fontWeight: FontWeight.w700)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: kAdminPrimary,
+                                      side: const BorderSide(color: kAdminPrimary),
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 7, horizontal: 14),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                  ),
+                                ]),
+                              ]),
+                            );
+                          },
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(cat.name,
-                                style: const TextStyle(
-                                    fontSize: 14, fontWeight: FontWeight.w800, color: kInk)),
-                            const SizedBox(height: 3),
-                            Text(cat.slug,
-                                style: const TextStyle(fontSize: 11, color: kEyebrow)),
-                          ]),
-                        ),
-                        Column(children: [
-                          Text(
-                            cat.active ? 'Active' : 'Off',
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: cat.active ? const Color(0xFF10B981) : kEyebrow),
-                          ),
-                          Switch.adaptive(
-                            value: cat.active,
-                            activeThumbColor: kAdminPrimary,
-                            onChanged: (_) => onToggle(cat),
-                          ),
-                        ]),
-                      ]),
-                      if (cat.description != null && cat.description!.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(cat.description!,
-                            style: const TextStyle(fontSize: 11, color: kMuted),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis),
-                      ],
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        _MiniPill(
-                            icon: Icons.inventory_2_outlined,
-                            label: '${cat.productCount} products'),
-                        const Spacer(),
-                        OutlinedButton.icon(
-                          onPressed: () => onEdit(cat),
-                          icon: const Icon(Icons.edit_rounded, size: 13),
-                          label: const Text('Edit',
-                              style: TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w700)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: kAdminPrimary,
-                            side: const BorderSide(color: kAdminPrimary),
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 7, horizontal: 14),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10)),
-                          ),
-                        ),
-                      ]),
-                    ]),
-                  );
-                },
-              ),
+                      ),
       ),
     ]);
   }
@@ -770,32 +861,62 @@ class _CategoriesTab extends StatelessWidget {
 // ─── Tab: Orders ─────────────────────────────────────────────────────────────
 
 class _OrdersTab extends StatefulWidget {
-  final List<AdminOrder> orders;
-  final void Function(AdminOrder) onTap;
-  const _OrdersTab({required this.orders, required this.onTap});
+  final int vendorId;
+  final void Function(int orderId) onTap;
+  const _OrdersTab({required this.vendorId, required this.onTap});
 
   @override
   State<_OrdersTab> createState() => _OrdersTabState();
 }
 
 class _OrdersTabState extends State<_OrdersTab> {
+  final _api = AdminApiService();
+  List<AdminOrder> _orders = [];
+  bool _loading = true;
+  String? _error;
   String _filter = 'All';
 
-  List<AdminOrder> get _filtered {
-    if (_filter == 'All') return widget.orders;
-    final map = {
-      'Pending': AdminOrderStatus.pending,
-      'Processing': AdminOrderStatus.processing,
-      'Shipped': AdminOrderStatus.shipped,
-      'Completed': AdminOrderStatus.completed,
-      'Cancelled': AdminOrderStatus.cancelled,
-    };
-    return widget.orders.where((o) => o.status == map[_filter]).toList();
+  static const _filterValues = {
+    'Pending': 'pending',
+    'Processing': 'processing',
+    'Shipped': 'shipped',
+    'Completed': 'completed',
+    'Cancelled': 'cancelled',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await _api.getVendorOrders(
+        widget.vendorId,
+        limit: 100,
+        status: _filterValues[_filter],
+      );
+      if (!mounted) return;
+      setState(() {
+        _orders = result.items;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final orders = _filtered;
     return Column(children: [
       Container(
         color: Colors.white,
@@ -803,63 +924,74 @@ class _OrdersTabState extends State<_OrdersTab> {
         child: _FilterRow(
           filters: const ['All', 'Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'],
           selected: _filter,
-          onSelect: (f) => setState(() => _filter = f),
+          onSelect: (f) {
+            setState(() => _filter = f);
+            _load();
+          },
         ),
       ),
       Expanded(
-        child: orders.isEmpty
-            ? const _EmptyState(icon: Icons.receipt_long_rounded, label: 'No orders')
-            : ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: orders.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (ctx, i) {
-                  final o = orders[i];
-                  return InkWell(
-                    onTap: () => widget.onTap(o),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: kCardBorder)),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Text(o.incrementId,
-                              style: const TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
-                          const SizedBox(width: 8),
-                          _StatusChip(status: o.status),
-                          const Spacer(),
-                          Text('₹${o.grandTotal.toStringAsFixed(0)}',
-                              style: const TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
-                        ]),
-                        const SizedBox(height: 6),
-                        Row(children: [
-                          const Icon(Icons.person_rounded, size: 13, color: kEyebrow),
-                          const SizedBox(width: 4),
-                          Expanded(
-                              child: Text(o.customerName,
-                                  style: const TextStyle(fontSize: 12, color: kMuted))),
-                        ]),
-                        const SizedBox(height: 6),
-                        Wrap(spacing: 6, runSpacing: 4, children: [
-                          _MiniPill(
-                              icon: Icons.shopping_bag_outlined,
-                              label: '${o.itemsCount} items'),
-                          _MiniPill(icon: Icons.payment_rounded, label: o.paymentMethod),
-                          _MiniPill(
-                              icon: Icons.calendar_today_rounded,
-                              label:
-                                  '${o.placedAt.day}/${o.placedAt.month}/${o.placedAt.year}'),
-                        ]),
-                      ]),
-                    ),
-                  );
-                },
-              ),
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+            : _error != null
+                ? _ErrorState(message: _error!, onRetry: _load)
+                : _orders.isEmpty
+                    ? const _EmptyState(icon: Icons.receipt_long_rounded, label: 'No orders')
+                    : RefreshIndicator(
+                        color: kAdminPrimary,
+                        onRefresh: _load,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _orders.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (ctx, i) {
+                            final o = _orders[i];
+                            return InkWell(
+                              onTap: () => widget.onTap(o.id),
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: kCardBorder)),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Row(children: [
+                                    Text(o.incrementId,
+                                        style: const TextStyle(
+                                            fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
+                                    const SizedBox(width: 8),
+                                    _StatusChip(status: o.status),
+                                    const Spacer(),
+                                    Text('₹${o.grandTotal.toStringAsFixed(0)}',
+                                        style: const TextStyle(
+                                            fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
+                                  ]),
+                                  const SizedBox(height: 6),
+                                  Row(children: [
+                                    const Icon(Icons.person_rounded, size: 13, color: kEyebrow),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                        child: Text(o.customerName,
+                                            style: const TextStyle(fontSize: 12, color: kMuted))),
+                                  ]),
+                                  const SizedBox(height: 6),
+                                  Wrap(spacing: 6, runSpacing: 4, children: [
+                                    _MiniPill(
+                                        icon: Icons.shopping_bag_outlined,
+                                        label: '${o.itemsCount} items'),
+                                    _MiniPill(icon: Icons.payment_rounded, label: o.paymentMethod),
+                                    _MiniPill(
+                                        icon: Icons.calendar_today_rounded,
+                                        label:
+                                            '${o.placedAt.day}/${o.placedAt.month}/${o.placedAt.year}'),
+                                  ]),
+                                ]),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
       ),
     ]);
   }
@@ -867,146 +999,180 @@ class _OrdersTabState extends State<_OrdersTab> {
 
 // ─── Tab: Transactions ───────────────────────────────────────────────────────
 
-class _TransactionsTab extends StatelessWidget {
-  final List<VendorTransaction> transactions;
-  final String Function(double) fmt;
-  const _TransactionsTab({required this.transactions, required this.fmt});
+class _TransactionsTab extends StatefulWidget {
+  final int vendorId;
+  const _TransactionsTab({required this.vendorId});
+
+  @override
+  State<_TransactionsTab> createState() => _TransactionsTabState();
+}
+
+class _TransactionsTabState extends State<_TransactionsTab> {
+  final _api = AdminApiService();
+  List<AdminVendorTransaction> _transactions = [];
+  AdminVendorTransactionSummary _summary = AdminVendorTransactionSummary.zero;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await _api.getVendorTransactions(widget.vendorId, limit: 100);
+      if (!mounted) return;
+      setState(() {
+        _transactions = result.items;
+        _summary = result.summary;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final settled = transactions
-        .where((t) =>
-            t.type == VendorTransactionType.credit &&
-            t.status == VendorTransactionStatus.settled)
-        .fold(0.0, (s, t) => s + t.amount);
-    final pending = transactions
-        .where((t) =>
-            t.type == VendorTransactionType.credit &&
-            t.status == VendorTransactionStatus.pending)
-        .fold(0.0, (s, t) => s + t.amount);
-    final refunds = transactions
-        .where((t) => t.type == VendorTransactionType.debit)
-        .fold(0.0, (s, t) => s + t.amount);
+    if (_loading) return const Center(child: CircularProgressIndicator(color: kAdminPrimary));
+    if (_error != null) return _ErrorState(message: _error!, onRetry: _load);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-        Row(children: [
-            Expanded(
-                child: _TxSummaryCard(
-                    label: 'Settled',
-                    value: fmt(settled),
-                    color: const Color(0xFF10B981),
-                    icon: Icons.check_circle_rounded)),
-            const SizedBox(width: 10),
-            Expanded(
-                child: _TxSummaryCard(
-                    label: 'Pending',
-                    value: fmt(pending),
-                    color: const Color(0xFFF59E0B),
-                    icon: Icons.schedule_rounded)),
-        ]),
-        const SizedBox(height: 10),
-        _TxSummaryCard(
-            label: 'Total Refunds',
-            value: fmt(refunds),
-            color: const Color(0xFFE85C4B),
-            icon: Icons.reply_rounded,
-            wide: true),
-        const SizedBox(height: 20),
-        const Text('Transaction History',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
-        const SizedBox(height: 12),
-        ...transactions.map((t) {
-          final isCredit = t.type == VendorTransactionType.credit;
-          final Color statusColor;
-          final String statusLabel;
-          switch (t.status) {
-            case VendorTransactionStatus.settled:
-              statusColor = const Color(0xFF10B981);
-              statusLabel = 'Settled';
-            case VendorTransactionStatus.pending:
-              statusColor = const Color(0xFFF59E0B);
-              statusLabel = 'Pending';
-            case VendorTransactionStatus.failed:
-              statusColor = const Color(0xFFE85C4B);
-              statusLabel = 'Failed';
-          }
+    return RefreshIndicator(
+      color: kAdminPrimary,
+      onRefresh: _load,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(
+                  child: _TxSummaryCard(
+                      label: 'Settled',
+                      value: _fmtMoney(_summary.totalSettled),
+                      color: const Color(0xFF10B981),
+                      icon: Icons.check_circle_rounded)),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: _TxSummaryCard(
+                      label: 'Pending',
+                      value: _fmtMoney(_summary.totalPending),
+                      color: const Color(0xFFF59E0B),
+                      icon: Icons.schedule_rounded)),
+            ]),
+            const SizedBox(height: 10),
+            _TxSummaryCard(
+                label: 'Total Refunds',
+                value: _fmtMoney(_summary.totalRefunds),
+                color: const Color(0xFFE85C4B),
+                icon: Icons.reply_rounded,
+                wide: true),
+            const SizedBox(height: 20),
+            const Text('Transaction History',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
+            const SizedBox(height: 12),
+            if (_transactions.isEmpty)
+              const _EmptyState(icon: Icons.account_balance_wallet_rounded, label: 'No transactions yet'),
+            ..._transactions.map((t) {
+              final isCredit = t.isCredit;
+              final Color statusColor;
+              final String statusLabel;
+              switch (t.status) {
+                case 'settled':
+                  statusColor = const Color(0xFF10B981);
+                  statusLabel = 'Settled';
+                case 'pending':
+                  statusColor = const Color(0xFFF59E0B);
+                  statusLabel = 'Pending';
+                default:
+                  statusColor = const Color(0xFFE85C4B);
+                  statusLabel = 'Failed';
+              }
 
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: kCardBorder)),
-              child: Row(children: [
-                Container(
-                  width: 42,
-                  height: 42,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: isCredit
-                        ? const Color(0xFF10B981).withValues(alpha: 0.1)
-                        : const Color(0xFFE85C4B).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
-                    color: isCredit ? const Color(0xFF10B981) : const Color(0xFFE85C4B),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(t.orderId,
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w800, color: kInk)),
-                    const SizedBox(height: 3),
-                    Row(children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(5)),
-                        child: Text(statusLabel,
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: statusColor)),
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: kCardBorder)),
+                  child: Row(children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: isCredit
+                            ? const Color(0xFF10B981).withValues(alpha: 0.1)
+                            : const Color(0xFFE85C4B).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      if (t.note != null) ...[
-                        const SizedBox(width: 6),
-                        Expanded(
-                            child: Text(t.note!,
-                                style: const TextStyle(fontSize: 11, color: kMuted),
-                                overflow: TextOverflow.ellipsis)),
-                      ],
+                      alignment: Alignment.center,
+                      child: Icon(
+                        isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+                        color: isCredit ? const Color(0xFF10B981) : const Color(0xFFE85C4B),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(t.orderId,
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w800, color: kInk)),
+                        const SizedBox(height: 3),
+                        Row(children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: statusColor.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(5)),
+                            child: Text(statusLabel,
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: statusColor)),
+                          ),
+                          if (t.note != null) ...[
+                            const SizedBox(width: 6),
+                            Expanded(
+                                child: Text(t.note!,
+                                    style: const TextStyle(fontSize: 11, color: kMuted),
+                                    overflow: TextOverflow.ellipsis)),
+                          ],
+                        ]),
+                      ]),
+                    ),
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(
+                        '${isCredit ? '+' : '-'}₹${t.amount.toStringAsFixed(0)}',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color:
+                                isCredit ? const Color(0xFF10B981) : const Color(0xFFE85C4B)),
+                      ),
+                      const SizedBox(height: 3),
+                      Text('${t.date.day}/${t.date.month}/${t.date.year}',
+                          style: const TextStyle(fontSize: 11, color: kEyebrow)),
                     ]),
                   ]),
                 ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text(
-                    '${isCredit ? '+' : '-'}₹${t.amount.toStringAsFixed(0)}',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color:
-                            isCredit ? const Color(0xFF10B981) : const Color(0xFFE85C4B)),
-                  ),
-                  const SizedBox(height: 3),
-                  Text('${t.date.day}/${t.date.month}/${t.date.year}',
-                      style: const TextStyle(fontSize: 11, color: kEyebrow)),
-                ]),
-              ]),
-            ),
-          );
-        }),
-        ],
+              );
+            }),
+          ],
+        ),
       ),
     );
   }
@@ -1080,40 +1246,43 @@ class _StatCard extends StatelessWidget {
 }
 
 class _MiniProductCard extends StatelessWidget {
-  final AdminProduct product;
+  final AdminRecentProduct product;
   const _MiniProductCard({required this.product});
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kCardBorder)),
-        child: Row(children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration:
-                BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(10)),
-            alignment: Alignment.center,
-            child: const Icon(Icons.inventory_2_rounded, size: 22, color: kEyebrow),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(product.name,
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 2),
-            Text('₹${product.effectivePrice.toStringAsFixed(0)}  ·  ${product.categoryName}',
-                style: const TextStyle(fontSize: 11, color: kMuted)),
-          ])),
-          _StockBadge(inStock: product.inStock),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final effective = product.specialPrice ?? product.price;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kCardBorder)),
+      child: Row(children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration:
+              BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(10)),
+          alignment: Alignment.center,
+          child: const Icon(Icons.inventory_2_rounded, size: 22, color: kEyebrow),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(product.name,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text('₹${effective.toStringAsFixed(0)}  ·  ${product.categoryName}',
+              style: const TextStyle(fontSize: 11, color: kMuted)),
+        ])),
+        _StockBadge(inStock: product.inStock),
+      ]),
+    );
+  }
 }
 
 class _StatusChip extends StatelessWidget {
@@ -1308,4 +1477,60 @@ class _EmptyState extends StatelessWidget {
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kMuted)),
         ]),
       );
+}
+
+class _ProductThumb extends StatelessWidget {
+  final String? imageUrl;
+  final double size;
+  const _ProductThumb({required this.imageUrl, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: kCardBorder)),
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      child: (imageUrl == null || imageUrl!.isEmpty)
+          ? Icon(Icons.inventory_2_rounded, size: size * 0.42, color: kEyebrow)
+          : Image.network(
+              imageUrl!,
+              fit: BoxFit.cover,
+              loadingBuilder: (ctx, child, progress) => progress == null
+                  ? child
+                  : Icon(Icons.inventory_2_rounded, size: size * 0.42, color: kEyebrow),
+              errorBuilder: (ctx, error, stack) => Icon(Icons.broken_image_rounded, size: size * 0.42, color: kEyebrow),
+            ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorState({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onRetry,
+              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

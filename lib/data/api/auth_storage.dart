@@ -15,6 +15,7 @@ class AuthStorage {
   static const _customerIdKey = 'auth_customer_id';
   static const _customerEmailKey = 'auth_customer_email';
   static const _customerNameKey = 'auth_customer_name';
+  static const _isAdminKey = 'auth_is_admin';
 
   AuthStorage._();
   static final AuthStorage instance = AuthStorage._();
@@ -26,6 +27,7 @@ class AuthStorage {
   String? _refreshToken;
   DateTime? _refreshExpiresAt;
   int? _customerId;
+  bool _isAdmin = false;
   bool _loaded = false;
 
   Future<void> _loadOnce() async {
@@ -36,6 +38,7 @@ class AuthStorage {
     _refreshToken = prefs.getString(_refreshTokenKey);
     _refreshExpiresAt = _readDate(prefs, _refreshExpiryKey);
     _customerId = prefs.getInt(_customerIdKey);
+    _isAdmin = prefs.getBool(_isAdminKey) ?? false;
     _loaded = true;
   }
 
@@ -62,6 +65,23 @@ class AuthStorage {
   Future<int?> getCustomerId() async {
     await _loadOnce();
     return _customerId;
+  }
+
+  /// Whether the logged-in customer has a `customer_admins` row server-side
+  /// (see AdminBaseController.IsAdmin()). Drives whether the Admin Panel
+  /// entry point is shown in the Profile screen.
+  Future<bool> getIsAdmin() async {
+    await _loadOnce();
+    return _isAdmin;
+  }
+
+  /// Refresh just the admin flag — called after a profile fetch so a role
+  /// change server-side takes effect without requiring a re-login.
+  Future<void> setIsAdmin(bool isAdmin) async {
+    await _loadOnce();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_isAdminKey, isAdmin);
+    _isAdmin = isAdmin;
   }
 
   /// True when we have an access token AND it isn't already past its
@@ -93,6 +113,7 @@ class AuthStorage {
     int? customerId,
     String? customerEmail,
     String? customerName,
+    bool? isAdmin,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_accessTokenKey, accessToken);
@@ -120,12 +141,14 @@ class AuthStorage {
     if (customerName != null) {
       await prefs.setString(_customerNameKey, customerName);
     }
+    if (isAdmin != null) await prefs.setBool(_isAdminKey, isAdmin);
 
     _accessToken = accessToken;
     _refreshToken = refreshToken;
     _accessExpiresAt = accessTokenExpiresAt;
     _refreshExpiresAt = refreshTokenExpiresAt;
     if (customerId != null) _customerId = customerId;
+    if (isAdmin != null) _isAdmin = isAdmin;
     _loaded = true;
   }
 
@@ -156,11 +179,13 @@ class AuthStorage {
     await prefs.remove(_customerIdKey);
     await prefs.remove(_customerEmailKey);
     await prefs.remove(_customerNameKey);
+    await prefs.remove(_isAdminKey);
     _accessToken = null;
     _accessExpiresAt = null;
     _refreshToken = null;
     _refreshExpiresAt = null;
     _customerId = null;
+    _isAdmin = false;
     _loaded = true;
   }
 

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/admin_models.dart';
@@ -12,37 +14,92 @@ class AdminVendorsScreen extends StatefulWidget {
 }
 
 class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
-  late List<AdminVendor> _vendors;
+  final _api = AdminApiService();
+  List<AdminVendor> _vendors = [];
+  AdminPageMeta _meta = AdminPageMeta.empty;
+  AdminStats _stats = AdminStats.zero;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
   String _search = '';
   String _filter = 'All';
+  Timer? _debounce;
+
+  static const _filterValues = {'Active': 'active', 'Inactive': 'inactive'};
 
   @override
   void initState() {
     super.initState();
-    _vendors = List.from(kAdminVendors);
+    _load();
+    // Dashboard stats give the "X/Y Active" badge without a second endpoint
+    // dedicated to it — best-effort, ignore failure.
+    _api.getDashboard().then((d) {
+      if (mounted) setState(() => _stats = d.stats);
+    }).catchError((_) {});
   }
 
-  List<AdminVendor> get _filtered {
-    var list = _vendors;
-    if (_search.isNotEmpty) {
-      list = list.where((v) =>
-          v.name.toLowerCase().contains(_search.toLowerCase()) ||
-          v.city.toLowerCase().contains(_search.toLowerCase())).toList();
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool append = false}) async {
+    setState(() {
+      if (append) {
+        _loadingMore = true;
+      } else {
+        _loading = true;
+        _error = null;
+      }
+    });
+    try {
+      final page = append ? _meta.currentPage + 1 : 1;
+      final result = await _api.getVendors(
+        page: page,
+        search: _search.isEmpty ? null : _search,
+        status: _filterValues[_filter],
+      );
+      if (!mounted) return;
+      setState(() {
+        _vendors = append ? [..._vendors, ...result.items] : result.items;
+        _meta = result.meta;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+        _loadingMore = false;
+      });
     }
-    if (_filter == 'Active') list = list.where((v) => v.active).toList();
-    if (_filter == 'Inactive') list = list.where((v) => !v.active).toList();
-    return list;
   }
 
-  void _toggleActive(AdminVendor vendor) {
-    setState(() => vendor.active = !vendor.active);
-    _showSnack(vendor.active ? '${vendor.name} activated' : '${vendor.name} deactivated');
+  void _onSearchChanged(String v) {
+    _search = v;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), _load);
   }
 
-  void _showSnack(String msg) {
+  Future<void> _toggleActive(AdminVendor vendor) async {
+    final next = !vendor.active;
+    try {
+      await _api.updateVendorStatus(vendor.id, next);
+      if (!mounted) return;
+      setState(() => vendor.active = next);
+      _showSnack(next ? '${vendor.name} activated' : '${vendor.name} deactivated');
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    }
+  }
+
+  void _showSnack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: kAdminPrimary,
+      backgroundColor: error ? const Color(0xFFE85C4B) : kAdminPrimary,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ));
@@ -50,7 +107,6 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final vendors = _filtered;
     return Scaffold(
       backgroundColor: kPageBg,
       appBar: AppBar(
@@ -63,7 +119,7 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
             padding: const EdgeInsets.only(right: 16),
             child: Center(
               child: Text(
-                '${kAdminStats.activeVendors}/${kAdminStats.totalVendors} Active',
+                '${_stats.activeVendors}/${_stats.totalVendors} Active',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kAdminPrimary),
               ),
             ),
@@ -85,7 +141,7 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                     border: Border.all(color: kCardBorder),
                   ),
                   child: TextField(
-                    onChanged: (v) => setState(() => _search = v),
+                    onChanged: _onSearchChanged,
                     style: const TextStyle(fontSize: 14, color: kInk),
                     decoration: const InputDecoration(
                       hintText: 'Search vendors or city…',
@@ -103,7 +159,10 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: GestureDetector(
-                        onTap: () => setState(() => _filter = f),
+                        onTap: () {
+                          setState(() => _filter = f);
+                          _load();
+                        },
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                           decoration: BoxDecoration(
@@ -124,29 +183,55 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
             ),
           ),
           Expanded(
-            child: vendors.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.storefront_rounded, size: 64, color: kEyebrow.withValues(alpha: 0.4)),
-                        const SizedBox(height: 16),
-                        const Text('No vendors found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kMuted)),
-                      ],
-                    ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    itemCount: vendors.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (ctx, i) => _VendorCard(
-                      vendor: vendors[i],
-                      onTap: () => Navigator.of(context, rootNavigator: true).push(
-                        MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendor: vendors[i])),
-                      ),
-                      onToggle: () => _toggleActive(vendors[i]),
-                    ),
-                  ),
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+                : _error != null
+                    ? _ErrorState(message: _error!, onRetry: _load)
+                    : _vendors.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.storefront_rounded, size: 64, color: kEyebrow.withValues(alpha: 0.4)),
+                                const SizedBox(height: 16),
+                                const Text('No vendors found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kMuted)),
+                              ],
+                            ),
+                          )
+                        : RefreshIndicator(
+                            color: kAdminPrimary,
+                            onRefresh: _load,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: (n) {
+                                if (!_loadingMore &&
+                                    _meta.hasMore &&
+                                    n.metrics.pixels > n.metrics.maxScrollExtent - 200) {
+                                  _load(append: true);
+                                }
+                                return false;
+                              },
+                              child: ListView.separated(
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                itemCount: _vendors.length + (_loadingMore ? 1 : 0),
+                                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                itemBuilder: (ctx, i) {
+                                  if (i >= _vendors.length) {
+                                    return const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 16),
+                                      child: Center(child: CircularProgressIndicator(color: kAdminPrimary)),
+                                    );
+                                  }
+                                  return _VendorCard(
+                                    vendor: _vendors[i],
+                                    onTap: () => Navigator.of(context, rootNavigator: true).push(
+                                      MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: _vendors[i].id)),
+                                    ),
+                                    onToggle: () => _toggleActive(_vendors[i]),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
           ),
         ],
       ),
@@ -276,6 +361,35 @@ class _StatPill extends StatelessWidget {
           const SizedBox(width: 4),
           Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kMuted)),
         ],
+      ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorState({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onRetry,
+              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
       ),
     );
   }

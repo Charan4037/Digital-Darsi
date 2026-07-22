@@ -103,7 +103,8 @@ class _LoginScreenState extends State<LoginScreen> {
         verificationFailed: (FirebaseAuthException e) {
           if (!mounted) return;
           setState(() => _isLoading = false);
-          CoreUtils.showErrorToast();
+          debugPrint('[Login] FirebaseAuthException: code=${e.code} message=${e.message}');
+          CoreUtils.showSnackBar(context, e.message ?? 'Firebase error: ${e.code}', backgroundColor: AppColors.errorColor);
         },
         codeSent: (String verificationId, int? resendToken) {
           if (!mounted) return;
@@ -126,6 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
+      debugPrint('[Login] verifyPhoneNumber error: $e');
       CoreUtils.showErrorToast();
     }
   }
