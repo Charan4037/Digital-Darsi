@@ -411,6 +411,23 @@ class AdminProduct {
       );
 }
 
+/// One photo in a product's gallery (backend `AdminProductImageDto`).
+/// The lowest-position image is the primary/thumbnail shown everywhere
+/// else in the app.
+class AdminProductImage {
+  final int id;
+  final String? url;
+  final int position;
+
+  const AdminProductImage({required this.id, this.url, required this.position});
+
+  factory AdminProductImage.fromJson(Map<String, dynamic> json) => AdminProductImage(
+        id: _numToInt(json['id']),
+        url: json['url'] as String?,
+        position: _numToInt(json['position']),
+      );
+}
+
 /// A real, independently-purchasable variant product (e.g. "1kg" of a
 /// weight-configurable product) — backend `AdminProductVariantDto`.
 class AdminProductVariant {
@@ -677,6 +694,46 @@ class AdminTransactionSummary {
         totalRefunded: _numToDouble(json['totalRefunded']),
       );
 }
+
+/// Homepage promotional banner (backend `ScrapedBanner` via
+/// `/api/v1/admin/banners`). `siteKey` is one of foodstore/buildstore/store/services
+/// — the four top-level store home screens each carousel appears on.
+class AdminBanner {
+  final int id;
+  String siteKey;
+  String? imageUrl;
+  String? title;
+  String? subtitle;
+  String? linkUrl;
+  int sortOrder;
+
+  AdminBanner({
+    required this.id,
+    required this.siteKey,
+    this.imageUrl,
+    this.title,
+    this.subtitle,
+    this.linkUrl,
+    required this.sortOrder,
+  });
+
+  factory AdminBanner.fromJson(Map<String, dynamic> json) => AdminBanner(
+        id: _numToInt(json['id']),
+        siteKey: json['siteKey'] as String? ?? '',
+        imageUrl: json['imageUrl'] as String?,
+        title: json['title'] as String?,
+        subtitle: json['subtitle'] as String?,
+        linkUrl: json['linkUrl'] as String?,
+        sortOrder: _numToInt(json['sortOrder']),
+      );
+}
+
+const Map<String, String> kBannerSiteKeys = {
+  'foodstore': 'Food Store',
+  'buildstore': 'Build Store',
+  'store': 'General Store',
+  'services': 'Services',
+};
 
 class AdminCategory {
   final int id;

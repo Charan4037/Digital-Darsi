@@ -3,6 +3,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/admin_models.dart';
+import 'admin_banners_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
@@ -257,27 +258,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       _ActionData(icon: Icons.category_rounded, label: 'Categories', color: const Color(0xFF10B981), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
       _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFF59E0B), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
       _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: const Color(0xFFE85C4B), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
+      _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFF6366F1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
     ];
 
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(child: _QuickActionTile(action: actions[0])),
-            const SizedBox(width: 12),
-            Expanded(child: _QuickActionTile(action: actions[1])),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(child: _QuickActionTile(action: actions[2])),
-            const SizedBox(width: 12),
-            Expanded(child: _QuickActionTile(action: actions[3])),
-          ],
-        ),
-      ],
-    );
+    final rows = <Widget>[];
+    for (var i = 0; i < actions.length; i += 2) {
+      final hasSecond = i + 1 < actions.length;
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 10));
+      rows.add(Row(
+        children: [
+          Expanded(child: _QuickActionTile(action: actions[i])),
+          const SizedBox(width: 12),
+          Expanded(child: hasSecond ? _QuickActionTile(action: actions[i + 1]) : const SizedBox.shrink()),
+        ],
+      ));
+    }
+
+    return Column(children: rows);
   }
 
   Widget _buildRecentVendors(BuildContext context, List<AdminRecentVendor> vendors) {

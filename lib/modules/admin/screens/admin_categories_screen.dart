@@ -5,6 +5,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/admin_models.dart';
+import '../widgets/html_editable_field.dart';
 
 /// Result of [showCategoryPicker]. `id == null` means "Top Level" (no parent)
 /// — only returned when the picker was opened with `allowTopLevel: true`.
@@ -14,7 +15,7 @@ class CategoryPickResult {
   const CategoryPickResult({this.id, required this.name});
 }
 
-Map<int?, List<AdminCategory>> _groupByParent(List<AdminCategory> all) {
+Map<int?, List<AdminCategory>> groupByParent(List<AdminCategory> all) {
   final map = <int?, List<AdminCategory>>{};
   for (final c in all) {
     map.putIfAbsent(c.parentId, () => []).add(c);
@@ -47,7 +48,7 @@ Future<CategoryPickResult?> showCategoryPicker(
   bool allowTopLevel = false,
   String title = 'Select Category',
 }) {
-  final byParent = _groupByParent(categories);
+  final byParent = groupByParent(categories);
   final excluded = excludeId == null ? <int>{} : _subtreeIds(excludeId, byParent);
   return showModalBottomSheet<CategoryPickResult>(
     context: context,
@@ -164,7 +165,7 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
                   final cat = _level[i];
                   final hasChildren = _hasChildren(cat);
                   return ListTile(
-                    leading: _CategoryThumb(url: cat.logoUrl, size: 36),
+                    leading: CategoryThumb(url: cat.logoUrl, size: 36),
                     title: Text(cat.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk)),
                     trailing: hasChildren
                         ? const Icon(Icons.chevron_right_rounded, color: kEyebrow)
@@ -187,10 +188,10 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
   }
 }
 
-class _CategoryThumb extends StatelessWidget {
+class CategoryThumb extends StatelessWidget {
   final String? url;
   final double size;
-  const _CategoryThumb({required this.url, this.size = 44});
+  const CategoryThumb({super.key, required this.url, this.size = 44});
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +248,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
       if (!mounted) return;
       setState(() {
         _categories = categories;
-        _byParent = _groupByParent(categories);
+        _byParent = groupByParent(categories);
         // Re-sync the breadcrumb stack with fresh data (ids may have been renamed).
         for (var i = 0; i < _stack.length; i++) {
           final fresh = categories.where((c) => c.id == _stack[i].id).toList();
@@ -413,7 +414,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
                                       onTap: hasKids ? () => setState(() => _stack.add(cat)) : null,
                                       child: Row(
                                         children: [
-                                          _CategoryThumb(url: cat.logoUrl),
+                                          CategoryThumb(url: cat.logoUrl),
                                           const SizedBox(width: 12),
                                           Expanded(
                                             child: Column(
@@ -437,7 +438,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
                                     ),
                                     if (cat.description != null && cat.description!.isNotEmpty) ...[
                                       const SizedBox(height: 8),
-                                      Text(cat.description!, style: const TextStyle(fontSize: 12, color: kMuted), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                      Text(stripHtmlPreview(cat.description!), style: const TextStyle(fontSize: 12, color: kMuted), maxLines: 2, overflow: TextOverflow.ellipsis),
                                     ],
                                     const SizedBox(height: 12),
                                     Wrap(
@@ -816,10 +817,11 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
               validator: (v) => (v == null || v.trim().isEmpty) ? 'Slug is required' : null,
             )),
             const SizedBox(height: 14),
-            _Field(label: 'Description', child: TextFormField(
+            _Field(label: 'Description', child: HtmlEditableField(
               controller: _descCtrl,
-              maxLines: 3,
-              decoration: _dec('Short description…'),
+              hint: 'Short description…',
+              minLines: 2,
+              maxLines: 6,
             )),
             const SizedBox(height: 14),
             Container(

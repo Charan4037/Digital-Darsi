@@ -369,11 +369,19 @@ class AdminApiService {
     return _extractMessage(response, 'Product removed');
   }
 
-  /// Replaces the product's image (deletes any existing one server-side
-  /// first — see AdminGlobalProductsController.ReplaceImage). Returns the
-  /// new (imageId, imageUrl) pair.
-  Future<({int imageId, String imageUrl})> uploadProductImage(int productId, File imageFile) async {
-    final url = '$baseUrl/api/v1/admin/global-products/$productId/image';
+  /// Full image gallery for a product, ordered primary-first.
+  Future<List<AdminProductImage>> getProductImages(int productId) async {
+    final response = await _get('$baseUrl/api/v1/admin/global-products/$productId/images');
+    _throwOnError(response, 'Failed to load images');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminProductImage.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Adds one image to the product's gallery — does not replace existing ones.
+  Future<AdminProductImage> addProductImage(int productId, File imageFile) async {
+    final url = '$baseUrl/api/v1/admin/global-products/$productId/images';
     if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart image)');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final request = http.MultipartRequest('POST', Uri.parse(url));
@@ -384,17 +392,20 @@ class AdminApiService {
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     _throwOnError(response, 'Failed to upload image');
-    final data = _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
-    return (
-      imageId: (data['id'] as num?)?.toInt() ?? 0,
-      imageUrl: data['imageUrl'] as String? ?? '',
-    );
+    final json = _decodeObject(response);
+    return AdminProductImage.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> setPrimaryProductImage(int productId, int imageId) async {
+    final response = await _patch('$baseUrl/api/v1/admin/global-products/$productId/images/$imageId/set-primary');
+    _throwOnError(response, 'Failed to update main image');
+    return _extractMessage(response, 'Main image updated');
   }
 
   Future<String> deleteProductImage(int productId, int imageId) async {
-    final response = await _delete('$baseUrl/api/v1/admin/global-products/$productId/image/$imageId');
+    final response = await _delete('$baseUrl/api/v1/admin/global-products/$productId/images/$imageId');
     _throwOnError(response, 'Failed to remove image');
-    return _extractMessage(response, 'Product image removed');
+    return _extractMessage(response, 'Image removed');
   }
 
   // ===========================================================================
@@ -594,6 +605,95 @@ class AdminApiService {
     final response = await _delete('$baseUrl/api/v1/admin/global-categories/$id');
     _throwOnError(response, 'Failed to delete category');
     return _extractMessage(response, 'Category deleted');
+  }
+
+  // ===========================================================================
+  // BANNERS (homepage promotional carousels — /admin/banners)
+  // ===========================================================================
+
+  Future<List<AdminBanner>> getBanners({String? siteKey}) async {
+    final url = '$baseUrl/api/v1/admin/banners${_qs({'siteKey': siteKey})}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load banners');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminBanner.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminBanner> createBanner({
+    required String siteKey,
+    required File imageFile,
+    String? title,
+    String? subtitle,
+    String? linkUrl,
+    int sortOrder = 0,
+  }) async {
+    final url = '$baseUrl/api/v1/admin/banners';
+    if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart banner)');
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      final request = http.MultipartRequest('POST', Uri.parse(url));
+      request.headers.addAll(authHeaders);
+      request.fields['siteKey'] = siteKey;
+      if (title != null) request.fields['title'] = title;
+      if (subtitle != null) request.fields['subtitle'] = subtitle;
+      if (linkUrl != null) request.fields['linkUrl'] = linkUrl;
+      request.fields['sortOrder'] = '$sortOrder';
+      request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+      final streamed = await request.send().timeout(_requestTimeout);
+      return http.Response.fromStream(streamed);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to create banner');
+    final json = _decodeObject(response);
+    return AdminBanner.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// [imageFile] is optional — omit to keep the current image while changing
+  /// only text/order/site.
+  Future<AdminBanner> updateBanner(
+    int id, {
+    String? siteKey,
+    File? imageFile,
+    String? title,
+    String? subtitle,
+    String? linkUrl,
+    int? sortOrder,
+  }) async {
+    final url = '$baseUrl/api/v1/admin/banners/$id';
+    if (kDebugMode) debugPrint('[AdminAPI] --> PUT $url (multipart banner)');
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      final request = http.MultipartRequest('PUT', Uri.parse(url));
+      request.headers.addAll(authHeaders);
+      request.headers['X-Http-Method-Override'] = 'PUT';
+      if (siteKey != null) request.fields['siteKey'] = siteKey;
+      if (title != null) request.fields['title'] = title;
+      if (subtitle != null) request.fields['subtitle'] = subtitle;
+      if (linkUrl != null) request.fields['linkUrl'] = linkUrl;
+      if (sortOrder != null) request.fields['sortOrder'] = '$sortOrder';
+      if (imageFile != null) {
+        request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+      }
+      final streamed = await request.send().timeout(_requestTimeout);
+      return http.Response.fromStream(streamed);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to update banner');
+    final json = _decodeObject(response);
+    return AdminBanner.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> reorderBanners(List<({int id, int sortOrder})> items) async {
+    final response = await _patch('$baseUrl/api/v1/admin/banners/reorder',
+        body: items.map((e) => {'id': e.id, 'sortOrder': e.sortOrder}).toList());
+    _throwOnError(response, 'Failed to reorder banners');
+    return _extractMessage(response, 'Sort order updated');
+  }
+
+  Future<String> deleteBanner(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/banners/$id');
+    _throwOnError(response, 'Failed to delete banner');
+    return _extractMessage(response, 'Banner deleted');
   }
 
   // ===========================================================================

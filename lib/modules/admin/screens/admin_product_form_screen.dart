@@ -7,6 +7,7 @@ import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/admin_models.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker;
+import '../widgets/html_editable_field.dart';
 
 class AdminProductFormScreen extends StatefulWidget {
   final AdminProduct? product;
@@ -38,15 +39,16 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
   bool _saving = false;
   String? _saveError;
 
-  // Image state. `_pickedImageFile` is a locally-picked-but-not-yet-uploaded
-  // file (create mode, where there's no product id to upload against yet —
-  // it's uploaded right after the product is created, in _save()). In edit
-  // mode a pick uploads immediately, so `_pickedImageFile` is only ever
-  // transiently set there while the upload is in flight.
-  File? _pickedImageFile;
-  String? _currentImageUrl;
-  int? _currentImageId;
-  bool _imageBusy = false;
+  // Image gallery state. A product can carry several images; the first one
+  // (lowest position) is used as the thumbnail everywhere else in the app.
+  // `_pickedImages` are locally-picked-but-not-yet-uploaded files (create
+  // mode, where there's no product id to upload against yet — they're
+  // uploaded right after the product is created, in _save()). In edit mode
+  // a pick uploads immediately instead.
+  List<File> _pickedImages = [];
+  List<AdminProductImage> _images = [];
+  bool _loadingImages = false;
+  bool _imagesBusy = false;
 
   // Variants only apply to an already-created product (they're real child
   // Product rows keyed off the parent's id) — always empty in create mode.
@@ -70,10 +72,11 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
     _selectedCategoryName = p?.categoryName;
     _inStock = p?.inStock ?? true;
     _active  = p?.active ?? true;
-    _currentImageUrl = p?.imageUrl;
-    _currentImageId = p?.imageId;
     _loadCategories();
-    if (p != null) _loadVariants();
+    if (p != null) {
+      _loadVariants();
+      _loadImages();
+    }
   }
 
   Future<void> _loadVariants() async {
@@ -170,75 +173,85 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
     ));
   }
 
-  Future<void> _pickImage() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (picked == null || !mounted) return;
-    final file = File(picked.path);
-
-    if (widget.product == null) {
-      // Create mode: no product id yet — stage locally, upload happens in _save().
-      setState(() => _pickedImageFile = file);
-      return;
-    }
-
-    setState(() => _imageBusy = true);
+  Future<void> _loadImages() async {
+    setState(() => _loadingImages = true);
     try {
-      final result = await _api.uploadProductImage(widget.product!.id, file);
+      final images = await _api.getProductImages(widget.product!.id);
       if (!mounted) return;
       setState(() {
-        _currentImageId = result.imageId;
-        _currentImageUrl = result.imageUrl;
-        _pickedImageFile = null;
-        _imageBusy = false;
+        _images = images;
+        _loadingImages = false;
       });
-      _snack('Product image updated');
     } catch (e) {
       if (!mounted) return;
-      setState(() => _imageBusy = false);
+      setState(() => _loadingImages = false);
       _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
     }
   }
 
-  Future<void> _removeImage() async {
-    if (_pickedImageFile != null && widget.product == null) {
-      // Create mode, nothing uploaded yet — just drop the local staged file.
-      setState(() => _pickedImageFile = null);
+  /// Lets the admin pick several photos at once — a product commonly needs
+  /// more than one angle/packshot, not just a single thumbnail.
+  Future<void> _pickImages() async {
+    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
+    if (picked.isEmpty || !mounted) return;
+    final files = picked.map((p) => File(p.path)).toList();
+
+    if (widget.product == null) {
+      // Create mode: no product id yet — stage locally, uploaded in _save().
+      setState(() => _pickedImages = [..._pickedImages, ...files]);
       return;
     }
-    if (_currentImageId == null || widget.product == null) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Remove Image', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: const Text('Remove this product\'s image?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE85C4B), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    setState(() => _imagesBusy = true);
+    var failures = 0;
+    for (final file in files) {
+      try {
+        await _api.addProductImage(widget.product!.id, file);
+      } catch (_) {
+        failures++;
+      }
+    }
+    await _loadImages();
+    if (!mounted) return;
+    setState(() => _imagesBusy = false);
+    _snack(failures == 0
+        ? '${files.length} image${files.length == 1 ? '' : 's'} added'
+        : '${files.length - failures}/${files.length} images added — $failures failed');
+  }
 
-    setState(() => _imageBusy = true);
+  void _removePickedImage(int index) {
+    setState(() => _pickedImages = [..._pickedImages]..removeAt(index));
+  }
+
+  Future<void> _deleteImage(AdminProductImage image) async {
+    if (widget.product == null) return;
+    setState(() => _imagesBusy = true);
     try {
-      await _api.deleteProductImage(widget.product!.id, _currentImageId!);
+      await _api.deleteProductImage(widget.product!.id, image.id);
       if (!mounted) return;
-      setState(() {
-        _currentImageId = null;
-        _currentImageUrl = null;
-        _imageBusy = false;
-      });
-      _snack('Product image removed');
+      setState(() => _images = _images.where((i) => i.id != image.id).toList());
+      _snack('Image removed');
     } catch (e) {
       if (!mounted) return;
-      setState(() => _imageBusy = false);
       _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    } finally {
+      if (mounted) setState(() => _imagesBusy = false);
+    }
+  }
+
+  Future<void> _setPrimaryImage(AdminProductImage image) async {
+    if (widget.product == null) return;
+    setState(() => _imagesBusy = true);
+    try {
+      await _api.setPrimaryProductImage(widget.product!.id, image.id);
+      await _loadImages();
+      if (!mounted) return;
+      _snack('Main image updated');
+    } catch (e) {
+      if (!mounted) return;
+      _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    } finally {
+      if (mounted) setState(() => _imagesBusy = false);
     }
   }
 
@@ -301,12 +314,10 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
           description: _descCtrl.text.trim(),
         );
         // Image upload needs a real product id, which only exists after
-        // create succeeds — upload the staged file now, before returning.
-        if (_pickedImageFile != null) {
+        // create succeeds — upload the staged files now, before returning.
+        for (final file in _pickedImages) {
           try {
-            final img = await _api.uploadProductImage(result.id, _pickedImageFile!);
-            result.imageId = img.imageId;
-            result.imageUrl = img.imageUrl;
+            await _api.addProductImage(result.id, file);
           } catch (_) {
             // Product itself was created fine — don't fail the whole save
             // over a secondary image upload error; the user can retry from Edit.
@@ -328,8 +339,6 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
           shortDescription: _shortDescCtrl.text.trim(),
           description: _descCtrl.text.trim(),
         );
-        result.imageId = _currentImageId;
-        result.imageUrl = _currentImageUrl;
       }
       if (!mounted) return;
       Navigator.pop(context, result);
@@ -415,13 +424,16 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
               const SizedBox(height: 14),
             ],
             _PField(
-              label: 'Product Image',
-              child: _ImagePickerBox(
-                pickedFile: _pickedImageFile,
-                imageUrl: _currentImageUrl,
-                busy: _imageBusy,
-                onChange: _pickImage,
-                onRemove: (_pickedImageFile != null || _currentImageUrl != null) ? _removeImage : null,
+              label: 'Product Images',
+              child: _ImageGalleryGrid(
+                images: _images,
+                pickedFiles: _pickedImages,
+                loading: _loadingImages,
+                busy: _imagesBusy,
+                onAdd: _pickImages,
+                onRemovePicked: _removePickedImage,
+                onDelete: _deleteImage,
+                onSetPrimary: _setPrimaryImage,
               ),
             ),
             const SizedBox(height: 14),
@@ -539,19 +551,21 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
             const SizedBox(height: 14),
             _PField(
               label: 'Short Description',
-              child: TextFormField(
+              child: HtmlEditableField(
                 controller: _shortDescCtrl,
-                maxLines: 2,
-                decoration: _dec('One-line teaser shown under the product name'),
+                hint: 'One-line teaser shown under the product name',
+                minLines: 2,
+                maxLines: 4,
               ),
             ),
             const SizedBox(height: 14),
             _PField(
               label: 'Description',
-              child: TextFormField(
+              child: HtmlEditableField(
                 controller: _descCtrl,
-                maxLines: 6,
-                decoration: _dec('Full product description (HTML is supported — this is stored and rendered as-is)'),
+                hint: 'Full product description — HTML is supported (this is stored and rendered as-is on the storefront)',
+                minLines: 6,
+                maxLines: 14,
               ),
             ),
             const SizedBox(height: 14),
@@ -651,94 +665,165 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
   }
 }
 
-class _ImagePickerBox extends StatelessWidget {
-  final File? pickedFile;
-  final String? imageUrl;
+/// Multi-image gallery: existing uploaded images (edit mode) plus any
+/// locally-picked-but-not-yet-uploaded files (create mode), shown as a grid
+/// of tiles with an "Add" tile at the end. The first tile is always the
+/// product's primary/thumbnail image; a star badge lets the admin promote
+/// any other image to that spot.
+class _ImageGalleryGrid extends StatelessWidget {
+  final List<AdminProductImage> images;
+  final List<File> pickedFiles;
+  final bool loading;
   final bool busy;
-  final VoidCallback onChange;
-  final VoidCallback? onRemove;
-  const _ImagePickerBox({
-    required this.pickedFile,
-    required this.imageUrl,
+  final VoidCallback onAdd;
+  final void Function(int index) onRemovePicked;
+  final void Function(AdminProductImage) onDelete;
+  final void Function(AdminProductImage) onSetPrimary;
+
+  const _ImageGalleryGrid({
+    required this.images,
+    required this.pickedFiles,
+    required this.loading,
     required this.busy,
-    required this.onChange,
-    required this.onRemove,
+    required this.onAdd,
+    required this.onRemovePicked,
+    required this.onDelete,
+    required this.onSetPrimary,
   });
 
   @override
   Widget build(BuildContext context) {
-    final hasImage = pickedFile != null || (imageUrl != null && imageUrl!.isNotEmpty);
-
-    Widget preview;
-    if (busy) {
-      preview = const Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary));
-    } else if (pickedFile != null) {
-      preview = Image.file(pickedFile!, fit: BoxFit.cover);
-    } else if (imageUrl != null && imageUrl!.isNotEmpty) {
-      preview = Image.network(
-        imageUrl!,
-        fit: BoxFit.cover,
-        errorBuilder: (ctx, error, stack) => const Icon(Icons.broken_image_rounded, size: 32, color: kEyebrow),
+    if (loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
       );
-    } else {
-      preview = const Icon(Icons.add_photo_alternate_outlined, size: 32, color: kEyebrow);
     }
 
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: busy ? null : onChange,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: 88,
-            height: 88,
-            decoration: BoxDecoration(
-              color: Colors.white,
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (var i = 0; i < images.length; i++)
+              _GalleryTile(
+                key: ValueKey('img-${images[i].id}'),
+                image: NetworkImage(images[i].url ?? ''),
+                isPrimary: i == 0,
+                busy: busy,
+                onDelete: () => onDelete(images[i]),
+                onSetPrimary: i == 0 ? null : () => onSetPrimary(images[i]),
+              ),
+            for (var i = 0; i < pickedFiles.length; i++)
+              _GalleryTile(
+                key: ValueKey('picked-$i-${pickedFiles[i].path}'),
+                image: FileImage(pickedFiles[i]),
+                isPrimary: images.isEmpty && i == 0,
+                busy: busy,
+                onDelete: () => onRemovePicked(i),
+                onSetPrimary: null, // staged files aren't uploaded yet — no server position to change
+              ),
+            InkWell(
+              onTap: busy ? null : onAdd,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: kCardBorder),
+              child: Container(
+                width: 84,
+                height: 84,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: kCardBorder),
+                ),
+                alignment: Alignment.center,
+                child: busy
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary))
+                    : const Icon(Icons.add_photo_alternate_outlined, size: 26, color: kEyebrow),
+              ),
             ),
-            clipBehavior: Clip.antiAlias,
-            alignment: Alignment.center,
-            child: preview,
-          ),
+          ],
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              OutlinedButton.icon(
-                onPressed: busy ? null : onChange,
-                icon: const Icon(Icons.upload_rounded, size: 14),
-                label: Text(hasImage ? 'Change Image' : 'Upload Image', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: kAdminPrimary,
-                  side: const BorderSide(color: kAdminPrimary),
-                  padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        const SizedBox(height: 6),
+        const Text('JPG or PNG, up to ~10MB each — the first photo is used as the thumbnail', style: TextStyle(fontSize: 10, color: kMuted)),
+      ],
+    );
+  }
+}
+
+class _GalleryTile extends StatelessWidget {
+  final ImageProvider image;
+  final bool isPrimary;
+  final bool busy;
+  final VoidCallback onDelete;
+  final VoidCallback? onSetPrimary;
+
+  const _GalleryTile({
+    super.key,
+    required this.image,
+    required this.isPrimary,
+    required this.busy,
+    required this.onDelete,
+    required this.onSetPrimary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 84,
+      height: 84,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isPrimary ? kAdminPrimary : kCardBorder, width: isPrimary ? 1.5 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image(
+            image: image,
+            fit: BoxFit.cover,
+            errorBuilder: (ctx, error, stack) => const Icon(Icons.broken_image_rounded, size: 26, color: kEyebrow),
+          ),
+          if (isPrimary)
+            Positioned(
+              left: 3,
+              top: 3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(color: kAdminPrimary, borderRadius: BorderRadius.circular(6)),
+                child: const Text('Main', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: Colors.white)),
+              ),
+            ),
+          if (!busy && onSetPrimary != null)
+            Positioned(
+              left: 3,
+              top: 3,
+              child: InkWell(
+                onTap: onSetPrimary,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(6)),
+                  child: const Icon(Icons.star_outline_rounded, size: 12, color: Colors.white),
                 ),
               ),
-              if (onRemove != null) ...[
-                const SizedBox(height: 6),
-                OutlinedButton.icon(
-                  onPressed: busy ? null : onRemove,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 14),
-                  label: const Text('Remove', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE85C4B),
-                    side: const BorderSide(color: Color(0xFFE85C4B)),
-                    padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+            ),
+          if (!busy)
+            Positioned(
+              right: 3,
+              top: 3,
+              child: InkWell(
+                onTap: onDelete,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: const BoxDecoration(color: Color(0xFFE85C4B), shape: BoxShape.circle),
+                  child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
                 ),
-              ],
-              const SizedBox(height: 4),
-              const Text('JPG or PNG, up to ~10MB', style: TextStyle(fontSize: 10, color: kMuted)),
-            ],
-          ),
-        ),
-      ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

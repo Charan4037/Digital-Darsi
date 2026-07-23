@@ -4,7 +4,8 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/admin_models.dart';
-import 'admin_categories_screen.dart' show AdminAddEditCategoryScreen;
+import 'admin_categories_screen.dart' show AdminAddEditCategoryScreen, CategoryThumb, groupByParent;
+import '../widgets/html_editable_field.dart' show stripHtmlPreview;
 import 'admin_order_detail_screen.dart';
 import 'admin_product_form_screen.dart';
 
@@ -115,14 +116,43 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     }
   }
 
-  void _openCategoryForm({AdminCategory? category}) async {
+  void _openCategoryForm({AdminCategory? category, int? parentId}) async {
     final result = await Navigator.of(context, rootNavigator: true)
         .push<bool>(MaterialPageRoute(
-      builder: (_) => AdminAddEditCategoryScreen(category: category, allCategories: _allCategories),
+      builder: (_) => AdminAddEditCategoryScreen(category: category, allCategories: _allCategories, initialParentId: parentId),
     ));
     if (result == true && mounted) {
       setState(() => _categoriesTick++);
       _snack(category == null ? 'Category added' : 'Category updated');
+    }
+  }
+
+  void _deleteCategory(AdminCategory category) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Delete Category', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: Text('Delete "${category.name}"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE85C4B), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _api.deleteCategory(category.id);
+      if (!mounted) return;
+      setState(() => _categoriesTick++);
+      _snack('Category deleted');
+    } catch (e) {
+      if (!mounted) return;
+      _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
     }
   }
 
@@ -217,8 +247,9 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
                         _CategoriesTab(
                           key: ValueKey('categories-$_categoriesTick'),
                           vendorId: widget.vendorId,
-                          onAdd: () => _openCategoryForm(),
+                          onAdd: (parentId) => _openCategoryForm(parentId: parentId),
                           onEdit: (cat) => _openCategoryForm(category: cat),
+                          onDelete: _deleteCategory,
                         ),
                         _OrdersTab(vendorId: widget.vendorId, onTap: _openOrderDetail),
                         _TransactionsTab(vendorId: widget.vendorId),
@@ -612,6 +643,14 @@ class _ProductCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   _DiscountBadge(pct: discount),
                 ],
+                if (product.variantCount > 0) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(6), border: Border.all(color: kCardBorder)),
+                    child: Text('${product.variantCount} variants', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: kMuted)),
+                  ),
+                ],
               ]),
               const SizedBox(height: 6),
               Wrap(
@@ -667,13 +706,14 @@ class _ProductCard extends StatelessWidget {
   }
 }
 
-// ─── Tab: Categories (platform-wide list, shared with Global Categories) ────
+// ─── Tab: Categories (platform-wide tree, shared with Global Categories) ────
 
 class _CategoriesTab extends StatefulWidget {
   final int vendorId;
-  final VoidCallback onAdd;
+  final void Function(int? parentId) onAdd;
   final void Function(AdminCategory) onEdit;
-  const _CategoriesTab({super.key, required this.vendorId, required this.onAdd, required this.onEdit});
+  final void Function(AdminCategory) onDelete;
+  const _CategoriesTab({super.key, required this.vendorId, required this.onAdd, required this.onEdit, required this.onDelete});
 
   @override
   State<_CategoriesTab> createState() => _CategoriesTabState();
@@ -681,9 +721,11 @@ class _CategoriesTab extends StatefulWidget {
 
 class _CategoriesTabState extends State<_CategoriesTab> {
   final _api = AdminApiService();
-  List<AdminCategory> _categories = [];
+  Map<int?, List<AdminCategory>> _byParent = {};
   bool _loading = true;
   String? _error;
+
+  final List<AdminCategory> _stack = [];
 
   @override
   void initState() {
@@ -700,7 +742,15 @@ class _CategoriesTabState extends State<_CategoriesTab> {
       final categories = await _api.getVendorCategories(widget.vendorId);
       if (!mounted) return;
       setState(() {
-        _categories = categories;
+        _byParent = groupByParent(categories);
+        for (var i = 0; i < _stack.length; i++) {
+          final fresh = categories.where((c) => c.id == _stack[i].id).toList();
+          if (fresh.isEmpty) {
+            _stack.removeRange(i, _stack.length);
+            break;
+          }
+          _stack[i] = fresh.first;
+        }
         _loading = false;
       });
     } catch (e) {
@@ -712,15 +762,20 @@ class _CategoriesTabState extends State<_CategoriesTab> {
     }
   }
 
+  List<AdminCategory> get _currentChildren {
+    final parentId = _stack.isEmpty ? null : _stack.last.id;
+    final kids = _byParent[parentId] ?? const [];
+    return [...kids]..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  bool _hasChildren(AdminCategory c) => (_byParent[c.id] ?? const []).isNotEmpty;
+
   Future<void> _toggle(AdminCategory cat) async {
     final next = !cat.active;
     try {
       await _api.updateCategoryStatus(cat.id, next);
       if (!mounted) return;
-      setState(() {
-        final idx = _categories.indexWhere((c) => c.id == cat.id);
-        if (idx >= 0) _categories[idx] = cat.copyWith(active: next);
-      });
+      setState(() => cat.active = next);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -734,16 +789,27 @@ class _CategoriesTabState extends State<_CategoriesTab> {
 
   @override
   Widget build(BuildContext context) {
+    final atTopLevel = _stack.isEmpty;
     return Column(children: [
       Container(
         color: Colors.white,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Row(children: [
-          const Text('Categories',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk)),
-          const Spacer(),
+          if (!atTopLevel)
+            InkWell(
+              onTap: () => setState(() => _stack.removeLast()),
+              child: const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: Icon(Icons.arrow_back_rounded, size: 18, color: kInk),
+              ),
+            ),
+          Expanded(
+            child: Text(atTopLevel ? 'Categories' : _stack.last.name,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk),
+                overflow: TextOverflow.ellipsis),
+          ),
           GestureDetector(
-            onTap: widget.onAdd,
+            onTap: () => widget.onAdd(atTopLevel ? null : _stack.last.id),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
@@ -751,7 +817,7 @@ class _CategoriesTabState extends State<_CategoriesTab> {
               child: const Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.add_rounded, color: Colors.white, size: 15),
                 SizedBox(width: 4),
-                Text('Add Category',
+                Text('Add',
                     style: TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -766,17 +832,18 @@ class _CategoriesTabState extends State<_CategoriesTab> {
             ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
             : _error != null
                 ? _ErrorState(message: _error!, onRetry: _load)
-                : _categories.isEmpty
-                    ? const _EmptyState(icon: Icons.category_rounded, label: 'No categories')
+                : _currentChildren.isEmpty
+                    ? _EmptyState(icon: Icons.category_rounded, label: atTopLevel ? 'No categories' : 'No sub-categories here yet')
                     : RefreshIndicator(
                         color: kAdminPrimary,
                         onRefresh: _load,
                         child: ListView.separated(
                           padding: const EdgeInsets.all(16),
-                          itemCount: _categories.length,
+                          itemCount: _currentChildren.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 10),
                           itemBuilder: (ctx, i) {
-                            final cat = _categories[i];
+                            final cat = _currentChildren[i];
+                            final hasKids = _hasChildren(cat);
                             return Container(
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
@@ -784,70 +851,90 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(color: kCardBorder)),
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Row(children: [
-                                  Container(
-                                    width: 44, height: 44,
-                                    decoration: BoxDecoration(
-                                        color: kAdminPrimary.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(12)),
-                                    alignment: Alignment.center,
-                                    child: const Icon(Icons.category_rounded, size: 22, color: kAdminPrimary),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                      Text(cat.name,
-                                          style: const TextStyle(
-                                              fontSize: 14, fontWeight: FontWeight.w800, color: kInk)),
-                                      const SizedBox(height: 3),
-                                      Text(cat.slug,
-                                          style: const TextStyle(fontSize: 11, color: kEyebrow)),
+                                InkWell(
+                                  onTap: hasKids ? () => setState(() => _stack.add(cat)) : null,
+                                  child: Row(children: [
+                                    CategoryThumb(url: cat.logoUrl, size: 44),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        Text(cat.name,
+                                            style: const TextStyle(
+                                                fontSize: 14, fontWeight: FontWeight.w800, color: kInk)),
+                                        const SizedBox(height: 3),
+                                        Text(cat.slug,
+                                            style: const TextStyle(fontSize: 11, color: kEyebrow)),
+                                      ]),
+                                    ),
+                                    if (hasKids) const Icon(Icons.chevron_right_rounded, color: kEyebrow),
+                                    Column(children: [
+                                      Text(
+                                        cat.active ? 'Active' : 'Off',
+                                        style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: cat.active ? const Color(0xFF10B981) : kEyebrow),
+                                      ),
+                                      Switch.adaptive(
+                                        value: cat.active,
+                                        activeThumbColor: kAdminPrimary,
+                                        onChanged: (_) => _toggle(cat),
+                                      ),
                                     ]),
-                                  ),
-                                  Column(children: [
-                                    Text(
-                                      cat.active ? 'Active' : 'Off',
-                                      style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: cat.active ? const Color(0xFF10B981) : kEyebrow),
-                                    ),
-                                    Switch.adaptive(
-                                      value: cat.active,
-                                      activeThumbColor: kAdminPrimary,
-                                      onChanged: (_) => _toggle(cat),
-                                    ),
                                   ]),
-                                ]),
+                                ),
                                 if (cat.description != null && cat.description!.isNotEmpty) ...[
                                   const SizedBox(height: 6),
-                                  Text(cat.description!,
+                                  Text(stripHtmlPreview(cat.description!),
                                       style: const TextStyle(fontSize: 11, color: kMuted),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis),
                                 ],
                                 const SizedBox(height: 8),
-                                Row(children: [
-                                  _MiniPill(
-                                      icon: Icons.inventory_2_outlined,
-                                      label: '${cat.productCount} products'),
-                                  const Spacer(),
-                                  OutlinedButton.icon(
-                                    onPressed: () => widget.onEdit(cat),
-                                    icon: const Icon(Icons.edit_rounded, size: 13),
-                                    label: const Text('Edit',
-                                        style: TextStyle(
-                                            fontSize: 12, fontWeight: FontWeight.w700)),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: kAdminPrimary,
-                                      side: const BorderSide(color: kAdminPrimary),
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 7, horizontal: 14),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10)),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    _MiniPill(
+                                        icon: Icons.inventory_2_outlined,
+                                        label: '${cat.productCount} products'),
+                                    if (hasKids)
+                                      _MiniPill(
+                                          icon: Icons.account_tree_outlined,
+                                          label: '${(_byParent[cat.id] ?? const []).length} sub-categories'),
+                                    OutlinedButton.icon(
+                                      onPressed: () => widget.onEdit(cat),
+                                      icon: const Icon(Icons.edit_rounded, size: 13),
+                                      label: const Text('Edit',
+                                          style: TextStyle(
+                                              fontSize: 12, fontWeight: FontWeight.w700)),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: kAdminPrimary,
+                                        side: const BorderSide(color: kAdminPrimary),
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 7, horizontal: 14),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10)),
+                                      ),
                                     ),
-                                  ),
-                                ]),
+                                    OutlinedButton.icon(
+                                      onPressed: () => widget.onDelete(cat),
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 13),
+                                      label: const Text('Delete',
+                                          style: TextStyle(
+                                              fontSize: 12, fontWeight: FontWeight.w700)),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(0xFFE85C4B),
+                                        side: const BorderSide(color: Color(0xFFE85C4B)),
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 7, horizontal: 14),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ]),
                             );
                           },
