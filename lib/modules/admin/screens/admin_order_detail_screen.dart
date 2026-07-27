@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
+import '../../home/screens/home_screen.dart' show kPageBg, kInk, kCardBorder, kEyebrow, kPillBg;
 import '../models/admin_models.dart';
+import '../widgets/admin_ui.dart';
 
 class AdminOrderDetailScreen extends StatefulWidget {
   final int orderId;
@@ -47,23 +47,13 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Future<void> _updateStatus(AdminOrderStatus newStatus) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Update Status', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: Text('Change order status to "${newStatus.label}"?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Update'),
-          ),
-        ],
-      ),
+    final confirmed = await showAdminConfirmDialog(
+      context,
+      title: 'Update Status',
+      message: 'Change order status to "${newStatus.label}"?',
+      confirmLabel: 'Update',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _updating = true);
     try {
@@ -84,7 +74,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       setState(() => _updating = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(e.toString().replaceFirst('Exception: ', '')),
-        backgroundColor: const Color(0xFFE85C4B),
+        backgroundColor: kDanger,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ));
@@ -96,25 +86,21 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     final order = _order;
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        title: Text(order?.incrementId ?? 'Order', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
+      appBar: adminAppBar(
+        order?.incrementId ?? 'Order',
         actions: order == null
             ? null
             : [
-                Container(
-                  margin: const EdgeInsets.only(right: 16),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(color: order.status.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                  child: Text(order.status.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: order.status.color)),
+                Padding(
+                  padding: const EdgeInsets.only(right: AdminSpace.lg),
+                  child: Center(child: StatusPill(label: order.status.label, color: order.status.color)),
                 ),
               ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
           : _error != null
-              ? _ErrorState(message: _error!, onRetry: _load)
+              ? AdminErrorState(message: _error!, onRetry: _load)
               : order == null
                   ? const SizedBox.shrink()
                   : RefreshIndicator(
@@ -122,25 +108,25 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                       onRefresh: _load,
                       child: SingleChildScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(AdminSpace.lg),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _buildStatusTimeline(order),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: AdminSpace.lg),
                             _buildSection('Vendor', _buildVendorCard(order)),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: AdminSpace.lg),
                             _buildSection('Customer', _buildCustomerCard(order)),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: AdminSpace.lg),
                             _buildSection('Order Items', _buildItems(order)),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: AdminSpace.lg),
                             _buildSection('Payment Summary', _buildPaymentSummary(order)),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: AdminSpace.lg),
                             _buildSection('Delivery Address', _buildAddress(order)),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: AdminSpace.xl),
                             if (order.status != AdminOrderStatus.completed && order.status != AdminOrderStatus.cancelled)
                               _buildUpdateStatusButton(order),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: AdminSpace.sm),
                           ],
                         ),
                       ),
@@ -152,8 +138,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: kEyebrow)),
-        const SizedBox(height: 8),
+        AdminSectionLabel(title),
+        const SizedBox(height: AdminSpace.sm),
         child,
       ],
     );
@@ -169,21 +155,19 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     final cancelled = order.status == AdminOrderStatus.cancelled;
     final currentIdx = cancelled ? -1 : steps.indexOf(order.status);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kCardBorder)),
+    return AdminCard(
       child: cancelled
           ? Row(
               children: [
                 Container(
                   width: 36,
                   height: 36,
-                  decoration: BoxDecoration(color: const Color(0xFFE85C4B).withValues(alpha: 0.1), shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: kDanger.withValues(alpha: 0.1), shape: BoxShape.circle),
                   alignment: Alignment.center,
-                  child: const Icon(Icons.cancel_rounded, color: Color(0xFFE85C4B), size: 20),
+                  child: const Icon(Icons.cancel_rounded, color: kDanger, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Text('Order Cancelled', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFFE85C4B))),
+                const Text('Order Cancelled', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kDanger)),
               ],
             )
           : Row(
@@ -230,9 +214,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Widget _buildVendorCard(AdminOrder order) {
-    return Container(
+    return AdminCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kCardBorder)),
       child: Row(
         children: [
           Container(
@@ -243,32 +226,31 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
             child: const Icon(Icons.storefront_rounded, size: 20, color: kAdminPrimary),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(order.vendorName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kInk))),
+          Expanded(child: Text(order.vendorName, style: AdminText.title)),
         ],
       ),
     );
   }
 
   Widget _buildCustomerCard(AdminOrder order) {
-    return Container(
+    return AdminCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kCardBorder)),
       child: Row(
         children: [
           Container(
             width: 42,
             height: 42,
-            decoration: BoxDecoration(color: const Color(0xFFF59E0B).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: kWarning.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
             alignment: Alignment.center,
-            child: const Icon(Icons.person_rounded, size: 20, color: Color(0xFFF59E0B)),
+            child: const Icon(Icons.person_rounded, size: 20, color: kWarning),
           ),
           const SizedBox(width: 12),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(order.customerName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kInk)),
+              Text(order.customerName, style: AdminText.title),
               const SizedBox(height: 2),
-              Text(order.customerPhone, style: const TextStyle(fontSize: 12, color: kMuted)),
+              Text(order.customerPhone, style: AdminText.subtitle),
             ],
           ),
         ],
@@ -277,8 +259,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Widget _buildItems(AdminOrder order) {
-    return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kCardBorder)),
+    return AdminCard(
+      padding: EdgeInsets.zero,
       child: Column(
         children: order.items.asMap().entries.map((e) {
           final i = e.key;
@@ -296,10 +278,10 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                       decoration: const BoxDecoration(color: kAdminPrimary, shape: BoxShape.circle),
                     ),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(item.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk))),
-                    Text('x${item.qty}', style: const TextStyle(fontSize: 12, color: kEyebrow)),
+                    Expanded(child: Text(item.name, style: AdminText.body.copyWith(fontWeight: FontWeight.w700))),
+                    Text('x${item.qty}', style: AdminText.caption),
                     const SizedBox(width: 12),
-                    Text('₹${(item.price * item.qty).toStringAsFixed(0)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kInk)),
+                    Text('₹${(item.price * item.qty).toStringAsFixed(0)}', style: AdminText.title),
                   ],
                 ),
               ),
@@ -311,9 +293,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Widget _buildPaymentSummary(AdminOrder order) {
-    return Container(
+    return AdminCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kCardBorder)),
       child: Column(
         children: [
           _SummaryRow(label: 'Payment Method', value: order.paymentMethod),
@@ -327,15 +308,14 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Widget _buildAddress(AdminOrder order) {
-    return Container(
+    return AdminCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kCardBorder)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Icon(Icons.location_on_rounded, color: kAdminPrimary, size: 18),
           const SizedBox(width: 8),
-          Expanded(child: Text(order.deliveryAddress, style: const TextStyle(fontSize: 13, color: kInk, height: 1.5))),
+          Expanded(child: Text(order.deliveryAddress, style: AdminText.body)),
         ],
       ),
     );
@@ -350,22 +330,11 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
 
     if (nextStatus == null) return const SizedBox.shrink();
 
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: ElevatedButton.icon(
-        onPressed: _updating ? null : () => _updateStatus(nextStatus),
-        icon: _updating
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-            : const Icon(Icons.check_circle_rounded),
-        label: Text('Mark as ${nextStatus.label}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: kAdminPrimary,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          elevation: 0,
-        ),
-      ),
+    return AdminFilledButton(
+      label: 'Mark as ${nextStatus.label}',
+      icon: Icons.check_circle_rounded,
+      loading: _updating,
+      onPressed: () => _updateStatus(nextStatus),
     );
   }
 }
@@ -381,38 +350,9 @@ class _SummaryRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: TextStyle(fontSize: 13, color: kMuted, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
-        Text(value, style: TextStyle(fontSize: 13, color: kInk, fontWeight: bold ? FontWeight.w900 : FontWeight.w600)),
+        Text(label, style: bold ? AdminText.body.copyWith(fontWeight: FontWeight.w700) : AdminText.subtitle),
+        Text(value, style: bold ? AdminText.price : AdminText.body.copyWith(color: kInk, fontWeight: FontWeight.w600)),
       ],
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorState({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

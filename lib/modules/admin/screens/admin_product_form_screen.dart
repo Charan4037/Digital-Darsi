@@ -7,7 +7,9 @@ import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/admin_models.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker;
+import 'admin_vendors_screen.dart' show showVendorPicker;
 import '../widgets/html_editable_field.dart';
+import '../widgets/admin_ui.dart';
 
 class AdminProductFormScreen extends StatefulWidget {
   final AdminProduct? product;
@@ -18,7 +20,7 @@ class AdminProductFormScreen extends StatefulWidget {
   State<AdminProductFormScreen> createState() => _AdminProductFormScreenState();
 }
 
-class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
+class _AdminProductFormScreenState extends State<AdminProductFormScreen> with SingleTickerProviderStateMixin {
   final _api = AdminApiService();
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nameCtrl;
@@ -29,13 +31,18 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
   late TextEditingController _stockCtrl;
   late TextEditingController _shortDescCtrl;
   late TextEditingController _descCtrl;
+  late TextEditingController _nameTeCtrl;
+  late TextEditingController _shortDescTeCtrl;
+  late TextEditingController _descTeCtrl;
+  late TabController _localeTabController;
   int? _selectedCategoryId;
   String? _selectedCategoryName;
-  late bool _inStock;
   late bool _active;
 
   List<AdminCategory> _categories = [];
   bool _loadingCategories = true;
+  List<AdminVendorOption> _vendors = [];
+  bool _loadingVendors = true;
   bool _saving = false;
   String? _saveError;
 
@@ -65,14 +72,25 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
     _priceCtrl     = TextEditingController(text: p != null ? p.price.toStringAsFixed(0) : '');
     _salePriceCtrl = TextEditingController(
         text: p?.specialPrice != null ? p!.specialPrice!.toStringAsFixed(0) : '');
-    _stockCtrl     = TextEditingController(text: p != null ? '${p.stockQty}' : '');
+    // A real, non-zero stock qty on an existing product is always shown as-is
+    // — that's live inventory data, never overridden. But a lot of the
+    // catalog never had inventory tracked at all (stockQty comes back 0),
+    // same as a brand new product — so it gets the same 10 default rather
+    // than opening every one of those edit screens on a stark "0".
+    final showDefaultStock = p == null || p.stockQty == 0;
+    _stockCtrl     = TextEditingController(text: showDefaultStock ? '10' : '${p.stockQty}');
     _shortDescCtrl = TextEditingController(text: p?.shortDescription ?? '');
     _descCtrl      = TextEditingController(text: p?.description ?? '');
+    _nameTeCtrl        = TextEditingController(text: p?.nameTe ?? '');
+    _shortDescTeCtrl   = TextEditingController(text: p?.shortDescriptionTe ?? '');
+    _descTeCtrl        = TextEditingController(text: p?.descriptionTe ?? '');
+    _localeTabController = TabController(length: 2, vsync: this)
+      ..addListener(() => setState(() {}));
     _selectedCategoryId = p?.categoryId;
     _selectedCategoryName = p?.categoryName;
-    _inStock = p?.inStock ?? true;
     _active  = p?.active ?? true;
     _loadCategories();
+    _loadVendors();
     if (p != null) {
       _loadVariants();
       _loadImages();
@@ -136,23 +154,14 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
   }
 
   Future<void> _deleteVariant(AdminProductVariant variant) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Remove Variant', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: Text('Remove the "${variant.value}" variant? This deletes it permanently.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE85C4B), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+    final confirmed = await showAdminConfirmDialog(
+      context,
+      title: 'Remove Variant',
+      message: 'Remove the "${variant.value}" variant? This deletes it permanently.',
+      confirmLabel: 'Remove',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     try {
       await _api.deleteVariant(widget.product!.id, variant.id);
@@ -167,7 +176,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
   void _snack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? const Color(0xFFE85C4B) : kAdminPrimary,
+      backgroundColor: error ? kDanger : kAdminPrimary,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ));
@@ -192,7 +201,11 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
   /// Lets the admin pick several photos at once — a product commonly needs
   /// more than one angle/packshot, not just a single thumbnail.
   Future<void> _pickImages() async {
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
+    // Resize before compressing — a full-resolution phone camera photo
+    // (12MP+) still comes out several MB even at quality 85 if the pixel
+    // dimensions aren't capped first. 1600px is plenty for a product photo
+    // shown as a thumbnail/detail image, never a print or a zoomable asset.
+    final picked = await ImagePicker().pickMultiImage(imageQuality: 85, maxWidth: 1600, maxHeight: 1600);
     if (picked.isEmpty || !mounted) return;
     final files = picked.map((p) => File(p.path)).toList();
 
@@ -269,6 +282,39 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
     }
   }
 
+  // Vendor/category are shared, locale-invariant selections — what's saved
+  // (vendorName / categoryId) never changes with the tab. But both entities
+  // already carry their own Telugu name, so purely for display, show that
+  // name while the Telugu tab is active instead of always showing English.
+  String get _displayVendorName {
+    final english = _vendorCtrl.text.trim();
+    if (english.isEmpty || _localeTabController.index != 1) return english;
+    final match = _vendors.where((v) => v.name == english);
+    final te = match.isEmpty ? null : match.first.nameTe;
+    return (te != null && te.trim().isNotEmpty) ? te : english;
+  }
+
+  String? get _displayCategoryName {
+    if (_selectedCategoryName == null || _localeTabController.index != 1) return _selectedCategoryName;
+    final match = _categories.where((c) => c.id == _selectedCategoryId);
+    final te = match.isEmpty ? null : match.first.nameTe;
+    return (te != null && te.trim().isNotEmpty) ? te : _selectedCategoryName;
+  }
+
+  Future<void> _loadVendors() async {
+    try {
+      final vendors = await _api.getVendorOptions();
+      if (!mounted) return;
+      setState(() {
+        _vendors = vendors;
+        _loadingVendors = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingVendors = false);
+    }
+  }
+
   @override
   void dispose() {
     _nameCtrl.dispose();
@@ -279,6 +325,10 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
     _stockCtrl.dispose();
     _shortDescCtrl.dispose();
     _descCtrl.dispose();
+    _nameTeCtrl.dispose();
+    _shortDescTeCtrl.dispose();
+    _descTeCtrl.dispose();
+    _localeTabController.dispose();
     super.dispose();
   }
 
@@ -308,10 +358,13 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
           price: price,
           specialPrice: specialPrice,
           stockQty: qty,
-          inStock: _inStock,
+          inStock: qty > 0,
           active: _active,
           shortDescription: _shortDescCtrl.text.trim(),
           description: _descCtrl.text.trim(),
+          nameTe: _nameTeCtrl.text.trim(),
+          shortDescriptionTe: _shortDescTeCtrl.text.trim(),
+          descriptionTe: _descTeCtrl.text.trim(),
         );
         // Image upload needs a real product id, which only exists after
         // create succeeds — upload the staged files now, before returning.
@@ -334,10 +387,13 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
           price: price,
           specialPrice: specialPrice,
           stockQty: qty,
-          inStock: _inStock,
+          inStock: qty > 0,
           active: _active,
           shortDescription: _shortDescCtrl.text.trim(),
           description: _descCtrl.text.trim(),
+          nameTe: _nameTeCtrl.text.trim(),
+          shortDescriptionTe: _shortDescTeCtrl.text.trim(),
+          descriptionTe: _descTeCtrl.text.trim(),
         );
       }
       if (!mounted) return;
@@ -351,79 +407,30 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
     }
   }
 
-  InputDecoration _dec(String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 13, color: kEyebrow),
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: kCardBorder)),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: kCardBorder)),
-        focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: kAdminPrimary, width: 1.5)),
-        errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE85C4B))),
-        focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE85C4B))),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      );
-
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.product != null;
 
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        title: Text(
-          isEdit ? 'Edit Product' : 'Add Product',
-          style: const TextStyle(
-              fontSize: 17, fontWeight: FontWeight.w900, color: kInk),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : _save,
-            child: _saving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary),
-                  )
-                : const Text('Save',
-                    style: TextStyle(
-                        color: kAdminPrimary,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15)),
-          ),
-        ],
-      ),
+      appBar: adminAppBar(isEdit ? 'Edit Product' : 'Add Product'),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
           children: [
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE85C4B).withValues(alpha: 0.08),
+                  color: kDangerSoft,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE85C4B).withValues(alpha: 0.3)),
                 ),
-                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: Color(0xFFE85C4B))),
+                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: kDanger)),
               ),
               const SizedBox(height: 14),
             ],
-            _PField(
+            AdminFieldLabel(
               label: 'Product Images',
               child: _ImageGalleryGrid(
                 images: _images,
@@ -437,23 +444,44 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            _PField(
-              label: 'Product Name *',
-              child: TextFormField(
-                controller: _nameCtrl,
-                decoration: _dec('e.g. Telugu Grammar Book'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kCardBorder),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: TabBar(
+                controller: _localeTabController,
+                labelColor: kAdminPrimary,
+                unselectedLabelColor: kEyebrow,
+                indicatorColor: kAdminPrimary,
+                labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                tabs: const [Tab(text: 'English'), Tab(text: 'తెలుగు')],
               ),
             ),
             const SizedBox(height: 14),
+            if (_localeTabController.index == 0)
+              _EnglishContentFields(
+                nameCtrl: _nameCtrl,
+                shortDescCtrl: _shortDescCtrl,
+                descCtrl: _descCtrl,
+              )
+            else
+              _TeluguContentFields(
+                nameCtrl: _nameTeCtrl,
+                shortDescCtrl: _shortDescTeCtrl,
+                descCtrl: _descTeCtrl,
+              ),
+            const SizedBox(height: 14),
             Row(children: [
               Expanded(
-                child: _PField(
+                child: AdminFieldLabel(
                   label: 'SKU *',
                   child: TextFormField(
                     controller: _skuCtrl,
-                    decoration: _dec('e.g. DD-001'),
+                    decoration: adminInputDecoration('e.g. DD-001'),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
@@ -461,23 +489,80 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _PField(
+                child: AdminFieldLabel(
                   label: 'Vendor *',
-                  child: TextFormField(
-                    controller: _vendorCtrl,
-                    readOnly: widget.vendorName != null,
-                    style: TextStyle(
-                        color:
-                            widget.vendorName != null ? kEyebrow : kInk),
-                    decoration: _dec('Vendor name'),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  child: FormField<String>(
+                    initialValue: _vendorCtrl.text,
+                    validator: (_) =>
+                        _vendorCtrl.text.trim().isEmpty ? 'Required' : null,
+                    builder: (state) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _loadingVendors
+                            ? Container(
+                                height: 48,
+                                alignment: Alignment.centerLeft,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: kCardBorder)),
+                                child: const SizedBox(
+                                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
+                              )
+                            : InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () async {
+                                  final result = await showVendorPicker(
+                                    context,
+                                    vendors: _vendors,
+                                    currentName: _vendorCtrl.text.trim().isEmpty
+                                        ? null
+                                        : _vendorCtrl.text.trim(),
+                                    preferTelugu: _localeTabController.index == 1,
+                                  );
+                                  if (result == null) return;
+                                  setState(() => _vendorCtrl.text = result);
+                                  state.didChange(result);
+                                },
+                                child: Container(
+                                  height: 48,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: state.hasError ? kDanger : kCardBorder),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _vendorCtrl.text.isEmpty ? 'Select vendor' : _displayVendorName,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: _vendorCtrl.text.isEmpty ? kEyebrow : kInk,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const Icon(Icons.chevron_right_rounded, color: kEyebrow),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                        if (state.hasError) ...[
+                          const SizedBox(height: 6),
+                          Text(state.errorText!, style: const TextStyle(fontSize: 12, color: kDanger)),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ]),
             const SizedBox(height: 14),
-            _PField(
+            AdminFieldLabel(
               label: 'Category *',
               child: FormField<int>(
                 initialValue: _selectedCategoryId,
@@ -506,6 +591,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
                                 context,
                                 categories: _categories,
                                 title: 'Select Category',
+                                preferTelugu: _localeTabController.index == 1,
                               );
                               if (result == null) return;
                               setState(() {
@@ -520,13 +606,13 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: state.hasError ? const Color(0xFFE85C4B) : kCardBorder),
+                                border: Border.all(color: state.hasError ? kDanger : kCardBorder),
                               ),
                               child: Row(
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      _selectedCategoryName ?? 'Select category',
+                                      _displayCategoryName ?? 'Select category',
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
@@ -542,42 +628,22 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
                           ),
                     if (state.hasError) ...[
                       const SizedBox(height: 6),
-                      Text(state.errorText!, style: const TextStyle(fontSize: 12, color: Color(0xFFE85C4B))),
+                      Text(state.errorText!, style: const TextStyle(fontSize: 12, color: kDanger)),
                     ],
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 14),
-            _PField(
-              label: 'Short Description',
-              child: HtmlEditableField(
-                controller: _shortDescCtrl,
-                hint: 'One-line teaser shown under the product name',
-                minLines: 2,
-                maxLines: 4,
-              ),
-            ),
-            const SizedBox(height: 14),
-            _PField(
-              label: 'Description',
-              child: HtmlEditableField(
-                controller: _descCtrl,
-                hint: 'Full product description — HTML is supported (this is stored and rendered as-is on the storefront)',
-                minLines: 6,
-                maxLines: 14,
-              ),
-            ),
-            const SizedBox(height: 14),
             Row(children: [
               Expanded(
-                child: _PField(
+                child: AdminFieldLabel(
                   label: 'Price (₹) *',
                   child: TextFormField(
                     controller: _priceCtrl,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: _dec('e.g. 299'),
+                    decoration: adminInputDecoration('e.g. 299'),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
@@ -585,36 +651,47 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _PField(
+                child: AdminFieldLabel(
                   label: 'Sale Price (₹)',
                   child: TextFormField(
                     controller: _salePriceCtrl,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: _dec('Optional'),
+                    decoration: adminInputDecoration('Optional'),
                   ),
                 ),
               ),
             ]),
             const SizedBox(height: 14),
-            _PField(
+            AdminFieldLabel(
               label: 'Stock Quantity *',
               child: TextFormField(
                 controller: _stockCtrl,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: _dec('e.g. 100'),
+                decoration: adminInputDecoration('e.g. 100'),
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Required' : null,
+                // There's no separate "in stock" flag anywhere in the data
+                // model — stock status has only ever meant "quantity > 0"
+                // everywhere else in this app. A disconnected toggle here
+                // would just be lying to whoever sets it, so this is a live
+                // read-only reflection of the number above instead.
+                onChanged: (_) => setState(() {}),
               ),
             ),
+            const SizedBox(height: 6),
+            Builder(builder: (context) {
+              final inStock = (int.tryParse(_stockCtrl.text.trim()) ?? 0) > 0;
+              return Row(
+                children: [
+                  Icon(inStock ? Icons.check_circle_rounded : Icons.cancel_rounded, size: 15, color: inStock ? kSuccess : kDanger),
+                  const SizedBox(width: 6),
+                  Text(inStock ? 'Will show as In Stock' : 'Will show as Out of Stock', style: AdminText.caption),
+                ],
+              );
+            }),
             const SizedBox(height: 14),
-            _PToggleRow(
-              label: 'In Stock',
-              value: _inStock,
-              onChanged: (v) => setState(() => _inStock = v),
-            ),
-            const SizedBox(height: 10),
             _PToggleRow(
               label: 'Active / Visible',
               value: _active,
@@ -641,11 +718,11 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
                   child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
                 )
               else if (_variants.isEmpty)
-                Container(
+                AdminCard(
                   padding: const EdgeInsets.all(16),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kCardBorder)),
-                  child: const Text('No variants — e.g. different weights or sizes', style: TextStyle(fontSize: 12, color: kMuted)),
+                  child: Center(
+                    child: Text('No variants — e.g. different weights or sizes', style: AdminText.subtitle),
+                  ),
                 )
               else
                 ..._variants.map((v) => Padding(
@@ -661,6 +738,126 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> {
           ],
         ),
       ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: AdminFilledButton(
+            label: isEdit ? 'Save Changes' : 'Add Product',
+            onPressed: _save,
+            loading: _saving,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// English tab of the Name/Short Description/Description group — always
+/// required (this is the fallback text shown to Telugu users too when the
+/// Telugu tab is left blank, see AdminGlobalProductsController.Create/Update).
+class _EnglishContentFields extends StatelessWidget {
+  final TextEditingController nameCtrl;
+  final TextEditingController shortDescCtrl;
+  final TextEditingController descCtrl;
+  const _EnglishContentFields({required this.nameCtrl, required this.shortDescCtrl, required this.descCtrl});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AdminFieldLabel(
+          label: 'Product Name *',
+          child: TextFormField(
+            controller: nameCtrl,
+            decoration: adminInputDecoration('e.g. Telugu Grammar Book'),
+            validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+          ),
+        ),
+        const SizedBox(height: 14),
+        AdminFieldLabel(
+          label: 'Short Description',
+          child: HtmlEditableField(
+            controller: shortDescCtrl,
+            hint: 'One-line teaser shown under the product name',
+            minLines: 2,
+            maxLines: 4,
+          ),
+        ),
+        const SizedBox(height: 14),
+        AdminFieldLabel(
+          label: 'Description',
+          child: HtmlEditableField(
+            controller: descCtrl,
+            hint: 'Full product description — HTML is supported (this is stored and rendered as-is on the storefront)',
+            minLines: 6,
+            maxLines: 14,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Telugu tab — entirely optional. Any field left blank falls back to
+/// showing the English text to Telugu-locale customers instead of leaving
+/// it empty (see AdminGlobalProductsController.Create/Update).
+class _TeluguContentFields extends StatelessWidget {
+  final TextEditingController nameCtrl;
+  final TextEditingController shortDescCtrl;
+  final TextEditingController descCtrl;
+  const _TeluguContentFields({required this.nameCtrl, required this.shortDescCtrl, required this.descCtrl});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+     /*   Container(
+          padding: const EdgeInsets.all(10),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(10)),
+          child: Row(
+            children: [
+              const Icon(Icons.info_outline_rounded, size: 15, color: kAdminPrimary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Optional — leave blank to show the English text to Telugu-locale customers',
+                  style: TextStyle(fontSize: 11.5, color: kAdminPrimary),
+                ),
+              ),
+            ],
+          ),
+        ),*/
+        AdminFieldLabel(
+          label: 'Product Name (Telugu)',
+          child: TextFormField(
+            controller: nameCtrl,
+            decoration: adminInputDecoration('తెలుగులో ఉత్పత్తి పేరు'),
+          ),
+        ),
+        const SizedBox(height: 14),
+        AdminFieldLabel(
+          label: 'Short Description (Telugu)',
+          child: HtmlEditableField(
+            controller: shortDescCtrl,
+            hint: 'తెలుగులో చిన్న వివరణ',
+            minLines: 2,
+            maxLines: 4,
+          ),
+        ),
+        const SizedBox(height: 14),
+        AdminFieldLabel(
+          label: 'Description (Telugu)',
+          child: HtmlEditableField(
+            controller: descCtrl,
+            hint: 'తెలుగులో పూర్తి వివరణ',
+            minLines: 6,
+            maxLines: 14,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -745,7 +942,7 @@ class _ImageGalleryGrid extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        const Text('JPG or PNG, up to ~10MB each — the first photo is used as the thumbnail', style: TextStyle(fontSize: 10, color: kMuted)),
+        const Text('JPG or PNG, up to 3MB each — the first photo is used as the thumbnail', style: TextStyle(fontSize: 10, color: kMuted)),
       ],
     );
   }
@@ -817,7 +1014,7 @@ class _GalleryTile extends StatelessWidget {
                 onTap: onDelete,
                 child: Container(
                   padding: const EdgeInsets.all(3),
-                  decoration: const BoxDecoration(color: Color(0xFFE85C4B), shape: BoxShape.circle),
+                  decoration: const BoxDecoration(color: kDanger, shape: BoxShape.circle),
                   child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
                 ),
               ),
@@ -871,7 +1068,7 @@ class _VariantCard extends StatelessWidget {
             ),
           ),
           IconButton(onPressed: onEdit, icon: const Icon(Icons.edit_rounded, size: 17, color: kAdminPrimary), tooltip: 'Edit'),
-          IconButton(onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 17, color: Color(0xFFE85C4B)), tooltip: 'Remove'),
+          IconButton(onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 17, color: kDanger), tooltip: 'Remove'),
         ],
       ),
     );
@@ -935,16 +1132,6 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
     super.dispose();
   }
 
-  InputDecoration _dec(String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 13, color: kEyebrow),
-        isDense: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kCardBorder)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kCardBorder)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kAdminPrimary, width: 1.5)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      );
-
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     Navigator.pop(
@@ -963,106 +1150,122 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.variant != null;
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(isEdit ? 'Edit Variant' : 'Add Variant', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Value (e.g. "1kg") *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
-              const SizedBox(height: 4),
-              TextFormField(
-                controller: _valueCtrl,
-                decoration: _dec('e.g. 1kg'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-              ),
-              const SizedBox(height: 10),
-              const Text('Axis label (e.g. "Weight")', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
-              const SizedBox(height: 4),
-              TextFormField(controller: _labelCtrl, decoration: _dec('e.g. Weight')),
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Price (₹) *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
-                    const SizedBox(height: 4),
-                    TextFormField(
-                      controller: _priceCtrl,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: _dec('e.g. 200'),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                  ]),
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(isEdit ? 'Edit Variant' : 'Add Variant', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -0.2)),
+                const SizedBox(height: 18),
+                AdminFieldLabel(
+                  label: 'Value (e.g. "1kg") *',
+                  child: TextFormField(
+                    controller: _valueCtrl,
+                    decoration: adminInputDecoration('e.g. 1kg'),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Sale Price (₹)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
-                    const SizedBox(height: 4),
-                    TextFormField(
-                      controller: _salePriceCtrl,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: _dec('Optional'),
-                    ),
-                  ]),
+                const SizedBox(height: 12),
+                AdminFieldLabel(
+                  label: 'Axis label (e.g. "Weight")',
+                  child: TextFormField(controller: _labelCtrl, decoration: adminInputDecoration('e.g. Weight')),
                 ),
-              ]),
-              const SizedBox(height: 10),
-              const Text('Stock Quantity *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
-              const SizedBox(height: 4),
-              TextFormField(
-                controller: _stockCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: _dec('e.g. 50'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-              ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Active', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk)),
-                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: (v) => setState(() => _active = v)),
-                ],
-              ),
-            ],
+                const SizedBox(height: 12),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: AdminFieldLabel(
+                      label: 'Price (₹) *',
+                      child: TextFormField(
+                        controller: _priceCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: adminInputDecoration('e.g. 200'),
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: AdminFieldLabel(
+                      label: 'Sale Price (₹)',
+                      child: TextFormField(
+                        controller: _salePriceCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: adminInputDecoration('Optional'),
+                      ),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                AdminFieldLabel(
+                  label: 'Stock Quantity *',
+                  child: TextFormField(
+                    controller: _stockCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: adminInputDecoration('e.g. 50'),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Active', style: AdminText.title),
+                    Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: (v) => setState(() => _active = v)),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(context),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: kMuted,
+                            side: const BorderSide(color: kCardBorder),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton(
+                          onPressed: _submit,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kAdminPrimary,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          child: Text(isEdit ? 'Save' : 'Add', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        ElevatedButton(
-          onPressed: _submit,
-          style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-          child: Text(isEdit ? 'Save' : 'Add'),
-        ),
-      ],
     );
   }
-}
-
-class _PField extends StatelessWidget {
-  final String label;
-  final Widget child;
-  const _PField({required this.label, required this.child});
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 6),
-          child,
-        ],
-      );
 }
 
 class _PToggleRow extends StatelessWidget {
@@ -1073,20 +1276,12 @@ class _PToggleRow extends StatelessWidget {
       {required this.label, required this.value, required this.onChanged});
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => AdminCard(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kCardBorder)),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label,
-                style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: kInk)),
+            Text(label, style: AdminText.title),
             Switch.adaptive(
                 value: value,
                 activeThumbColor: kAdminPrimary,

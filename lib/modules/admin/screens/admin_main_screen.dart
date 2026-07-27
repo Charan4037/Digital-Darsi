@@ -27,19 +27,30 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          AdminDashboardScreen(onSwitchTab: _switchTab),
-          const AdminVendorsScreen(),
-          const AdminOrdersScreen(),
-          const AdminProductsScreen(),
-        ],
-      ),
-      bottomNavigationBar: _AdminBottomNav(
-        currentIndex: _currentIndex,
-        onTap: _switchTab,
+    return PopScope(
+      // Only the Dashboard tab is allowed to pop back to Profile; on any
+      // other tab, back should return to Dashboard first.
+      canPop: _currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_currentIndex != 0) {
+          setState(() => _currentIndex = 0);
+        }
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _currentIndex,
+          children: [
+            AdminDashboardScreen(onSwitchTab: _switchTab),
+            const AdminVendorsScreen(),
+            const AdminOrdersScreen(),
+            const AdminProductsScreen(),
+          ],
+        ),
+        bottomNavigationBar: _AdminBottomNav(
+          currentIndex: _currentIndex,
+          onTap: _switchTab,
+        ),
       ),
     );
   }

@@ -485,8 +485,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _buildAdminRow(context),
                           const Divider(height: 1, color: kCardBorder),
                         ],
-                        _buildVendorRow(context),
-                        const Divider(height: 1, color: kCardBorder),
+                        // Vendor Dashboard temporarily hidden from Profile.
+                        // _buildVendorRow(context),
+                        // const Divider(height: 1, color: kCardBorder),
                         _buildStandardRow(
                           title: Loc.get('wishlist'),
                           icon: Icons.favorite_rounded,

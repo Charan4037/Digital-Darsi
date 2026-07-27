@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
-const Color kAdminPrimary = Color(0xFF4F46E5);
-const Color kAdminSecondary = Color(0xFF6366F1);
+// Deliberately not the stock Tailwind "indigo-600" every admin template
+// ships with — a deep wine primary + warm bronze secondary reads as a
+// considered, bespoke identity instead of a generic SaaS scaffold.
+const Color kAdminPrimary = Color(0xFF7A2E3D);
+const Color kAdminSecondary = Color(0xFF9C6B3F);
 
 enum AdminOrderStatus {
   pending, processing, shipped, completed, cancelled;
@@ -19,7 +22,7 @@ enum AdminOrderStatus {
   Color get color {
     switch (this) {
       case AdminOrderStatus.pending:    return const Color(0xFFF59E0B);
-      case AdminOrderStatus.processing: return const Color(0xFF6366F1);
+      case AdminOrderStatus.processing: return const Color(0xFF9C6B3F);
       case AdminOrderStatus.shipped:    return const Color(0xFF0EA5E9);
       case AdminOrderStatus.completed:  return const Color(0xFF10B981);
       case AdminOrderStatus.cancelled:  return const Color(0xFFE85C4B);
@@ -202,6 +205,7 @@ class AdminDashboardData {
 class AdminVendor {
   final int id;
   final String name;
+  final String? nameTe;
   final String email;
   final String phone;
   final String city;
@@ -215,6 +219,7 @@ class AdminVendor {
   AdminVendor({
     required this.id,
     required this.name,
+    this.nameTe,
     required this.email,
     required this.phone,
     required this.city,
@@ -229,6 +234,7 @@ class AdminVendor {
   factory AdminVendor.fromJson(Map<String, dynamic> json) => AdminVendor(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
+        nameTe: json['nameTe'] as String?,
         email: json['email'] as String? ?? '',
         phone: json['phone'] as String? ?? '',
         city: json['city'] as String? ?? '',
@@ -238,6 +244,25 @@ class AdminVendor {
         rating: _numToDouble(json['rating']),
         active: json['active'] as bool? ?? false,
         joinedAt: _parseDate(json['joinedAt']),
+      );
+}
+
+/// Lean vendor entry for the product form's vendor picker — just enough to
+/// list and select, no product/order/revenue aggregates (see
+/// AdminVendorsController.Lookup on the backend).
+class AdminVendorOption {
+  final int id;
+  final String name;
+  final String? nameTe;
+  final bool active;
+
+  const AdminVendorOption({required this.id, required this.name, this.nameTe, required this.active});
+
+  factory AdminVendorOption.fromJson(Map<String, dynamic> json) => AdminVendorOption(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        nameTe: json['nameTe'] as String?,
+        active: json['active'] as bool? ?? true,
       );
 }
 
@@ -300,6 +325,7 @@ class AdminRecentProduct {
 class AdminVendorDetail {
   final int id;
   final String name;
+  final String? nameTe;
   final String email;
   final String phone;
   final String city;
@@ -313,6 +339,7 @@ class AdminVendorDetail {
   AdminVendorDetail({
     required this.id,
     required this.name,
+    this.nameTe,
     required this.email,
     required this.phone,
     required this.city,
@@ -327,6 +354,7 @@ class AdminVendorDetail {
   factory AdminVendorDetail.fromJson(Map<String, dynamic> json) => AdminVendorDetail(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
+        nameTe: json['nameTe'] as String?,
         email: json['email'] as String? ?? '',
         phone: json['phone'] as String? ?? '',
         city: json['city'] as String? ?? '',
@@ -362,6 +390,9 @@ class AdminProduct {
   final int variantCount;
   final String? shortDescription;
   final String? description;
+  final String? nameTe;
+  final String? shortDescriptionTe;
+  final String? descriptionTe;
 
   AdminProduct({
     required this.id,
@@ -382,6 +413,9 @@ class AdminProduct {
     this.variantCount = 0,
     this.shortDescription,
     this.description,
+    this.nameTe,
+    this.shortDescriptionTe,
+    this.descriptionTe,
   });
 
   double get effectivePrice => specialPrice ?? price;
@@ -408,6 +442,9 @@ class AdminProduct {
         variantCount: _numToInt(json['variantCount']),
         shortDescription: json['shortDescription'] as String?,
         description: json['description'] as String?,
+        nameTe: json['nameTe'] as String?,
+        shortDescriptionTe: json['shortDescriptionTe'] as String?,
+        descriptionTe: json['descriptionTe'] as String?,
       );
 }
 
@@ -747,6 +784,8 @@ class AdminCategory {
   final String? parentName;
   String? logoUrl;
   String? bannerUrl;
+  final String? nameTe;
+  final String? descriptionTe;
 
   AdminCategory({
     required this.id,
@@ -760,6 +799,8 @@ class AdminCategory {
     this.parentName,
     this.logoUrl,
     this.bannerUrl,
+    this.nameTe,
+    this.descriptionTe,
   });
 
   AdminCategory copyWith({bool? active}) => AdminCategory(
@@ -774,6 +815,8 @@ class AdminCategory {
         parentName: parentName,
         logoUrl: logoUrl,
         bannerUrl: bannerUrl,
+        nameTe: nameTe,
+        descriptionTe: descriptionTe,
       );
 
   factory AdminCategory.fromJson(Map<String, dynamic> json) => AdminCategory(
@@ -788,5 +831,7 @@ class AdminCategory {
         parentName: json['parentName'] as String?,
         logoUrl: json['logoUrl'] as String?,
         bannerUrl: json['bannerUrl'] as String?,
+        nameTe: json['nameTe'] as String?,
+        descriptionTe: json['descriptionTe'] as String?,
       );
 }

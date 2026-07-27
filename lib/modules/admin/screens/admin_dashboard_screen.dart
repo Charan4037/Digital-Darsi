@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
+import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow;
 import '../models/admin_models.dart';
+import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
@@ -54,12 +54,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kPageBg,
+      backgroundColor: kAdminPageBg,
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
             : _error != null
-                ? _ErrorState(message: _error!, onRetry: _load)
+                ? AdminErrorState(message: _error!, onRetry: _load)
                 : _buildContent(_data!),
       ),
     );
@@ -74,28 +74,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         slivers: [
           _buildAppBar(),
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: AdminSpace.lg),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-                const SizedBox(height: 16),
-                _buildAdminCard(data.stats),
-                const SizedBox(height: 20),
-                _buildSectionLabel('Platform Overview'),
-                const SizedBox(height: 12),
-                _buildStatsGrid(data.stats),
-                const SizedBox(height: 20),
-                _buildSectionLabel('Quick Actions'),
-                const SizedBox(height: 12),
+                const SizedBox(height: AdminSpace.lg),
+                _buildHeaderCard(data.stats),
+                const SizedBox(height: AdminSpace.xl),
+                const AdminSectionLabel('Platform Overview'),
+                const SizedBox(height: AdminSpace.md),
+              ]),
+            ),
+          ),
+          SliverToBoxAdapter(child: _buildStatsStrip(data.stats)),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AdminSpace.lg),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                const SizedBox(height: AdminSpace.xl),
+                const AdminSectionLabel('Quick Actions'),
+                const SizedBox(height: AdminSpace.md),
                 _buildQuickActions(context),
-                const SizedBox(height: 20),
-                _buildSectionLabel('Recent Vendors'),
-                const SizedBox(height: 12),
+                const SizedBox(height: AdminSpace.xl),
+                AdminSectionLabel('Recent Vendors', trailing: _viewAllButton(() => widget.onSwitchTab?.call(1))),
+                const SizedBox(height: AdminSpace.md),
                 _buildRecentVendors(context, data.recentVendors),
-                const SizedBox(height: 20),
-                _buildSectionLabel('Recent Orders'),
-                const SizedBox(height: 12),
+                const SizedBox(height: AdminSpace.xl),
+                AdminSectionLabel('Recent Orders', trailing: _viewAllButton(() => widget.onSwitchTab?.call(2))),
+                const SizedBox(height: AdminSpace.md),
                 _buildRecentOrders(context, data.recentOrders),
-                const SizedBox(height: 32),
+                const SizedBox(height: AdminSpace.xxl),
               ]),
             ),
           ),
@@ -104,37 +111,40 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Widget _viewAllButton(VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        child: const Text('View all', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary)),
+      );
+
   SliverAppBar _buildAppBar() {
     return SliverAppBar(
-      backgroundColor: kPageBg,
+      backgroundColor: kAdminPageBg,
       elevation: 0,
       pinned: true,
+      toolbarHeight: 68,
+      titleSpacing: AdminSpace.lg,
       automaticallyImplyLeading: false,
-      title: const Text(
-        'Admin Panel',
-        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Admin Panel', style: AdminText.screenTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text('Store operations overview', style: AdminText.caption.copyWith(color: kEyebrow), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
       ),
       actions: [
         Container(
-          margin: const EdgeInsets.only(right: 16),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: kAdminPrimary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(20),
-          ),
+          margin: const EdgeInsets.only(right: AdminSpace.lg),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(20)),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(color: kAdminPrimary, shape: BoxShape.circle),
-              ),
+              Container(width: 6, height: 6, decoration: const BoxDecoration(color: kSuccess, shape: BoxShape.circle)),
               const SizedBox(width: 6),
-              const Text(
-                'Super Admin',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kAdminPrimary),
-              ),
+              const Text('Admin', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: kAdminPrimary)),
             ],
           ),
         ),
@@ -142,107 +152,114 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildAdminCard(AdminStats stats) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF4338CA), Color(0xFF6366F1)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+  Widget _buildHeaderCard(AdminStats stats) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF4E1F29), Color(0xFF7A2E3D), Color(0xFF9C6B3F)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: [
+            BoxShadow(color: kAdminPrimary.withValues(alpha: 0.32), blurRadius: 26, offset: const Offset(0, 10)),
+          ],
         ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: kAdminPrimary.withValues(alpha: 0.35),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(14),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              right: -30,
+              top: -46,
+              child: Container(
+                width: 130,
+                height: 130,
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.07), shape: BoxShape.circle),
+              ),
             ),
-            alignment: Alignment.center,
-            child: const Icon(Icons.admin_panel_settings_rounded, size: 28, color: Colors.white),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Positioned(
+              right: 26,
+              bottom: -54,
+              child: Container(
+                width: 90,
+                height: 90,
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.06), shape: BoxShape.circle),
+              ),
+            ),
+            Row(
               children: [
-                const Text(
-                  'Digital Darsi Admin',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white),
-                  overflow: TextOverflow.ellipsis,
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(15)),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.admin_panel_settings_rounded, size: 26, color: Colors.white),
                 ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Icon(Icons.people_rounded, size: 13, color: Colors.white70),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Digital Darsi Admin', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.2), overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      Text(
                         '${stats.activeVendors}/${stats.totalVendors} vendors active  ·  ${stats.totalCustomers} customers',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.white70),
                         overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildSectionLabel(String label) {
-    return Text(
-      label,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk),
-    );
-  }
-
-  Widget _buildStatsGrid(AdminStats stats) {
+  Widget _buildStatsStrip(AdminStats stats) {
     final tiles = [
       _StatData(icon: Icons.storefront_rounded, label: 'Vendors', value: '${stats.totalVendors}', sub: '${stats.activeVendors} active', color: kAdminPrimary),
-      _StatData(icon: Icons.receipt_long_rounded, label: 'Orders', value: '${stats.totalOrders}', sub: '${stats.pendingOrders} pending', color: const Color(0xFFF59E0B)),
-      _StatData(icon: Icons.account_balance_wallet_rounded, label: 'This Month', value: '₹${_fmt(stats.monthRevenue)}', sub: 'Revenue', color: const Color(0xFF10B981)),
-      _StatData(icon: Icons.bar_chart_rounded, label: 'Total Revenue', value: '₹${_fmt(stats.totalRevenue)}', sub: 'All time', color: const Color(0xFFE85C4B)),
+      _StatData(icon: Icons.inventory_2_rounded, label: 'Products', value: '${stats.totalProducts}', sub: 'catalog', color: kAdminSecondary),
+      _StatData(
+        icon: Icons.receipt_long_rounded,
+        label: 'Orders',
+        value: '${stats.totalOrders}',
+        sub: stats.pendingOrders > 0 ? '${stats.pendingOrders} pending' : 'all clear',
+        color: const Color(0xFFC1502E),
+        subColor: stats.pendingOrders > 0 ? kWarning : null,
+      ),
+      _StatData(icon: Icons.calendar_month_rounded, label: 'This Month', value: '₹${_fmt(stats.monthRevenue)}', sub: 'revenue', color: kSuccess),
+      _StatData(icon: Icons.account_balance_wallet_rounded, label: 'All Time', value: '₹${_fmt(stats.totalRevenue)}', sub: 'revenue', color: const Color(0xFF0F6B3F)),
     ];
 
-    return Column(
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _StatCard(data: tiles[0])),
-              const SizedBox(width: 12),
-              Expanded(child: _StatCard(data: tiles[1])),
+    // No fixed height here — the Row sizes itself to whatever its tallest
+    // card actually needs, so longer numbers, larger text-scale settings,
+    // or a translated label can never overflow a guessed pixel value.
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [Colors.black, Colors.black, Colors.transparent],
+        stops: [0.0, 0.92, 1.0],
+      ).createShader(rect),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AdminSpace.lg),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              if (i > 0) const SizedBox(width: AdminSpace.md),
+              _StatCard(data: tiles[i]),
             ],
-          ),
+          ],
         ),
-        const SizedBox(height: 12),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _StatCard(data: tiles[2])),
-              const SizedBox(width: 12),
-              Expanded(child: _StatCard(data: tiles[3])),
-            ],
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -255,167 +272,116 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Widget _buildQuickActions(BuildContext context) {
     final actions = [
       _ActionData(icon: Icons.storefront_rounded, label: 'Vendors', color: kAdminPrimary, onTap: () => widget.onSwitchTab?.call(1)),
-      _ActionData(icon: Icons.category_rounded, label: 'Categories', color: const Color(0xFF10B981), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
-      _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFF59E0B), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
-      _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: const Color(0xFFE85C4B), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
-      _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFF6366F1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
+      _ActionData(icon: Icons.category_rounded, label: 'Categories', color: kAdminSecondary, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
+      _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
+      _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: kSuccess, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
+      _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
     ];
 
-    final rows = <Widget>[];
-    for (var i = 0; i < actions.length; i += 2) {
-      final hasSecond = i + 1 < actions.length;
-      if (rows.isNotEmpty) rows.add(const SizedBox(height: 10));
-      rows.add(Row(
+    return AdminCard(
+      padding: EdgeInsets.zero,
+      child: Column(
         children: [
-          Expanded(child: _QuickActionTile(action: actions[i])),
-          const SizedBox(width: 12),
-          Expanded(child: hasSecond ? _QuickActionTile(action: actions[i + 1]) : const SizedBox.shrink()),
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 58, color: kCardBorder),
+            _QuickActionRow(action: actions[i]),
+          ],
         ],
-      ));
-    }
-
-    return Column(children: rows);
+      ),
+    );
   }
 
   Widget _buildRecentVendors(BuildContext context, List<AdminRecentVendor> vendors) {
-    if (vendors.isEmpty) {
-      return const _InlineEmpty(label: 'No vendors yet');
-    }
-    return Column(
-      children: [
-        ...vendors.map((v) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: InkWell(
-                onTap: () => Navigator.of(context, rootNavigator: true).push(
-                  MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: v.id)),
-                ),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: kCardBorder),
+    if (vendors.isEmpty) return const AdminEmptyState(icon: Icons.storefront_outlined, title: 'No vendors yet');
+    return AdminGroupedList(
+      children: vendors.map((v) {
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: v.id))),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  AdminInitialsAvatar(name: v.name, size: 42),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(v.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 3),
+                        Text('${v.products} products · ${v.orders} orders · ₹${_fmt(v.revenue)}', style: AdminText.subtitle),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: kAdminPrimary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.storefront_rounded, size: 20, color: kAdminPrimary),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(v.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kInk)),
-                            const SizedBox(height: 2),
-                            Text('${v.products} products · ${v.orders} orders · ₹${_fmt(v.revenue)}', style: const TextStyle(fontSize: 11, color: kMuted)),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: v.active ? const Color(0xFF10B981).withValues(alpha: 0.1) : const Color(0xFFE85C4B).withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          v.active ? 'Active' : 'Inactive',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: v.active ? const Color(0xFF10B981) : const Color(0xFFE85C4B)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                  const SizedBox(width: 8),
+                  StatusPill(label: v.active ? 'Active' : 'Inactive', color: v.active ? kSuccess : kDanger, dense: true),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.chevron_right_rounded, size: 19, color: kEyebrow),
+                ],
               ),
-            )),
-        TextButton(
-          onPressed: () => widget.onSwitchTab?.call(1),
-          child: const Text('View All Vendors', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kAdminPrimary)),
-        ),
-      ],
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 
   Widget _buildRecentOrders(BuildContext context, List<AdminRecentOrder> orders) {
-    if (orders.isEmpty) {
-      return const _InlineEmpty(label: 'No orders yet');
-    }
-    return Column(
-      children: [
-        ...orders.map((o) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: InkWell(
-                onTap: () => Navigator.of(context, rootNavigator: true).push(
-                  MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id)),
-                ),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: kCardBorder),
+    if (orders.isEmpty) return const AdminEmptyState(icon: Icons.receipt_long_outlined, title: 'No orders yet');
+    return AdminGroupedList(
+      children: orders.map((o) {
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id))),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(color: o.status.color.withValues(alpha: 0.12), shape: BoxShape.circle),
+                    alignment: Alignment.center,
+                    child: Icon(Icons.receipt_long_rounded, size: 19, color: o.status.color),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Text(o.incrementId, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kInk)),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                  decoration: BoxDecoration(color: o.status.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                                  child: Text(o.status.label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: o.status.color)),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text('${o.customerName}  ·  ${o.vendorName}', style: const TextStyle(fontSize: 11, color: kMuted)),
+                            Flexible(child: Text(o.incrementId, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            const SizedBox(width: 8),
+                            StatusPill(label: o.status.label, color: o.status.color, dense: true),
                           ],
                         ),
-                      ),
-                      Text('₹${o.grandTotal.toStringAsFixed(0)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
+                        const SizedBox(height: 4),
+                        Text('${o.customerName}  ·  ${o.vendorName}', style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('₹${o.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+                      const SizedBox(height: 2),
+                      const Icon(Icons.chevron_right_rounded, size: 19, color: kEyebrow),
                     ],
                   ),
-                ),
+                ],
               ),
-            )),
-        TextButton(
-          onPressed: () => widget.onSwitchTab?.call(2),
-          child: const Text('View All Orders', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kAdminPrimary)),
-        ),
-      ],
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
-}
-
-class _InlineEmpty extends StatelessWidget {
-  final String label;
-  const _InlineEmpty({required this.label});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(20),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: kCardBorder),
-        ),
-        child: Text(label, style: const TextStyle(fontSize: 13, color: kMuted)),
-      );
 }
 
 class _StatData {
@@ -424,9 +390,13 @@ class _StatData {
   final String value;
   final String sub;
   final Color color;
-  const _StatData({required this.icon, required this.label, required this.value, required this.sub, required this.color});
+  final Color? subColor;
+  const _StatData({required this.icon, required this.label, required this.value, required this.sub, required this.color, this.subColor});
 }
 
+/// Fixed-width metric card for the horizontal Overview strip. A top accent
+/// bar (not an icon-square) carries the color, keeping this visually
+/// distinct from the icon-chip language used by Quick Actions / rows below.
 class _StatCard extends StatelessWidget {
   final _StatData data;
   const _StatCard({required this.data});
@@ -434,32 +404,33 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      width: 128,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kCardBorder),
+        borderRadius: BorderRadius.circular(18),
+        border: Border(top: BorderSide(color: data.color, width: 3)),
+        boxShadow: [BoxShadow(color: kInk.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 6))],
       ),
+      // mainAxisSize.min + fixed gaps (no Spacer/Expanded) — the card's
+      // height is purely a sum of its content, so it can never overflow
+      // whatever fixed-height container an ancestor might impose.
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: data.color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(color: data.color.withValues(alpha: 0.12), shape: BoxShape.circle),
             alignment: Alignment.center,
-            child: Icon(data.icon, size: 19, color: data.color),
+            child: Icon(data.icon, size: 15, color: data.color),
           ),
-          const SizedBox(height: 10),
-          Text(data.value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
+          const SizedBox(height: 12),
+          Text(data.value, style: AdminText.statValue, maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text(data.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kInk)),
-          const SizedBox(height: 2),
-          Text(data.sub, style: const TextStyle(fontSize: 11, color: kMuted)),
+          Text(data.label, style: AdminText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(data.sub, style: AdminText.caption.copyWith(color: data.subColor ?? kEyebrow, fontWeight: data.subColor != null ? FontWeight.w800 : FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       ),
     );
@@ -474,69 +445,35 @@ class _ActionData {
   const _ActionData({required this.icon, required this.label, required this.color, required this.onTap});
 }
 
-class _QuickActionTile extends StatelessWidget {
+/// One row in the grouped Quick Actions menu — icon chip, label, chevron.
+/// A single grouped list (vs. a grid of individual cards) reads as a menu
+/// and tolerates any item count without an unbalanced trailing row.
+class _QuickActionRow extends StatelessWidget {
   final _ActionData action;
-  const _QuickActionTile({required this.action});
+  const _QuickActionRow({required this.action});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: action.onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: kCardBorder),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: action.color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: action.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: action.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                alignment: Alignment.center,
+                child: Icon(action.icon, size: 17, color: action.color),
               ),
-              alignment: Alignment.center,
-              child: Icon(action.icon, size: 18, color: action.color),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(action.label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk)),
-            ),
-            Icon(Icons.chevron_right_rounded, size: 18, color: kEyebrow),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorState({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
-              child: const Text('Retry'),
-            ),
-          ],
+              const SizedBox(width: 12),
+              Expanded(child: Text(action.label, style: AdminText.title, overflow: TextOverflow.ellipsis)),
+              const Icon(Icons.chevron_right_rounded, size: 20, color: kEyebrow),
+            ],
+          ),
         ),
       ),
     );

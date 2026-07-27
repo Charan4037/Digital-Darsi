@@ -1,10 +1,161 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
+import '../../home/screens/home_screen.dart' show kPageBg, kInk, kCardBorder, kEyebrow;
 import '../models/admin_models.dart';
+import '../widgets/admin_ui.dart';
 import 'admin_vendor_detail_screen.dart';
+
+/// Modal vendor picker for the product form's vendor field. Returns the
+/// selected vendor's name, or a freshly-typed new name if the admin can't
+/// find the vendor in the list (matches the backend's existing behavior of
+/// auto-creating a `vendors` row for any name it hasn't seen — see
+/// AdminGlobalProductsController.Create/Update). Returns null if dismissed.
+///
+/// [preferTelugu] shows each vendor's Telugu name as the primary label (with
+/// the English name as a subtitle) instead of the other way round — pass
+/// true when the caller's own content is currently on its Telugu tab, so the
+/// picker reads consistently with the rest of the form.
+Future<String?> showVendorPicker(
+  BuildContext context, {
+  required List<AdminVendorOption> vendors,
+  String? currentName,
+  bool preferTelugu = false,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _VendorPickerSheet(vendors: vendors, currentName: currentName, preferTelugu: preferTelugu),
+  );
+}
+
+class _VendorPickerSheet extends StatefulWidget {
+  final List<AdminVendorOption> vendors;
+  final String? currentName;
+  final bool preferTelugu;
+  const _VendorPickerSheet({required this.vendors, required this.currentName, this.preferTelugu = false});
+
+  @override
+  State<_VendorPickerSheet> createState() => _VendorPickerSheetState();
+}
+
+class _VendorPickerSheetState extends State<_VendorPickerSheet> {
+  String _query = '';
+
+  List<AdminVendorOption> get _filtered {
+    final q = _query.trim().toLowerCase();
+    final list = q.isEmpty
+        ? widget.vendors
+        : widget.vendors.where((v) =>
+            v.name.toLowerCase().contains(q) || (v.nameTe?.toLowerCase().contains(q) ?? false));
+    return [...list]..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  bool get _queryMatchesExisting => widget.vendors
+      .any((v) => v.name.toLowerCase() == _query.trim().toLowerCase());
+
+  @override
+  Widget build(BuildContext context) {
+    final showAddNew = _query.trim().isNotEmpty && !_queryMatchesExisting;
+    return DraggableScrollableSheet(
+      initialChildSize: 0.75,
+      minChildSize: 0.4,
+      maxChildSize: 0.92,
+      expand: false,
+      builder: (context, scrollController) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: kCardBorder, borderRadius: BorderRadius.circular(4))),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text('Select Vendor', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
+                  ),
+                  IconButton(icon: const Icon(Icons.close_rounded, color: kEyebrow), onPressed: () => Navigator.pop(context)),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: AdminSearchField(hint: 'Search vendors…', onChanged: (v) => setState(() => _query = v)),
+            ),
+            if (showAddNew)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final created = await Navigator.push<AdminVendor>(
+                        context,
+                        MaterialPageRoute(builder: (_) => AdminAddEditVendorScreen(initialName: _query.trim())),
+                      );
+                      if (created != null && context.mounted) {
+                        Navigator.pop(context, created.name);
+                      }
+                    },
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: Text('Add "${_query.trim()}" as new vendor', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    style: OutlinedButton.styleFrom(foregroundColor: kAdminPrimary, side: const BorderSide(color: kAdminPrimary)),
+                  ),
+                ),
+              ),
+            const Divider(height: 1),
+            Expanded(
+              child: _filtered.isEmpty
+                  ? Center(
+                      child: Text(
+                        _query.trim().isEmpty ? 'No vendors yet' : 'No vendor matches "${_query.trim()}"',
+                        style: const TextStyle(fontSize: 13, color: kEyebrow),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: scrollController,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: _filtered.length,
+                      itemBuilder: (ctx, i) {
+                        final v = _filtered[i];
+                        final isCurrent = v.name == widget.currentName;
+                        final hasRealTelugu = widget.preferTelugu &&
+                            v.nameTe != null &&
+                            v.nameTe!.trim().isNotEmpty &&
+                            v.nameTe!.trim().toLowerCase() != v.name.trim().toLowerCase();
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: kAdminPrimary.withValues(alpha: 0.12),
+                            child: Text(
+                              v.name.isNotEmpty ? v.name[0].toUpperCase() : '?',
+                              style: const TextStyle(color: kAdminPrimary, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          title: Text(
+                            hasRealTelugu ? v.nameTe! : v.name,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk),
+                          ),
+                          subtitle: hasRealTelugu
+                              ? Text(v.name, style: const TextStyle(fontSize: 11.5, color: kEyebrow))
+                              : null,
+                          trailing: isCurrent ? const Icon(Icons.check_circle_rounded, color: kAdminPrimary) : null,
+                          onTap: () => Navigator.pop(context, v.name),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class AdminVendorsScreen extends StatefulWidget {
   const AdminVendorsScreen({super.key});
@@ -99,28 +250,35 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
   void _showSnack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? const Color(0xFFE85C4B) : kAdminPrimary,
+      backgroundColor: error ? kDanger : kAdminPrimary,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ));
+  }
+
+  Future<void> _openVendorForm({AdminVendor? vendor}) async {
+    final result = await Navigator.push<AdminVendor>(
+      context,
+      MaterialPageRoute(builder: (_) => AdminAddEditVendorScreen(vendor: vendor)),
+    );
+    if (result == null || !mounted) return;
+    _showSnack(vendor == null ? '"${result.name}" added' : '"${result.name}" updated');
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        title: const Text('Vendors', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
+      appBar: adminAppBar(
+        'Vendors',
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.only(right: AdminSpace.lg),
             child: Center(
               child: Text(
                 '${_stats.activeVendors}/${_stats.totalVendors} Active',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
               ),
             ),
           ),
@@ -130,54 +288,21 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
         children: [
           Container(
             color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(AdminSpace.lg, 0, AdminSpace.lg, AdminSpace.md),
             child: Column(
               children: [
-                Container(
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: kPillBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kCardBorder),
+                AdminSearchField(hint: 'Search vendors or city…', onChanged: _onSearchChanged),
+                const SizedBox(height: AdminSpace.sm),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AdminFilterChips(
+                    options: const ['All', 'Active', 'Inactive'],
+                    selected: _filter,
+                    onSelect: (f) {
+                      setState(() => _filter = f);
+                      _load();
+                    },
                   ),
-                  child: TextField(
-                    onChanged: _onSearchChanged,
-                    style: const TextStyle(fontSize: 14, color: kInk),
-                    decoration: const InputDecoration(
-                      hintText: 'Search vendors or city…',
-                      hintStyle: TextStyle(fontSize: 13, color: kEyebrow),
-                      prefixIcon: Icon(Icons.search_rounded, color: kEyebrow, size: 20),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: ['All', 'Active', 'Inactive'].map((f) {
-                    final selected = _filter == f;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() => _filter = f);
-                          _load();
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: selected ? kAdminPrimary : kPillBg,
-                            borderRadius: BorderRadius.circular(20),
-                            border: selected ? null : Border.all(color: kCardBorder),
-                          ),
-                          child: Text(
-                            f,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? Colors.white : kMuted),
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
                 ),
               ],
             ),
@@ -186,18 +311,9 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
                 : _error != null
-                    ? _ErrorState(message: _error!, onRetry: _load)
+                    ? AdminErrorState(message: _error!, onRetry: _load)
                     : _vendors.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.storefront_rounded, size: 64, color: kEyebrow.withValues(alpha: 0.4)),
-                                const SizedBox(height: 16),
-                                const Text('No vendors found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kMuted)),
-                              ],
-                            ),
-                          )
+                        ? const AdminEmptyState(icon: Icons.storefront_outlined, title: 'No vendors found')
                         : RefreshIndicator(
                             color: kAdminPrimary,
                             onRefresh: _load,
@@ -211,9 +327,9 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                                 return false;
                               },
                               child: ListView.separated(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
                                 itemCount: _vendors.length + (_loadingMore ? 1 : 0),
-                                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                                 itemBuilder: (ctx, i) {
                                   if (i >= _vendors.length) {
                                     return const Padding(
@@ -227,6 +343,7 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                                       MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: _vendors[i].id)),
                                     ),
                                     onToggle: () => _toggleActive(_vendors[i]),
+                                    onEdit: () => _openVendorForm(vendor: _vendors[i]),
                                   );
                                 },
                               ),
@@ -234,6 +351,14 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                           ),
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openVendorForm(),
+        backgroundColor: kAdminPrimary,
+        foregroundColor: Colors.white,
+        elevation: 2,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Add Vendor', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -243,7 +368,8 @@ class _VendorCard extends StatelessWidget {
   final AdminVendor vendor;
   final VoidCallback onTap;
   final VoidCallback onToggle;
-  const _VendorCard({required this.vendor, required this.onTap, required this.onToggle});
+  final VoidCallback onEdit;
+  const _VendorCard({required this.vendor, required this.onTap, required this.onToggle, required this.onEdit});
 
   String _fmt(double v) {
     if (v >= 100000) return '₹${(v / 100000).toStringAsFixed(1)}L';
@@ -253,142 +379,224 @@ class _VendorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return AdminCard(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: kCardBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const AdminThumb(url: null, size: 56, fallbackIcon: Icons.storefront_rounded),
+          const SizedBox(width: AdminSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: kAdminPrimary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(Icons.storefront_rounded, size: 24, color: kAdminPrimary),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(vendor.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kInk)),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          const Icon(Icons.location_on_rounded, size: 12, color: kEyebrow),
-                          const SizedBox(width: 2),
-                          Text(vendor.city, style: const TextStyle(fontSize: 12, color: kEyebrow)),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.star_rounded, size: 12, color: Color(0xFFF59E0B)),
-                          const SizedBox(width: 2),
-                          Text('${vendor.rating}', style: const TextStyle(fontSize: 12, color: kEyebrow)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Column(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      vendor.active ? 'Active' : 'Inactive',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: vendor.active ? const Color(0xFF10B981) : const Color(0xFFE85C4B),
-                      ),
+                    Expanded(
+                      child: Text(vendor.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
-                    Switch.adaptive(
-                      value: vendor.active,
-                      activeThumbColor: kAdminPrimary,
-                      onChanged: (_) => onToggle(),
+                    const SizedBox(width: 6),
+                    Transform.scale(
+                      scale: 0.78,
+                      child: Switch.adaptive(value: vendor.active, activeThumbColor: kAdminPrimary, onChanged: (_) => onToggle()),
                     ),
                   ],
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  '${vendor.city} · ★ ${vendor.rating}',
+                  style: AdminText.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${vendor.products} products · ${vendor.orders} orders · ${_fmt(vendor.revenue)}',
+                  style: AdminText.caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(vendor.email, style: AdminText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _StatPill(icon: Icons.inventory_2_outlined, label: '${vendor.products} products'),
-                const SizedBox(width: 8),
-                _StatPill(icon: Icons.receipt_long_outlined, label: '${vendor.orders} orders'),
-                const SizedBox(width: 8),
-                _StatPill(icon: Icons.account_balance_wallet_outlined, label: _fmt(vendor.revenue)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const Icon(Icons.email_outlined, size: 13, color: kEyebrow),
-                const SizedBox(width: 4),
-                Expanded(child: Text(vendor.email, style: const TextStyle(fontSize: 11, color: kMuted), overflow: TextOverflow.ellipsis)),
-                const Icon(Icons.chevron_right_rounded, color: kEyebrow, size: 18),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  const _StatPill({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(8)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: kEyebrow),
-          const SizedBox(width: 4),
-          Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kMuted)),
+          ),
+          Column(
+            children: [
+              AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
+            ],
+          ),
         ],
       ),
     );
   }
 }
 
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorState({required this.message, required this.onRetry});
+/// Add/Edit Vendor — English/Telugu name tabs, same pattern as the product
+/// and category forms. Returns the created/updated [AdminVendor] on save, or
+/// null if dismissed. [initialName] pre-fills the English name when opened
+/// from the product form's vendor picker's "add new vendor" flow.
+class AdminAddEditVendorScreen extends StatefulWidget {
+  final AdminVendor? vendor;
+  final String? initialName;
+  const AdminAddEditVendorScreen({super.key, this.vendor, this.initialName});
+
+  @override
+  State<AdminAddEditVendorScreen> createState() => _AdminAddEditVendorScreenState();
+}
+
+class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> with SingleTickerProviderStateMixin {
+  final _api = AdminApiService();
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _nameCtrl;
+  late TextEditingController _nameTeCtrl;
+  late TabController _localeTabController;
+  late bool _active;
+  bool _saving = false;
+  String? _saveError;
+
+  @override
+  void initState() {
+    super.initState();
+    final v = widget.vendor;
+    _nameCtrl = TextEditingController(text: v?.name ?? widget.initialName ?? '');
+    _nameTeCtrl = TextEditingController(text: v?.nameTe ?? '');
+    _localeTabController = TabController(length: 2, vsync: this)
+      ..addListener(() => setState(() {}));
+    _active = v?.active ?? true;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _nameTeCtrl.dispose();
+    _localeTabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+
+    final name = _nameCtrl.text.trim();
+    final nameTe = _nameTeCtrl.text.trim();
+
+    try {
+      final AdminVendor result;
+      if (widget.vendor == null) {
+        result = await _api.createVendor(name: name, nameTe: nameTe.isEmpty ? null : nameTe, active: _active);
+      } else {
+        result = await _api.updateVendor(widget.vendor!.id, name: name, nameTe: nameTe, active: _active);
+      }
+      if (!mounted) return;
+      Navigator.pop(context, result);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final isEdit = widget.vendor != null;
+    return Scaffold(
+      backgroundColor: kPageBg,
+      appBar: adminAppBar(isEdit ? 'Edit Vendor' : 'Add Vendor'),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
           children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
-              child: const Text('Retry'),
+            if (_saveError != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kDangerSoft, borderRadius: BorderRadius.circular(12)),
+                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: kDanger)),
+              ),
+              const SizedBox(height: 14),
+            ],
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kCardBorder),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: TabBar(
+                controller: _localeTabController,
+                labelColor: kAdminPrimary,
+                unselectedLabelColor: kEyebrow,
+                indicatorColor: kAdminPrimary,
+                labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                tabs: const [Tab(text: 'English'), Tab(text: 'తెలుగు')],
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (_localeTabController.index == 0)
+              AdminFieldLabel(
+                label: 'Vendor Name *',
+                child: TextFormField(
+                  controller: _nameCtrl,
+                  decoration: adminInputDecoration('e.g. Sri Lakshmi Store'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                ),
+              )
+            else ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(10)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline_rounded, size: 15, color: kAdminPrimary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Optional — leave blank to show the English name to Telugu-locale customers',
+                        style: TextStyle(fontSize: 11.5, color: kAdminPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              AdminFieldLabel(
+                label: 'Vendor Name (Telugu)',
+                child: TextFormField(
+                  controller: _nameTeCtrl,
+                  decoration: adminInputDecoration('తెలుగులో విక్రేత పేరు'),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            AdminCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Active', style: AdminText.title),
+                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: (v) => setState(() => _active = v)),
+                ],
+              ),
             ),
           ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: AdminFilledButton(
+            label: isEdit ? 'Save Changes' : 'Add Vendor',
+            onPressed: _save,
+            loading: _saving,
+          ),
         ),
       ),
     );

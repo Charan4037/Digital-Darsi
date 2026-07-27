@@ -2,9 +2,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
+import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../widgets/admin_ui.dart';
 
 class AdminBannersScreen extends StatefulWidget {
   const AdminBannersScreen({super.key});
@@ -66,7 +66,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
   void _showSnack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? const Color(0xFFE85C4B) : kAdminPrimary,
+      backgroundColor: error ? kDanger : kAdminPrimary,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ));
@@ -84,23 +84,14 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
   }
 
   Future<void> _delete(AdminBanner banner) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Banner', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: Text('Delete "${banner.title ?? 'this banner'}"?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE85C4B), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await showAdminConfirmDialog(
+      context,
+      title: 'Delete Banner',
+      message: 'Delete "${banner.title ?? 'this banner'}"?',
+      confirmLabel: 'Delete',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await _api.deleteBanner(banner.id);
       if (!mounted) return;
@@ -140,10 +131,8 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        title: const Text('Promotional Banners', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: kInk)),
+      appBar: adminAppBar(
+        'Promotional Banners',
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
@@ -157,7 +146,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
           : _error != null
-              ? _ErrorState(message: _error!, onRetry: _load)
+              ? AdminErrorState(message: _error!, onRetry: _load)
               : TabBarView(
                   controller: _tabController,
                   children: _siteKeys.map((siteKey) {
@@ -169,79 +158,26 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
                           ? ListView(
                               padding: const EdgeInsets.only(top: 120),
                               children: [
-                                Center(
-                                  child: Column(
-                                    children: [
-                                      Icon(Icons.image_outlined, size: 48, color: kEyebrow.withValues(alpha: 0.5)),
-                                      const SizedBox(height: 12),
-                                      Text('No banners for ${kBannerSiteKeys[siteKey]} yet', style: const TextStyle(fontSize: 13, color: kMuted)),
-                                    ],
-                                  ),
+                                AdminEmptyState(
+                                  icon: Icons.image_outlined,
+                                  title: 'No banners for ${kBannerSiteKeys[siteKey]} yet',
                                 ),
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.all(AdminSpace.lg),
                               itemCount: list.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
                                 final banner = list[i];
-                                return Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kCardBorder)),
-                                  child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(10),
-                                        child: SizedBox(
-                                          width: 84,
-                                          height: 60,
-                                          child: (banner.imageUrl == null || banner.imageUrl!.isEmpty)
-                                              ? Container(color: kAdminPrimary.withValues(alpha: 0.08), child: const Icon(Icons.image_outlined, color: kAdminPrimary))
-                                              : Image.network(banner.imageUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: kAdminPrimary.withValues(alpha: 0.08), child: const Icon(Icons.broken_image_outlined, color: kEyebrow))),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(banner.title?.isNotEmpty == true ? banner.title! : '(no title)', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kInk), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                            if (banner.subtitle != null && banner.subtitle!.isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(banner.subtitle!, style: const TextStyle(fontSize: 12, color: kMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                            ],
-                                            const SizedBox(height: 8),
-                                            Wrap(
-                                              spacing: 6,
-                                              runSpacing: 6,
-                                              children: [
-                                                InkWell(
-                                                  onTap: i == 0 ? null : () => _move(siteKey, i, -1),
-                                                  child: Icon(Icons.arrow_upward_rounded, size: 18, color: i == 0 ? kCardBorder : kEyebrow),
-                                                ),
-                                                InkWell(
-                                                  onTap: i == list.length - 1 ? null : () => _move(siteKey, i, 1),
-                                                  child: Icon(Icons.arrow_downward_rounded, size: 18, color: i == list.length - 1 ? kCardBorder : kEyebrow),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                InkWell(
-                                                  onTap: () => _openAddEdit(banner: banner, siteKey: siteKey),
-                                                  child: const Icon(Icons.edit_rounded, size: 18, color: kAdminPrimary),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                InkWell(
-                                                  onTap: () => _delete(banner),
-                                                  child: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFE85C4B)),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                return _BannerCard(
+                                  banner: banner,
+                                  canMoveUp: i != 0,
+                                  canMoveDown: i != list.length - 1,
+                                  onMoveUp: () => _move(siteKey, i, -1),
+                                  onMoveDown: () => _move(siteKey, i, 1),
+                                  onEdit: () => _openAddEdit(banner: banner, siteKey: siteKey),
+                                  onDelete: () => _delete(banner),
                                 );
                               },
                             ),
@@ -254,6 +190,73 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text('Add Banner', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+}
+
+class _BannerCard extends StatelessWidget {
+  final AdminBanner banner;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final VoidCallback onMoveUp;
+  final VoidCallback onMoveDown;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  const _BannerCard({
+    required this.banner,
+    required this.canMoveUp,
+    required this.canMoveDown,
+    required this.onMoveUp,
+    required this.onMoveDown,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AdminCard(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 84,
+              height: 60,
+              child: AdminThumb(url: banner.imageUrl, size: 60, fallbackIcon: Icons.image_outlined),
+            ),
+          ),
+          const SizedBox(width: AdminSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  banner.title?.isNotEmpty == true ? banner.title! : '(no title)',
+                  style: AdminText.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (banner.subtitle != null && banner.subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(banner.subtitle!, style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AdminIconAction(icon: Icons.arrow_upward_rounded, color: canMoveUp ? kEyebrow : kEyebrow.withValues(alpha: 0.3), onTap: canMoveUp ? onMoveUp : null),
+                    AdminIconAction(icon: Icons.arrow_downward_rounded, color: canMoveDown ? kEyebrow : kEyebrow.withValues(alpha: 0.3), onTap: canMoveDown ? onMoveDown : null),
+                    AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
+                    AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -299,7 +302,15 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    // Recommended banner size is 1200×450 (see the hint text below) — cap
+    // well above that so quality survives resizing but a raw camera photo
+    // still gets cut down before it's compressed and uploaded.
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1600,
+      maxHeight: 600,
+    );
     if (picked == null || !mounted) return;
     setState(() => _pickedImage = File(picked.path));
   }
@@ -351,26 +362,13 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
     }
   }
 
-  InputDecoration _dec(String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 13, color: kEyebrow),
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kCardBorder)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kCardBorder)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kAdminPrimary, width: 1.5)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      );
-
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.banner != null;
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        title: Text(isEdit ? 'Edit Banner' : 'Add Banner', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: kInk)),
+      appBar: adminAppBar(
+        isEdit ? 'Edit Banner' : 'Add Banner',
         actions: [
           TextButton(
             onPressed: _saving ? null : _save,
@@ -383,41 +381,40 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(AdminSpace.lg),
           children: [
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE85C4B).withValues(alpha: 0.08),
+                  color: kDangerSoft,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE85C4B).withValues(alpha: 0.3)),
                 ),
-                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: Color(0xFFE85C4B))),
+                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: kDanger)),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AdminSpace.md),
             ],
-            _Field(
+            AdminFieldLabel(
               label: 'Banner Image *  (recommended 1200×450)',
               child: InkWell(
                 onTap: _pickImage,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: Container(
                   height: 140,
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: kCardBorder)),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: kAdminPrimarySoft)),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(13),
                     child: _pickedImage != null
                         ? Image.file(_pickedImage!, fit: BoxFit.cover, width: double.infinity)
                         : (widget.banner?.imageUrl != null && widget.banner!.imageUrl!.isNotEmpty)
                             ? Image.network(widget.banner!.imageUrl!, fit: BoxFit.cover, width: double.infinity, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, color: kEyebrow)))
-                            : const Center(
+                            : Center(
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.add_photo_alternate_outlined, size: 30, color: kEyebrow),
-                                    SizedBox(height: 6),
-                                    Text('Tap to select an image', style: TextStyle(fontSize: 12, color: kEyebrow)),
+                                    const Icon(Icons.add_photo_alternate_outlined, size: 30, color: kEyebrow),
+                                    const SizedBox(height: 6),
+                                    Text('Tap to select an image', style: AdminText.caption),
                                   ],
                                 ),
                               ),
@@ -425,81 +422,36 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
-            _Field(
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(
               label: 'Store Section *',
               child: DropdownButtonFormField<String>(
                 initialValue: _siteKey,
                 isExpanded: true,
-                decoration: _dec('Select store'),
+                decoration: adminInputDecoration('Select store'),
                 items: kBannerSiteKeys.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
                 onChanged: (v) => setState(() => _siteKey = v ?? _siteKey),
               ),
             ),
-            const SizedBox(height: 14),
-            _Field(label: 'Title', child: TextFormField(
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(label: 'Title', child: TextFormField(
               controller: _titleCtrl,
-              decoration: _dec('e.g. Fresh Vegetables'),
+              decoration: adminInputDecoration('e.g. Fresh Vegetables'),
             )),
-            const SizedBox(height: 14),
-            _Field(label: 'Subtitle', child: TextFormField(
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(label: 'Subtitle', child: TextFormField(
               controller: _subtitleCtrl,
-              decoration: _dec('e.g. Delivered in 30 minutes'),
+              decoration: adminInputDecoration('e.g. Delivered in 30 minutes'),
             )),
-            const SizedBox(height: 14),
-            _Field(label: 'Link URL', child: TextFormField(
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(label: 'Link URL', child: TextFormField(
               controller: _linkCtrl,
-              decoration: _dec('Opened when the banner is tapped (optional)'),
+              decoration: adminInputDecoration('Opened when the banner is tapped (optional)'),
             )),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Field extends StatelessWidget {
-  final String label;
-  final Widget child;
-  const _Field({required this.label, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk)),
-        const SizedBox(height: 6),
-        child,
-      ],
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorState({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
-              child: const Text('Retry'),
-            ),
+            const SizedBox(height: AdminSpace.xl),
+            AdminFilledButton(label: 'Save Banner', loading: _saving, onPressed: _saving ? null : _save),
           ],
         ),
       ),

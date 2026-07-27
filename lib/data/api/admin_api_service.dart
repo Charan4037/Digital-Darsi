@@ -158,6 +158,53 @@ class AdminApiService {
     return (items: items, meta: meta);
   }
 
+  /// Lightweight vendor list for the product form's vendor picker — no
+  /// product/order/revenue aggregates, so it's cheap to call every time the
+  /// form opens (see AdminVendorsController.Lookup on the backend).
+  /// Pass [categoryId] to narrow to vendors that actually sell in that
+  /// category (or any of its subcategories) — used by the Products list's
+  /// Vendor filter once a Category filter is also active.
+  Future<List<AdminVendorOption>> getVendorOptions({bool activeOnly = true, int? categoryId}) async {
+    final url = '$baseUrl/api/v1/admin/vendors/lookup${_qs({'activeOnly': activeOnly, 'categoryId': categoryId})}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load vendors');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminVendorOption.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminVendor> createVendor({
+    required String name,
+    String? nameTe,
+    required bool active,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/vendors', body: {
+      'name': name,
+      'nameTe': ?nameTe,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to create vendor');
+    final json = _decodeObject(response);
+    return AdminVendor.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminVendor> updateVendor(
+    int id, {
+    required String name,
+    String? nameTe,
+    required bool active,
+  }) async {
+    final response = await _put('$baseUrl/api/v1/admin/vendors/$id', body: {
+      'name': name,
+      'nameTe': nameTe ?? '',
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update vendor');
+    final json = _decodeObject(response);
+    return AdminVendor.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
   Future<AdminVendorDetail> getVendorDetail(int id) async {
     final response = await _get('$baseUrl/api/v1/admin/vendors/$id');
     _throwOnError(response, 'Failed to load vendor');
@@ -180,12 +227,14 @@ class AdminApiService {
     int limit = 20,
     String? search,
     String? filter,
+    int? categoryId,
   }) async {
     final url = '$baseUrl/api/v1/admin/vendors/$vendorId/products${_qs({
       'page': page,
       'limit': limit,
       'search': search,
       'filter': filter,
+      'categoryId': categoryId,
     })}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendor products');
@@ -269,12 +318,16 @@ class AdminApiService {
     int limit = 20,
     String? search,
     String? filter,
+    int? categoryId,
+    String? vendorName,
   }) async {
     final url = '$baseUrl/api/v1/admin/global-products${_qs({
       'page': page,
       'limit': limit,
       'search': search,
       'filter': filter,
+      'categoryId': categoryId,
+      'vendorName': vendorName,
     })}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load products');
@@ -299,6 +352,9 @@ class AdminApiService {
     required bool active,
     String? shortDescription,
     String? description,
+    String? nameTe,
+    String? shortDescriptionTe,
+    String? descriptionTe,
   }) async {
     final response = await _post('$baseUrl/api/v1/admin/global-products', body: {
       'name': name,
@@ -313,6 +369,9 @@ class AdminApiService {
       'active': active,
       'shortDescription': ?shortDescription,
       'description': ?description,
+      'nameTe': ?nameTe,
+      'shortDescriptionTe': ?shortDescriptionTe,
+      'descriptionTe': ?descriptionTe,
     });
     _throwOnError(response, 'Failed to create product');
     final json = _decodeObject(response);
@@ -333,6 +392,9 @@ class AdminApiService {
     required bool active,
     String? shortDescription,
     String? description,
+    String? nameTe,
+    String? shortDescriptionTe,
+    String? descriptionTe,
   }) async {
     final response = await _put('$baseUrl/api/v1/admin/global-products/$id', body: {
       'name': name,
@@ -349,6 +411,11 @@ class AdminApiService {
       // "leave unchanged" (see AdminGlobalProductsController.Update()).
       'shortDescription': shortDescription ?? '',
       'description': description ?? '',
+      // Telugu fields: sending "" (not omitting) means "clear it and fall
+      // back to mirroring the English text" — same semantics as above.
+      'nameTe': nameTe ?? '',
+      'shortDescriptionTe': shortDescriptionTe ?? '',
+      'descriptionTe': descriptionTe ?? '',
     });
     _throwOnError(response, 'Failed to update product');
     final json = _decodeObject(response);
@@ -533,6 +600,8 @@ class AdminApiService {
     String? description,
     required bool active,
     int? parentId,
+    String? nameTe,
+    String? descriptionTe,
   }) async {
     final response = await _post('$baseUrl/api/v1/admin/global-categories', body: {
       'name': name,
@@ -540,6 +609,8 @@ class AdminApiService {
       'description': ?description,
       'active': active,
       'parentId': ?parentId,
+      'nameTe': ?nameTe,
+      'descriptionTe': ?descriptionTe,
     });
     _throwOnError(response, 'Failed to create category');
     final json = _decodeObject(response);
@@ -553,6 +624,8 @@ class AdminApiService {
     String? description,
     required bool active,
     int? parentId,
+    String? nameTe,
+    String? descriptionTe,
   }) async {
     final response = await _put('$baseUrl/api/v1/admin/global-categories/$id', body: {
       'name': name,
@@ -560,6 +633,8 @@ class AdminApiService {
       'description': ?description,
       'active': active,
       'parentId': ?parentId,
+      'nameTe': nameTe ?? '',
+      'descriptionTe': descriptionTe ?? '',
     });
     _throwOnError(response, 'Failed to update category');
     final json = _decodeObject(response);

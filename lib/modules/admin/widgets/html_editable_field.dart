@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../home/screens/home_screen.dart' show kInk, kCardBorder, kEyebrow;
-
-const Color _kAdminPrimary = Color(0xFF4F46E5);
+import '../models/admin_models.dart' show kAdminPrimary;
 
 /// Renders a known, bounded HTML tag set (div/p/ul/li/br/strong/b — the
 /// shape both the scraper and [HtmlEditableField] produce) as styled spans
@@ -191,7 +190,7 @@ class _HtmlEditableFieldState extends State<HtmlEditableField> {
         fillColor: Colors.white,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kCardBorder)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kCardBorder)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _kAdminPrimary, width: 1.5)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kAdminPrimary, width: 1.5)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       );
 
@@ -261,13 +260,13 @@ class _ModeChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: selected ? _kAdminPrimary.withValues(alpha: 0.1) : Colors.transparent,
+          color: selected ? kAdminPrimary.withValues(alpha: 0.1) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: selected ? _kAdminPrimary : kCardBorder),
+          border: Border.all(color: selected ? kAdminPrimary : kCardBorder),
         ),
         child: Text(
           label,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: selected ? _kAdminPrimary : kEyebrow),
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: selected ? kAdminPrimary : kEyebrow),
         ),
       ),
     );

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
+import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../widgets/admin_ui.dart';
+import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_product_form_screen.dart';
+import 'admin_vendors_screen.dart' show showVendorPicker;
 
 class AdminProductsScreen extends StatefulWidget {
   const AdminProductsScreen({super.key});
@@ -24,6 +26,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   String _filter = 'All';
   Timer? _debounce;
 
+  List<AdminCategory> _categories = [];
+  int? _categoryId;
+  String? _categoryName;
+  String? _vendorName;
+
   static const _filterValues = {
     'In Stock': 'inStock',
     'Out of Stock': 'outOfStock',
@@ -35,6 +42,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   void initState() {
     super.initState();
     _load();
+    _api.getCategories().then((v) {
+      if (mounted) setState(() => _categories = v);
+    }).catchError((_) {});
   }
 
   @override
@@ -58,6 +68,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         page: page,
         search: _search.isEmpty ? null : _search,
         filter: _filterValues[_filter],
+        categoryId: _categoryId,
+        vendorName: _vendorName,
       );
       if (!mounted) return;
       setState(() {
@@ -82,6 +94,54 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     _debounce = Timer(const Duration(milliseconds: 400), _load);
   }
 
+  Future<void> _pickCategory() async {
+    final result = await showCategoryPicker(
+      context,
+      categories: _categories,
+      allowTopLevel: false,
+      title: 'Filter by Category',
+    );
+    if (result == null) return;
+    setState(() {
+      _categoryId = result.id;
+      _categoryName = result.name;
+    });
+    _load();
+  }
+
+  void _clearCategory() {
+    setState(() {
+      _categoryId = null;
+      _categoryName = null;
+    });
+    _load();
+  }
+
+  Future<void> _pickVendor() async {
+    // Re-fetch scoped to the active category filter (if any) every time the
+    // picker opens, rather than reusing the unscoped list loaded at startup —
+    // so picking a category first narrows this to vendors that actually sell
+    // in it instead of showing every vendor in the catalog.
+    List<AdminVendorOption> vendors;
+    try {
+      vendors = await _api.getVendorOptions(categoryId: _categoryId);
+    } catch (e) {
+      if (!mounted) return;
+      _snack(e.toString().replaceFirst('Exception: ', ''), color: kDanger);
+      return;
+    }
+    if (!mounted) return;
+    final result = await showVendorPicker(context, vendors: vendors, currentName: _vendorName);
+    if (result == null) return;
+    setState(() => _vendorName = result);
+    _load();
+  }
+
+  void _clearVendor() {
+    setState(() => _vendorName = null);
+    _load();
+  }
+
   void _snack(String msg, {Color color = kAdminPrimary}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
@@ -100,7 +160,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       _snack(next ? '"${product.name}" activated' : '"${product.name}" deactivated');
     } catch (e) {
       if (!mounted) return;
-      _snack(e.toString().replaceFirst('Exception: ', ''), color: const Color(0xFFE85C4B));
+      _snack(e.toString().replaceFirst('Exception: ', ''), color: kDanger);
     }
   }
 
@@ -118,32 +178,23 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   }
 
   void _deleteProduct(AdminProduct product) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Remove Product', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: Text('Remove "${product.name}" from the platform?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE85C4B), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+    final confirmed = await showAdminConfirmDialog(
+      context,
+      title: 'Remove Product',
+      message: 'Remove "${product.name}" from the platform?',
+      confirmLabel: 'Remove',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     try {
       await _api.deleteProduct(product.id);
       if (!mounted) return;
       setState(() => _products.removeWhere((p) => p.id == product.id));
-      _snack('Product removed', color: const Color(0xFFE85C4B));
+      _snack('Product removed', color: kDanger);
     } catch (e) {
       if (!mounted) return;
-      _snack(e.toString().replaceFirst('Exception: ', ''), color: const Color(0xFFE85C4B));
+      _snack(e.toString().replaceFirst('Exception: ', ''), color: kDanger);
     }
   }
 
@@ -151,16 +202,13 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        title: const Text('All Products', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk)),
+      appBar: adminAppBar(
+        'All Products',
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.only(right: AdminSpace.lg),
             child: Center(
-              child: Text('${_meta.total} total', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kAdminPrimary)),
+              child: Text('${_meta.total} total', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary)),
             ),
           ),
         ],
@@ -169,49 +217,44 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         children: [
           Container(
             color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(AdminSpace.lg, 0, AdminSpace.lg, AdminSpace.md),
             child: Column(
               children: [
-                Container(
-                  height: 44,
-                  decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(12), border: Border.all(color: kCardBorder)),
-                  child: TextField(
-                    onChanged: _onSearchChanged,
-                    style: const TextStyle(fontSize: 14, color: kInk),
-                    decoration: const InputDecoration(
-                      hintText: 'Search products, vendor or SKU…',
-                      hintStyle: TextStyle(fontSize: 13, color: kEyebrow),
-                      prefixIcon: Icon(Icons.search_rounded, color: kEyebrow, size: 20),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 12),
-                    ),
+                AdminSearchField(hint: 'Search products, vendor or SKU…', onChanged: _onSearchChanged),
+                const SizedBox(height: AdminSpace.sm),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AdminFilterChips(
+                    options: const ['All', 'In Stock', 'Out of Stock', 'Active', 'Inactive'],
+                    selected: _filter,
+                    onSelect: (f) {
+                      setState(() => _filter = f);
+                      _load();
+                    },
                   ),
                 ),
-                const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                const SizedBox(height: AdminSpace.sm),
+                Align(
+                  alignment: Alignment.centerLeft,
                   child: Row(
-                    children: ['All', 'In Stock', 'Out of Stock', 'Active', 'Inactive'].map((f) {
-                      final selected = _filter == f;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() => _filter = f);
-                            _load();
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: selected ? kAdminPrimary : kPillBg,
-                              borderRadius: BorderRadius.circular(20),
-                              border: selected ? null : Border.all(color: kCardBorder),
-                            ),
-                            child: Text(f, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? Colors.white : kMuted)),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AdminFilterPickerChip(
+                        icon: Icons.category_outlined,
+                        placeholder: 'Category',
+                        value: _categoryName,
+                        onTap: _pickCategory,
+                        onClear: _clearCategory,
+                      ),
+                      const SizedBox(width: 8),
+                      AdminFilterPickerChip(
+                        icon: Icons.storefront_outlined,
+                        placeholder: 'Vendor',
+                        value: _vendorName,
+                        onTap: _pickVendor,
+                        onClear: _clearVendor,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -221,18 +264,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
                 : _error != null
-                    ? _ErrorState(message: _error!, onRetry: _load)
+                    ? AdminErrorState(message: _error!, onRetry: _load)
                     : _products.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.inventory_2_rounded, size: 56, color: kEyebrow.withValues(alpha: 0.4)),
-                                const SizedBox(height: 12),
-                                const Text('No products found', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kMuted)),
-                              ],
-                            ),
-                          )
+                        ? const AdminEmptyState(icon: Icons.inventory_2_outlined, title: 'No products found')
                         : RefreshIndicator(
                             color: kAdminPrimary,
                             onRefresh: _load,
@@ -246,9 +280,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                                 return false;
                               },
                               child: ListView.separated(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
                                 itemCount: _products.length + (_loadingMore ? 1 : 0),
-                                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                                separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                                 itemBuilder: (ctx, i) {
                                   if (i >= _products.length) {
                                     return const Padding(
@@ -274,6 +308,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         onPressed: () => _openProductForm(),
         backgroundColor: kAdminPrimary,
         foregroundColor: Colors.white,
+        elevation: 2,
         icon: const Icon(Icons.add_rounded),
         label: const Text('Add Product', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
@@ -291,14 +326,13 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final discount = product.discountPercent;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kCardBorder)),
+    return AdminCard(
+      onTap: onEdit,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _ProductThumb(imageUrl: product.imageUrl, size: 72),
-          const SizedBox(width: 12),
+          AdminThumb(url: product.imageUrl, size: 68, fallbackIcon: Icons.inventory_2_rounded),
+          const SizedBox(width: AdminSpace.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,158 +341,47 @@ class _ProductCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(product.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kInk), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      child: Text(product.name, style: AdminText.title, maxLines: 2, overflow: TextOverflow.ellipsis),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: product.inStock ? const Color(0xFF10B981).withValues(alpha: 0.1) : const Color(0xFFE85C4B).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(product.inStock ? 'In Stock' : 'Out', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: product.inStock ? const Color(0xFF10B981) : const Color(0xFFE85C4B))),
+                    const SizedBox(width: 6),
+                    Transform.scale(
+                      scale: 0.78,
+                      child: Switch.adaptive(value: product.active, activeThumbColor: kAdminPrimary, onChanged: (_) => onToggle()),
                     ),
                   ],
                 ),
-                const SizedBox(height: 3),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(color: kAdminPrimary.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.storefront_rounded, size: 10, color: kAdminPrimary),
-                      const SizedBox(width: 3),
-                      Text(product.vendorName, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: kAdminPrimary), overflow: TextOverflow.ellipsis),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    Text('₹${product.effectivePrice.toStringAsFixed(0)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: kInk)),
-                    if (discount > 0) ...[
-                      const SizedBox(width: 5),
-                      Text('₹${product.price.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11, color: kEyebrow, decoration: TextDecoration.lineThrough)),
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(4)),
-                        child: Text('$discount% off', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF10B981))),
-                      ),
-                    ],
-                    if (product.variantCount > 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(6), border: Border.all(color: kCardBorder)),
-                        child: Text('${product.variantCount} variants', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: kMuted)),
-                      ),
-                    ],
-                  ],
+                const SizedBox(height: 2),
+                Text(
+                  '${product.sku} · ${product.vendorName}',
+                  style: AdminText.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 8),
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: onToggle,
-                        icon: Icon(product.active ? Icons.visibility_off_rounded : Icons.visibility_rounded, size: 13),
-                        label: Text(product.active ? 'Deactivate' : 'Activate', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: product.active ? kEyebrow : kAdminPrimary,
-                          side: BorderSide(color: product.active ? kCardBorder : kAdminPrimary),
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      onPressed: onEdit,
-                      icon: const Icon(Icons.edit_rounded, size: 13),
-                      label: const Text('Edit', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: kAdminPrimary,
-                        side: const BorderSide(color: kAdminPrimary),
-                        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      onPressed: onDelete,
-                      icon: const Icon(Icons.delete_outline_rounded, size: 13),
-                      label: const Text('Remove', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFE85C4B),
-                        side: const BorderSide(color: Color(0xFFE85C4B)),
-                        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
+                    Text('₹${product.effectivePrice.toStringAsFixed(0)}', style: AdminText.price),
+                    if (discount > 0) ...[
+                      Text('₹${product.price.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11.5, color: kEyebrow, decoration: TextDecoration.lineThrough)),
+                      StatusPill(label: '$discount% off', color: kSuccess, dense: true),
+                    ],
+                    StatusPill(label: product.inStock ? 'In stock' : 'Out of stock', color: product.inStock ? kSuccess : kDanger, dense: true),
+                    if (product.variantCount > 0)
+                      Text('${product.variantCount} variants', style: AdminText.caption),
                   ],
                 ),
               ],
             ),
           ),
+          Column(
+            children: [
+              AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
+            ],
+          ),
         ],
-      ),
-    );
-  }
-}
-
-class _ProductThumb extends StatelessWidget {
-  final String? imageUrl;
-  final double size;
-  const _ProductThumb({required this.imageUrl, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(12), border: Border.all(color: kCardBorder)),
-      clipBehavior: Clip.antiAlias,
-      alignment: Alignment.center,
-      child: (imageUrl == null || imageUrl!.isEmpty)
-          ? Icon(Icons.inventory_2_rounded, size: size * 0.42, color: kEyebrow)
-          : Image.network(
-              imageUrl!,
-              fit: BoxFit.cover,
-              loadingBuilder: (ctx, child, progress) => progress == null
-                  ? child
-                  : Icon(Icons.inventory_2_rounded, size: size * 0.42, color: kEyebrow),
-              errorBuilder: (ctx, error, stack) => Icon(Icons.broken_image_rounded, size: size * 0.42, color: kEyebrow),
-            ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorState({required this.message, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFE85C4B)),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: kMuted)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(backgroundColor: kAdminPrimary, foregroundColor: Colors.white),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
       ),
     );
   }
