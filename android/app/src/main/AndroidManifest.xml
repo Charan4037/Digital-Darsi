@@ -4,6 +4,8 @@
          The app must also call permission_handler / FCM requestPermission()
          at runtime to actually be granted. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Required to save files to public Downloads folder on Android 11+ -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <application
         android:label="Digital Darsi"
         android:name="${applicationName}"

@@ -835,3 +835,152 @@ class AdminCategory {
         descriptionTe: json['descriptionTe'] as String?,
       );
 }
+
+// ─── RBAC (Roles & Permissions) ─────────────────────────────────────────
+
+/// A staff role (Super Admin / Admin / Data Evaluator, or any custom role
+/// created via the Roles screen) — backend `RoleDto`.
+class AdminRole {
+  final int id;
+  final String name;
+  final String slug;
+  final String? description;
+  final bool isSystem;
+  final bool isActive;
+  final int adminUserCount;
+
+  const AdminRole({
+    required this.id,
+    required this.name,
+    required this.slug,
+    this.description,
+    required this.isSystem,
+    required this.isActive,
+    required this.adminUserCount,
+  });
+
+  factory AdminRole.fromJson(Map<String, dynamic> json) => AdminRole(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        slug: json['slug'] as String? ?? '',
+        description: json['description'] as String?,
+        isSystem: json['isSystem'] as bool? ?? false,
+        isActive: json['isActive'] as bool? ?? true,
+        adminUserCount: _numToInt(json['adminUserCount']),
+      );
+}
+
+/// One entry in the master feature catalog (backend `PermissionDto`) —
+/// developer-owned, not user-editable; roles configure grants against it.
+class AdminPermission {
+  final String featureKey;
+  final String label;
+  final String section;
+
+  const AdminPermission({required this.featureKey, required this.label, required this.section});
+
+  factory AdminPermission.fromJson(Map<String, dynamic> json) => AdminPermission(
+        featureKey: json['featureKey'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        section: json['section'] as String? ?? '',
+      );
+}
+
+/// One row in the permission matrix — mutable so the Role form can toggle
+/// Read/Write in place (backend `PermissionGrantDto`).
+class AdminPermissionGrant {
+  final String featureKey;
+  final String label;
+  final String section;
+  bool canRead;
+  bool canWrite;
+
+  AdminPermissionGrant({
+    required this.featureKey,
+    required this.label,
+    required this.section,
+    required this.canRead,
+    required this.canWrite,
+  });
+
+  factory AdminPermissionGrant.fromJson(Map<String, dynamic> json) => AdminPermissionGrant(
+        featureKey: json['featureKey'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        section: json['section'] as String? ?? '',
+        canRead: json['canRead'] as bool? ?? false,
+        canWrite: json['canWrite'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'featureKey': featureKey,
+        'canRead': canRead,
+        'canWrite': canWrite,
+      };
+}
+
+/// Full role detail including its complete permission matrix (backend
+/// `RoleDetailDto`) — every catalog feature is present even when ungranted.
+class AdminRoleDetail {
+  final int id;
+  final String name;
+  final String slug;
+  final String? description;
+  final bool isSystem;
+  final bool isActive;
+  final List<AdminPermissionGrant> permissions;
+
+  const AdminRoleDetail({
+    required this.id,
+    required this.name,
+    required this.slug,
+    this.description,
+    required this.isSystem,
+    required this.isActive,
+    required this.permissions,
+  });
+
+  factory AdminRoleDetail.fromJson(Map<String, dynamic> json) => AdminRoleDetail(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        slug: json['slug'] as String? ?? '',
+        description: json['description'] as String?,
+        isSystem: json['isSystem'] as bool? ?? false,
+        isActive: json['isActive'] as bool? ?? true,
+        permissions: (json['permissions'] as List<dynamic>? ?? const [])
+            .map((e) => AdminPermissionGrant.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+/// A staff member — a customer with a `customer_admins` row + role (backend
+/// `AdminUserDto`). Not a separate account type; any customer can be
+/// promoted/demoted.
+class AdminUser {
+  final int customerId;
+  final String name;
+  final String email;
+  final String phone;
+  int roleId;
+  String roleName;
+  String roleSlug;
+
+  AdminUser({
+    required this.customerId,
+    required this.name,
+    required this.email,
+    required this.phone,
+    required this.roleId,
+    required this.roleName,
+    required this.roleSlug,
+  });
+
+  factory AdminUser.fromJson(Map<String, dynamic> json) => AdminUser(
+        customerId: _numToInt(json['customerId']),
+        name: json['name'] as String? ?? '',
+        email: json['email'] as String? ?? '',
+        phone: json['phone'] as String? ?? '',
+        roleId: _numToInt(json['roleId']),
+        roleName: json['roleName'] as String? ?? '',
+        roleSlug: json['roleSlug'] as String? ?? '',
+      );
+}

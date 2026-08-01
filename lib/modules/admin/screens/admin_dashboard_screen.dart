@@ -7,6 +7,7 @@ import 'admin_banners_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
+import 'admin_roles_screen.dart';
 import 'admin_transactions_screen.dart';
 import 'admin_vendor_detail_screen.dart';
 
@@ -23,6 +24,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   AdminDashboardData? _data;
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
+
+  // Fail-closed: only shows the "Roles & Access" tile once the server
+  // confirms this admin can read roles_admins — never assume access while
+  // the permissions call is in flight or if it errors out.
+  bool _canManageRoles = false;
 
   @override
   void initState() {
@@ -34,6 +41,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final data = await _api.getDashboard();
@@ -45,9 +53,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
+    }
+
+    try {
+      final permissions = await _api.getMyPermissions();
+      if (!mounted) return;
+      setState(() => _canManageRoles = permissions['roles_admins']?.canRead ?? false);
+    } catch (_) {
+      // UI convenience only — leave the tile hidden on failure rather than
+      // surfacing an error for a non-critical quick-action visibility check.
     }
   }
 
@@ -58,7 +76,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-            : _error != null
+            : _accessDenied
+                ? AdminAccessDeniedState(onRefresh: _load)
+                : _error != null
                 ? AdminErrorState(message: _error!, onRetry: _load)
                 : _buildContent(_data!),
       ),
@@ -276,6 +296,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
       _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: kSuccess, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
       _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
+      if (_canManageRoles)
+        _ActionData(icon: Icons.admin_panel_settings_rounded, label: 'Roles & Access', color: const Color(0xFF6B3550), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRolesScreen()))),
     ];
 
     return AdminCard(

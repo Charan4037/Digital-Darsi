@@ -1,7 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'dart:io' show Platform, File, Directory;
+import 'dart:convert';
+import 'package:path_provider/path_provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../../data/api/api_service.dart';
+import '../../../data/api/auth_storage.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
@@ -25,6 +31,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _loadingItems = false;
   bool _canceling    = false;
   bool _hasRated     = false;
+  bool _downloadingInvoice = false;
   Map<int, int> _productRatings = {};
   Map<String, dynamic>? _refund;
 
@@ -173,6 +180,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _sectionTitle('Order Summary'),
             const SizedBox(height: 8),
             _summaryCard(),
+            if (_order.orderId != null) ...[
+              const SizedBox(height: 12),
+              _ActionButton(
+                label: 'Download Invoice',
+                icon: Icons.file_download_outlined,
+                color: AppColors.primaryColor,
+                loading: _downloadingInvoice,
+                onTap: _downloadInvoice,
+              ),
+            ],
             if (_isCompleted && _order.items.isNotEmpty && !_loadingItems &&
                 _productRatings.isEmpty && !_hasRated) ...[
               const SizedBox(height: 20),
@@ -246,6 +263,183 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool get _isRefundable {
     final s = _order.status.toLowerCase();
     return s == 'completed' || s == 'complete' || s == 'delivered' || s == 'processing';
+  }
+
+  Future<void> _downloadInvoice() async {
+    if (_order.orderId == null) return;
+
+    setState(() => _downloadingInvoice = true);
+    try {
+      final url = '${ApiService.baseUrl}/api/shop/customer-orders/${_order.orderId}/invoice';
+      final token = await AuthStorage.instance.getAccessToken();
+
+      if (token == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Not authenticated. Please log in again.'),
+            backgroundColor: AppColors.errorColor,
+          ),
+        );
+        return;
+      }
+
+      print('[Invoice Download] Fetching from: $url');
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+
+      print('[Invoice Download] Response status: ${response.statusCode}');
+      print('[Invoice Download] Response size: ${response.bodyBytes.length} bytes');
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        // Request permission for public Downloads folder
+        PermissionStatus status = await Permission.manageExternalStorage.request();
+        print('[Invoice Download] Permission status: $status');
+
+        Directory? saveDir;
+        String dirPath = '';
+
+        if (status.isDenied) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('⚠ Storage permission denied. Cannot save to Downloads.'),
+                backgroundColor: AppColors.errorColor,
+                duration: Duration(seconds: 5),
+              ),
+            );
+          }
+          return;
+        }
+
+        // Use public Downloads folder
+        if (Platform.isAndroid) {
+          saveDir = await getExternalStorageDirectory();
+          if (saveDir != null) {
+            // Navigate to public Download directory
+            dirPath = saveDir.path.replaceAll('/Android/data/com.digitaldarsi.digital_darsi_app/files', '/Download');
+            print('[Invoice Download] Using public Downloads: $dirPath');
+          }
+        } else {
+          saveDir = await getDownloadsDirectory();
+          dirPath = saveDir?.path ?? '';
+          print('[Invoice Download] Using Downloads: $dirPath');
+        }
+
+        if (dirPath.isEmpty) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('⚠ Could not access Downloads folder'),
+                backgroundColor: AppColors.errorColor,
+              ),
+            );
+          }
+          return;
+        }
+
+        final fileName = 'invoice_order_${_order.orderId}.pdf';
+        final filePath = '$dirPath/$fileName';
+
+        print('[Invoice Download] Directory path: $dirPath');
+        print('[Invoice Download] Full file path: $filePath');
+
+        // Ensure directory exists
+        final dir = Directory(dirPath);
+        print('[Invoice Download] Directory exists: ${dir.existsSync()}');
+
+        if (!dir.existsSync()) {
+          print('[Invoice Download] Creating directory: $dirPath');
+          try {
+            await dir.create(recursive: true);
+            print('[Invoice Download] Directory created successfully');
+          } catch (e) {
+            print('[Invoice Download] Failed to create directory: $e');
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('⚠ Failed to create Downloads folder: $e'),
+                  backgroundColor: AppColors.errorColor,
+                ),
+              );
+            }
+            return;
+          }
+        }
+
+        final file = File(filePath);
+        print('[Invoice Download] Saving to: $filePath');
+        try {
+          await file.writeAsBytes(response.bodyBytes);
+          final savedFile = File(filePath);
+          final size = await savedFile.length();
+          print('[Invoice Download] File saved successfully, size: $size bytes');
+          print('[Invoice Download] File exists after save: ${savedFile.existsSync()}');
+          print('[Invoice Download] File absolute path: ${savedFile.absolute.path}');
+        } catch (e) {
+          print('[Invoice Download] Failed to write file: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('⚠ Failed to save file: $e'),
+                backgroundColor: AppColors.errorColor,
+              ),
+            );
+          }
+          return;
+        }
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✓ Downloaded: $fileName'),
+              backgroundColor: AppColors.successColor,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+      } else {
+        String errorMessage = 'Unknown error';
+        try {
+          if (response.body.isNotEmpty) {
+            final errorJson = jsonDecode(response.body) as Map<String, dynamic>;
+            errorMessage = errorJson['message'] ?? errorJson['error'] ?? response.body;
+          } else {
+            errorMessage = 'Server returned empty response';
+          }
+        } catch (e) {
+          errorMessage = response.body.isNotEmpty ? response.body : 'Empty response from server';
+        }
+
+        print('[Invoice Download] Error: $errorMessage');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('⚠ Failed: $errorMessage'),
+              backgroundColor: AppColors.errorColor,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        }
+      }
+    } catch (e, st) {
+      print('[Invoice Download] Exception: $e');
+      print('[Invoice Download] Stack trace: $st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: AppColors.errorColor,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingInvoice = false);
+    }
   }
 
   Future<void> _cancelOrder() async {

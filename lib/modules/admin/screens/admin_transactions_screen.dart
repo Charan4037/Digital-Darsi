@@ -19,6 +19,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  bool _accessDenied = false;
 
   @override
   void initState() {
@@ -33,6 +34,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
       } else {
         _loading = true;
         _error = null;
+        _accessDenied = false;
       }
     });
     try {
@@ -49,6 +51,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
         _loadingMore = false;
@@ -69,7 +72,9 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
       appBar: adminAppBar('Transactions'),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-          : _error != null
+          : _accessDenied
+              ? AdminAccessDeniedState(onRefresh: _load)
+              : _error != null
               ? AdminErrorState(message: _error!, onRetry: _load)
               : RefreshIndicator(
                   color: kAdminPrimary,

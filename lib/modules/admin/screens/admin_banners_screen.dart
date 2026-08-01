@@ -22,12 +22,20 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
   List<AdminBanner> _all = [];
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
+
+  // Fail-closed: Add/Edit/Delete/Reorder affordances stay hidden until the
+  // server confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: _siteKeys.length, vsync: this);
     _load();
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['banners']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   @override
@@ -40,6 +48,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final banners = await _api.getBanners();
@@ -51,6 +60,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -145,7 +155,9 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-          : _error != null
+          : _accessDenied
+              ? AdminAccessDeniedState(onRefresh: _load)
+              : _error != null
               ? AdminErrorState(message: _error!, onRetry: _load)
               : TabBarView(
                   controller: _tabController,
@@ -172,6 +184,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
                                 final banner = list[i];
                                 return _BannerCard(
                                   banner: banner,
+                                  canWrite: _canWrite,
                                   canMoveUp: i != 0,
                                   canMoveDown: i != list.length - 1,
                                   onMoveUp: () => _move(siteKey, i, -1),
@@ -184,19 +197,22 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
                     );
                   }).toList(),
                 ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openAddEdit(siteKey: _siteKeys[_tabController.index]),
-        backgroundColor: kAdminPrimary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add Banner', style: TextStyle(fontWeight: FontWeight.w700)),
-      ),
+      floatingActionButton: !_canWrite
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openAddEdit(siteKey: _siteKeys[_tabController.index]),
+              backgroundColor: kAdminPrimary,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add Banner', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
     );
   }
 }
 
 class _BannerCard extends StatelessWidget {
   final AdminBanner banner;
+  final bool canWrite;
   final bool canMoveUp;
   final bool canMoveDown;
   final VoidCallback onMoveUp;
@@ -205,6 +221,7 @@ class _BannerCard extends StatelessWidget {
   final VoidCallback onDelete;
   const _BannerCard({
     required this.banner,
+    required this.canWrite,
     required this.canMoveUp,
     required this.canMoveDown,
     required this.onMoveUp,
@@ -244,15 +261,16 @@ class _BannerCard extends StatelessWidget {
                   Text(banner.subtitle!, style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ],
                 const SizedBox(height: 4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AdminIconAction(icon: Icons.arrow_upward_rounded, color: canMoveUp ? kEyebrow : kEyebrow.withValues(alpha: 0.3), onTap: canMoveUp ? onMoveUp : null),
-                    AdminIconAction(icon: Icons.arrow_downward_rounded, color: canMoveDown ? kEyebrow : kEyebrow.withValues(alpha: 0.3), onTap: canMoveDown ? onMoveDown : null),
-                    AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
-                    AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
-                  ],
-                ),
+                if (canWrite)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AdminIconAction(icon: Icons.arrow_upward_rounded, color: canMoveUp ? kEyebrow : kEyebrow.withValues(alpha: 0.3), onTap: canMoveUp ? onMoveUp : null),
+                      AdminIconAction(icon: Icons.arrow_downward_rounded, color: canMoveDown ? kEyebrow : kEyebrow.withValues(alpha: 0.3), onTap: canMoveDown ? onMoveDown : null),
+                      AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
+                      AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -283,6 +301,10 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
   bool _saving = false;
   String? _saveError;
 
+  // Fail-closed: every write control stays disabled/hidden until the server
+  // confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
+
   @override
   void initState() {
     super.initState();
@@ -291,6 +313,9 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
     _subtitleCtrl = TextEditingController(text: b?.subtitle ?? '');
     _linkCtrl = TextEditingController(text: b?.linkUrl ?? '');
     _siteKey = b?.siteKey ?? widget.siteKey;
+    _api.getMyPermissions().then((p) {
+      if (mounted) setState(() => _canWrite = p['banners']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   @override
@@ -370,12 +395,13 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
       appBar: adminAppBar(
         isEdit ? 'Edit Banner' : 'Add Banner',
         actions: [
-          TextButton(
-            onPressed: _saving ? null : _save,
-            child: _saving
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary))
-                : const Text('Save', style: TextStyle(color: kAdminPrimary, fontWeight: FontWeight.w800, fontSize: 15)),
-          ),
+          if (_canWrite)
+            TextButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary))
+                  : const Text('Save', style: TextStyle(color: kAdminPrimary, fontWeight: FontWeight.w800, fontSize: 15)),
+            ),
         ],
       ),
       body: Form(
@@ -383,6 +409,25 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AdminSpace.lg),
           children: [
+            if (!_canWrite) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_outlined, size: 16, color: kAdminPrimary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'You have view-only access to Banners.',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kAdminPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AdminSpace.md),
+            ],
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
@@ -397,7 +442,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
             AdminFieldLabel(
               label: 'Banner Image *  (recommended 1200×450)',
               child: InkWell(
-                onTap: _pickImage,
+                onTap: !_canWrite ? null : _pickImage,
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   height: 140,
@@ -432,26 +477,30 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
                 items: kBannerSiteKeys.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: (v) => setState(() => _siteKey = v ?? _siteKey),
+                onChanged: !_canWrite ? null : (v) => setState(() => _siteKey = v ?? _siteKey),
               ),
             ),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(label: 'Title', child: TextFormField(
               controller: _titleCtrl,
+              enabled: _canWrite,
               decoration: adminInputDecoration('e.g. Fresh Vegetables'),
             )),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(label: 'Subtitle', child: TextFormField(
               controller: _subtitleCtrl,
+              enabled: _canWrite,
               decoration: adminInputDecoration('e.g. Delivered in 30 minutes'),
             )),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(label: 'Link URL', child: TextFormField(
               controller: _linkCtrl,
+              enabled: _canWrite,
               decoration: adminInputDecoration('Opened when the banner is tapped (optional)'),
             )),
             const SizedBox(height: AdminSpace.xl),
-            AdminFilledButton(label: 'Save Banner', loading: _saving, onPressed: _saving ? null : _save),
+            if (_canWrite)
+              AdminFilledButton(label: 'Save Banner', loading: _saving, onPressed: _saving ? null : _save),
           ],
         ),
       ),

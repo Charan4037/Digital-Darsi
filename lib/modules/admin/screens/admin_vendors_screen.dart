@@ -172,9 +172,14 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  bool _accessDenied = false;
   String _search = '';
   String _filter = 'All';
   Timer? _debounce;
+
+  // Fail-closed: Add/Edit affordances stay hidden until the server confirms
+  // write access — same convention used across the admin module.
+  bool _canWrite = false;
 
   static const _filterValues = {'Active': 'active', 'Inactive': 'inactive'};
 
@@ -186,6 +191,9 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
     // dedicated to it — best-effort, ignore failure.
     _api.getDashboard().then((d) {
       if (mounted) setState(() => _stats = d.stats);
+    }).catchError((_) {});
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['vendors']?.canWrite ?? false);
     }).catchError((_) {});
   }
 
@@ -202,6 +210,7 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
       } else {
         _loading = true;
         _error = null;
+        _accessDenied = false;
       }
     });
     try {
@@ -221,6 +230,7 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
         _loadingMore = false;
@@ -310,7 +320,9 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-                : _error != null
+                : _accessDenied
+                    ? AdminAccessDeniedState(onRefresh: _load)
+                    : _error != null
                     ? AdminErrorState(message: _error!, onRetry: _load)
                     : _vendors.isEmpty
                         ? const AdminEmptyState(icon: Icons.storefront_outlined, title: 'No vendors found')
@@ -339,6 +351,7 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                                   }
                                   return _VendorCard(
                                     vendor: _vendors[i],
+                                    canWrite: _canWrite,
                                     onTap: () => Navigator.of(context, rootNavigator: true).push(
                                       MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: _vendors[i].id)),
                                     ),
@@ -352,24 +365,27 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openVendorForm(),
-        backgroundColor: kAdminPrimary,
-        foregroundColor: Colors.white,
-        elevation: 2,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add Vendor', style: TextStyle(fontWeight: FontWeight.w700)),
-      ),
+      floatingActionButton: !_canWrite
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openVendorForm(),
+              backgroundColor: kAdminPrimary,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add Vendor', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
     );
   }
 }
 
 class _VendorCard extends StatelessWidget {
   final AdminVendor vendor;
+  final bool canWrite;
   final VoidCallback onTap;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
-  const _VendorCard({required this.vendor, required this.onTap, required this.onToggle, required this.onEdit});
+  const _VendorCard({required this.vendor, required this.canWrite, required this.onTap, required this.onToggle, required this.onEdit});
 
   String _fmt(double v) {
     if (v >= 100000) return '₹${(v / 100000).toStringAsFixed(1)}L';
@@ -399,7 +415,11 @@ class _VendorCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Transform.scale(
                       scale: 0.78,
-                      child: Switch.adaptive(value: vendor.active, activeThumbColor: kAdminPrimary, onChanged: (_) => onToggle()),
+                      child: Switch.adaptive(
+                        value: vendor.active,
+                        activeThumbColor: kAdminPrimary,
+                        onChanged: canWrite ? (_) => onToggle() : null,
+                      ),
                     ),
                   ],
                 ),
@@ -422,11 +442,12 @@ class _VendorCard extends StatelessWidget {
               ],
             ),
           ),
-          Column(
-            children: [
-              AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
-            ],
-          ),
+          if (canWrite)
+            Column(
+              children: [
+                AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
+              ],
+            ),
         ],
       ),
     );
@@ -456,6 +477,10 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
   bool _saving = false;
   String? _saveError;
 
+  // Fail-closed: every write control stays disabled/hidden until the server
+  // confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
+
   @override
   void initState() {
     super.initState();
@@ -465,6 +490,9 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
     _localeTabController = TabController(length: 2, vsync: this)
       ..addListener(() => setState(() {}));
     _active = v?.active ?? true;
+    _api.getMyPermissions().then((p) {
+      if (mounted) setState(() => _canWrite = p['vendors']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   @override
@@ -514,6 +542,25 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
           children: [
+            if (!_canWrite) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_outlined, size: 16, color: kAdminPrimary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'You have view-only access to Vendors.',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kAdminPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
@@ -545,6 +592,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                 label: 'Vendor Name *',
                 child: TextFormField(
                   controller: _nameCtrl,
+                  enabled: _canWrite,
                   decoration: adminInputDecoration('e.g. Sri Lakshmi Store'),
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
                 ),
@@ -571,6 +619,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                 label: 'Vendor Name (Telugu)',
                 child: TextFormField(
                   controller: _nameTeCtrl,
+                  enabled: _canWrite,
                   decoration: adminInputDecoration('తెలుగులో విక్రేత పేరు'),
                 ),
               ),
@@ -582,23 +631,25 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Active', style: AdminText.title),
-                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: (v) => setState(() => _active = v)),
+                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: !_canWrite ? null : (v) => setState(() => _active = v)),
                 ],
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: AdminFilledButton(
-            label: isEdit ? 'Save Changes' : 'Add Vendor',
-            onPressed: _save,
-            loading: _saving,
-          ),
-        ),
-      ),
+      bottomNavigationBar: !_canWrite
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: AdminFilledButton(
+                  label: isEdit ? 'Save Changes' : 'Add Vendor',
+                  onPressed: _save,
+                  loading: _saving,
+                ),
+              ),
+            ),
     );
   }
 }

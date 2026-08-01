@@ -22,6 +22,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  bool _accessDenied = false;
   String _search = '';
   String _filter = 'All';
   Timer? _debounce;
@@ -30,6 +31,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   int? _categoryId;
   String? _categoryName;
   String? _vendorName;
+
+  // Fail-closed: Add/Edit/Delete affordances stay hidden until the server
+  // confirms write access — same convention as the dashboard's Roles tile
+  // and the product form screen. The backend remains the sole enforcer.
+  bool _canWrite = false;
 
   static const _filterValues = {
     'In Stock': 'inStock',
@@ -44,6 +50,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     _load();
     _api.getCategories().then((v) {
       if (mounted) setState(() => _categories = v);
+    }).catchError((_) {});
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['global_products']?.canWrite ?? false);
     }).catchError((_) {});
   }
 
@@ -60,6 +69,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       } else {
         _loading = true;
         _error = null;
+        _accessDenied = false;
       }
     });
     try {
@@ -81,6 +91,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
         _loadingMore = false;
@@ -263,7 +274,9 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-                : _error != null
+                : _accessDenied
+                    ? AdminAccessDeniedState(onRefresh: _load)
+                    : _error != null
                     ? AdminErrorState(message: _error!, onRetry: _load)
                     : _products.isEmpty
                         ? const AdminEmptyState(icon: Icons.inventory_2_outlined, title: 'No products found')
@@ -293,6 +306,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                                   final p = _products[i];
                                   return _ProductCard(
                                     product: p,
+                                    canWrite: _canWrite,
                                     onToggle: () => _toggleActive(p),
                                     onEdit: () => _openProductForm(product: p),
                                     onDelete: () => _deleteProduct(p),
@@ -304,24 +318,27 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openProductForm(),
-        backgroundColor: kAdminPrimary,
-        foregroundColor: Colors.white,
-        elevation: 2,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add Product', style: TextStyle(fontWeight: FontWeight.w700)),
-      ),
+      floatingActionButton: !_canWrite
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openProductForm(),
+              backgroundColor: kAdminPrimary,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add Product', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
     );
   }
 }
 
 class _ProductCard extends StatelessWidget {
   final AdminProduct product;
+  final bool canWrite;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
-  const _ProductCard({required this.product, required this.onToggle, required this.onEdit, required this.onDelete});
+  const _ProductCard({required this.product, required this.canWrite, required this.onToggle, required this.onEdit, required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -346,7 +363,11 @@ class _ProductCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Transform.scale(
                       scale: 0.78,
-                      child: Switch.adaptive(value: product.active, activeThumbColor: kAdminPrimary, onChanged: (_) => onToggle()),
+                      child: Switch.adaptive(
+                        value: product.active,
+                        activeThumbColor: kAdminPrimary,
+                        onChanged: canWrite ? (_) => onToggle() : null,
+                      ),
                     ),
                   ],
                 ),
@@ -376,11 +397,12 @@ class _ProductCard extends StatelessWidget {
               ],
             ),
           ),
-          Column(
-            children: [
-              AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
-            ],
-          ),
+          if (canWrite)
+            Column(
+              children: [
+                AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
+              ],
+            ),
         ],
       ),
     );

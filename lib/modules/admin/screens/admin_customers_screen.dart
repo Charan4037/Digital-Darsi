@@ -19,9 +19,14 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  bool _accessDenied = false;
   String _search = '';
   String _filter = 'All';
   Timer? _debounce;
+
+  // Fail-closed: the suspend/activate toggle stays disabled until the server
+  // confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
 
   static const _filterValues = {'Active': 'active', 'Inactive': 'inactive'};
 
@@ -29,6 +34,9 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
   void initState() {
     super.initState();
     _load();
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['customers']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   @override
@@ -44,6 +52,7 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
       } else {
         _loading = true;
         _error = null;
+        _accessDenied = false;
       }
     });
     try {
@@ -63,6 +72,7 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
         _loadingMore = false;
@@ -145,7 +155,9 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-                : _error != null
+                : _accessDenied
+                    ? AdminAccessDeniedState(onRefresh: _load)
+                    : _error != null
                     ? AdminErrorState(message: _error!, onRetry: _load)
                     : _customers.isEmpty
                         ? const AdminEmptyState(icon: Icons.people_outline_rounded, title: 'No customers found')
@@ -173,7 +185,7 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
                                     );
                                   }
                                   final c = _customers[i];
-                                  return _CustomerCard(customer: c, onToggle: () => _toggleActive(c), fmt: _fmt);
+                                  return _CustomerCard(customer: c, canWrite: _canWrite, onToggle: () => _toggleActive(c), fmt: _fmt);
                                 },
                               ),
                             ),
@@ -187,9 +199,10 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
 
 class _CustomerCard extends StatelessWidget {
   final AdminCustomer customer;
+  final bool canWrite;
   final VoidCallback onToggle;
   final String Function(double) fmt;
-  const _CustomerCard({required this.customer, required this.onToggle, required this.fmt});
+  const _CustomerCard({required this.customer, required this.canWrite, required this.onToggle, required this.fmt});
 
   @override
   Widget build(BuildContext context) {
@@ -240,7 +253,11 @@ class _CustomerCard extends StatelessWidget {
               StatusPill(label: c.active ? 'Active' : 'Suspended', color: c.active ? kSuccess : kDanger, dense: true),
               Transform.scale(
                 scale: 0.78,
-                child: Switch.adaptive(value: c.active, activeThumbColor: kAdminPrimary, onChanged: (_) => onToggle()),
+                child: Switch.adaptive(
+                  value: c.active,
+                  activeThumbColor: kAdminPrimary,
+                  onChanged: canWrite ? (_) => onToggle() : null,
+                ),
               ),
             ],
           ),

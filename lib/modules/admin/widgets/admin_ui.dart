@@ -506,6 +506,61 @@ class AdminErrorState extends StatelessWidget {
   }
 }
 
+/// Shown instead of [AdminErrorState] when a request fails with 401/403 —
+/// i.e. the admin's role doesn't grant read access to this section, not a
+/// network/server problem. Labeled and colored distinctly (no alarming
+/// "Something went wrong", no "Retry" framing that implies the request
+/// itself was broken) since nothing the admin does here will fix it; only a
+/// role change will. [onRefresh] still re-runs the load — useful if their
+/// role was just updated and they want to recheck without restarting the app.
+class AdminAccessDeniedState extends StatelessWidget {
+  final VoidCallback onRefresh;
+  const AdminAccessDeniedState({super.key, required this.onRefresh});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(color: kWarning.withValues(alpha: 0.12), shape: BoxShape.circle),
+              child: const Icon(Icons.lock_outline_rounded, size: 30, color: kWarning),
+            ),
+            const SizedBox(height: 16),
+            Text('Access Restricted', style: AdminText.title),
+            const SizedBox(height: 6),
+            Text(
+              'You don\'t have permission to view this section. Ask a Super Admin to grant you access from Roles & Access.',
+              style: AdminText.subtitle,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 42,
+              child: OutlinedButton.icon(
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Refresh', style: TextStyle(fontWeight: FontWeight.w700)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: kAdminPrimary,
+                  side: const BorderSide(color: kAdminPrimary),
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Consistent form input decoration for text fields across product/category/
 /// vendor forms.
 InputDecoration adminInputDecoration(String hint, {bool hasError = false}) => InputDecoration(

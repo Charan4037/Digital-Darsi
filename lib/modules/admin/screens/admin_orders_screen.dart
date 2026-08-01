@@ -22,6 +22,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  bool _accessDenied = false;
   String _search = '';
   Timer? _debounce;
 
@@ -57,6 +58,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
       } else {
         _loading = true;
         _error = null;
+        _accessDenied = false;
       }
     });
     try {
@@ -77,6 +79,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
         _loadingMore = false;
@@ -129,7 +132,9 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-          : _error != null
+          : _accessDenied
+              ? AdminAccessDeniedState(onRefresh: _load)
+              : _error != null
               ? AdminErrorState(message: _error!, onRetry: _load)
               : _orders.isEmpty
                   ? AdminEmptyState(

@@ -145,12 +145,14 @@ class HtmlEditableField extends StatefulWidget {
   final String hint;
   final int minLines;
   final int maxLines;
+  final bool enabled;
   const HtmlEditableField({
     super.key,
     required this.controller,
     required this.hint,
     this.minLines = 2,
     this.maxLines = 6,
+    this.enabled = true,
   });
 
   @override
@@ -200,16 +202,18 @@ class _HtmlEditableFieldState extends State<HtmlEditableField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            _ModeChip(label: 'Preview', selected: !_editing, onTap: () => setState(() => _editing = false)),
-            const SizedBox(width: 6),
-            _ModeChip(label: 'Edit', selected: _editing, onTap: () => setState(() => _editing = true)),
-          ],
-        ),
-        const SizedBox(height: 6),
-        if (_editing) ...[
+        if (widget.enabled) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _ModeChip(label: 'Preview', selected: !_editing, onTap: () => setState(() => _editing = false)),
+              const SizedBox(width: 6),
+              _ModeChip(label: 'Edit', selected: _editing, onTap: () => setState(() => _editing = true)),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
+        if (_editing && widget.enabled) ...[
           TextFormField(
             controller: _plainCtrl,
             minLines: widget.minLines,
@@ -224,7 +228,7 @@ class _HtmlEditableFieldState extends State<HtmlEditableField> {
           ),
         ] else
           InkWell(
-            onTap: () => setState(() => _editing = true),
+            onTap: widget.enabled ? () => setState(() => _editing = true) : null,
             borderRadius: BorderRadius.circular(12),
             child: Container(
               width: double.infinity,

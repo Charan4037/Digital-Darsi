@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import 'dart:io' show Platform, File, Directory;
+import 'dart:convert';
+import 'package:path_provider/path_provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:permission_handler/permission_handler.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../data/api/auth_storage.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kInk, kCardBorder, kEyebrow, kPillBg;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -17,18 +23,28 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   AdminOrder? _order;
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
   bool _updating = false;
+  bool _downloadingInvoice = false;
+
+  // Fail-closed: the status-advance button stays hidden until the server
+  // confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['orders']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final order = await _api.getOrder(widget.orderId);
@@ -40,9 +56,136 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _downloadInvoice() async {
+    setState(() => _downloadingInvoice = true);
+    try {
+      final url = '${AdminApiService.baseUrl}/api/admin/orders/${widget.orderId}/invoice';
+      final token = await AuthStorage.instance.getAccessToken();
+
+      if (token == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: const Text('Not authenticated. Please log in again.'),
+          backgroundColor: kDanger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          duration: const Duration(seconds: 5),
+        ));
+        return;
+      }
+
+      print('[Invoice Download] Fetching from: $url');
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+
+      print('[Invoice Download] Response status: ${response.statusCode}');
+      print('[Invoice Download] Response size: ${response.bodyBytes.length} bytes');
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        // Request permission for public Downloads folder
+        PermissionStatus status = await Permission.manageExternalStorage.request();
+        print('[Invoice Download] Permission status: $status');
+
+        if (status.isDenied) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: const Text('⚠ Storage permission denied. Cannot save to Downloads.'),
+            backgroundColor: kDanger,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            duration: const Duration(seconds: 5),
+          ));
+          return;
+        }
+
+        Directory? saveDir;
+        String dirPath = '';
+
+        // Use public Downloads folder
+        if (Platform.isAndroid) {
+          saveDir = await getExternalStorageDirectory();
+          if (saveDir != null) {
+            // Navigate to public Download directory
+            dirPath = saveDir.path.replaceAll('/Android/data/com.digitaldarsi.digital_darsi_app/files', '/Download');
+            print('[Invoice Download] Using public Downloads: $dirPath');
+          }
+        } else {
+          saveDir = await getDownloadsDirectory();
+          dirPath = saveDir?.path ?? '';
+          print('[Invoice Download] Using Downloads: $dirPath');
+        }
+
+        if (dirPath.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: const Text('⚠ Could not access Downloads folder'),
+            backgroundColor: kDanger,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ));
+          return;
+        }
+
+        final fileName = 'invoice_order_${widget.orderId}.pdf';
+        final filePath = '$dirPath/$fileName';
+
+        // Ensure directory exists
+        final dir = Directory(dirPath);
+        if (!dir.existsSync()) {
+          await dir.create(recursive: true);
+        }
+
+        final file = File(filePath);
+        print('[Invoice Download] Saving to: $filePath');
+        await file.writeAsBytes(response.bodyBytes);
+        print('[Invoice Download] File saved successfully, size: ${file.lengthSync()} bytes');
+
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('✓ Downloaded: $fileName'),
+          backgroundColor: kAdminPrimary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          duration: const Duration(seconds: 3),
+        ));
+      } else {
+        String errorMessage = 'Unknown error';
+        try {
+          final errorJson = jsonDecode(response.body) as Map<String, dynamic>;
+          errorMessage = errorJson['message'] ?? errorJson['error'] ?? response.body;
+        } catch (e) {
+          errorMessage = response.body.isNotEmpty ? response.body : 'Unknown error';
+        }
+        print('[Invoice Download] Error: $errorMessage');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('⚠ Failed: $errorMessage'),
+          backgroundColor: kDanger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          duration: const Duration(seconds: 5),
+        ));
+      }
+    } catch (e, st) {
+      print('[Invoice Download] Exception: $e');
+      print('[Invoice Download] Stack trace: $st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Error: $e'),
+          backgroundColor: kDanger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          duration: const Duration(seconds: 5),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingInvoice = false);
     }
   }
 
@@ -99,7 +242,9 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-          : _error != null
+          : _accessDenied
+              ? AdminAccessDeniedState(onRefresh: _load)
+              : _error != null
               ? AdminErrorState(message: _error!, onRetry: _load)
               : order == null
                   ? const SizedBox.shrink()
@@ -124,6 +269,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                             const SizedBox(height: AdminSpace.lg),
                             _buildSection('Delivery Address', _buildAddress(order)),
                             const SizedBox(height: AdminSpace.xl),
+                            _buildDownloadInvoiceButton(),
+                            const SizedBox(height: AdminSpace.sm),
                             if (order.status != AdminOrderStatus.completed && order.status != AdminOrderStatus.cancelled)
                               _buildUpdateStatusButton(order),
                             const SizedBox(height: AdminSpace.sm),
@@ -321,6 +468,15 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     );
   }
 
+  Widget _buildDownloadInvoiceButton() {
+    return AdminFilledButton(
+      label: 'Download Invoice',
+      icon: Icons.file_download_rounded,
+      loading: _downloadingInvoice,
+      onPressed: _downloadInvoice,
+    );
+  }
+
   Widget _buildUpdateStatusButton(AdminOrder order) {
     final nextStatus = {
       AdminOrderStatus.pending: AdminOrderStatus.processing,
@@ -328,7 +484,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       AdminOrderStatus.shipped: AdminOrderStatus.completed,
     }[order.status];
 
-    if (nextStatus == null) return const SizedBox.shrink();
+    if (nextStatus == null || !_canWrite) return const SizedBox.shrink();
 
     return AdminFilledButton(
       label: 'Mark as ${nextStatus.label}',

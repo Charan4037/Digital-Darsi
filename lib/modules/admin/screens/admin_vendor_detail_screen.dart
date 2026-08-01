@@ -23,6 +23,7 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
   AdminVendorDetail? _vendor;
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
   late TabController _tabController;
 
   // Bumping these recreates the corresponding tab's State (via ValueKey),
@@ -37,11 +38,28 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
 
   static const _tabs = ['Overview', 'Products', 'Categories', 'Orders', 'Transactions'];
 
+  // Fail-closed, and split by the permission each action actually maps to
+  // server-side: vendor status + per-product status toggle here go through
+  // /admin/vendors/... ("vendors"); Add/Edit/Delete on products and every
+  // category action delegate to the same /admin/global-products and
+  // /admin/global-categories endpoints the dedicated screens use.
+  bool _canWriteVendors = false;
+  bool _canWriteProducts = false;
+  bool _canWriteCategories = false;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: _tabs.length, vsync: this);
     _load();
+    _api.getMyPermissions().then((p) {
+      if (!mounted) return;
+      setState(() {
+        _canWriteVendors = p['vendors']?.canWrite ?? false;
+        _canWriteProducts = p['global_products']?.canWrite ?? false;
+        _canWriteCategories = p['global_categories']?.canWrite ?? false;
+      });
+    }).catchError((_) {});
   }
 
   @override
@@ -54,6 +72,7 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final vendor = await _api.getVendorDetail(widget.vendorId);
@@ -70,6 +89,7 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -165,7 +185,7 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
                 Padding(
                   padding: const EdgeInsets.only(right: AdminSpace.lg),
                   child: GestureDetector(
-                    onTap: _toggleVendorActive,
+                    onTap: _canWriteVendors ? _toggleVendorActive : null,
                     child: StatusPill(
                       label: vendor.active ? 'Active' : 'Suspended',
                       color: vendor.active ? kSuccess : kDanger,
@@ -190,7 +210,9 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-          : _error != null
+          : _accessDenied
+              ? AdminAccessDeniedState(onRefresh: _load)
+              : _error != null
               ? AdminErrorState(message: _error!, onRetry: _load)
               : vendor == null
                   ? const SizedBox.shrink()
@@ -202,12 +224,15 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
                           key: ValueKey('products-$_productsTick'),
                           vendorId: widget.vendorId,
                           categories: _allCategories,
+                          canWriteVendors: _canWriteVendors,
+                          canWriteProducts: _canWriteProducts,
                           onAdd: () => _openProductForm(),
                           onEdit: (p) => _openProductForm(product: p),
                         ),
                         _CategoriesTab(
                           key: ValueKey('categories-$_categoriesTick'),
                           vendorId: widget.vendorId,
+                          canWrite: _canWriteCategories,
                           onAdd: (parentId) => _openCategoryForm(parentId: parentId),
                           onEdit: (cat) => _openCategoryForm(category: cat),
                           onDelete: _deleteCategory,
@@ -365,9 +390,19 @@ class _OverviewTab extends StatelessWidget {
 class _ProductsTab extends StatefulWidget {
   final int vendorId;
   final List<AdminCategory> categories;
+  final bool canWriteVendors;
+  final bool canWriteProducts;
   final VoidCallback onAdd;
   final void Function(AdminProduct) onEdit;
-  const _ProductsTab({super.key, required this.vendorId, required this.categories, required this.onAdd, required this.onEdit});
+  const _ProductsTab({
+    super.key,
+    required this.vendorId,
+    required this.categories,
+    required this.canWriteVendors,
+    required this.canWriteProducts,
+    required this.onAdd,
+    required this.onEdit,
+  });
 
   @override
   State<_ProductsTab> createState() => _ProductsTabState();
@@ -378,6 +413,7 @@ class _ProductsTabState extends State<_ProductsTab> {
   List<AdminProduct> _products = [];
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
   String _search = '';
   String _filter = 'All';
   int? _categoryId;
@@ -400,6 +436,7 @@ class _ProductsTabState extends State<_ProductsTab> {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final result = await _api.getVendorProducts(
@@ -417,6 +454,7 @@ class _ProductsTabState extends State<_ProductsTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -518,23 +556,25 @@ class _ProductsTabState extends State<_ProductsTab> {
                   },
                 ),
               ),
-              const SizedBox(width: AdminSpace.sm),
-              GestureDetector(
-                onTap: widget.onAdd,
-                child: Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: AdminSpace.md),
-                  decoration: BoxDecoration(
-                      color: kAdminPrimary,
-                      borderRadius: BorderRadius.circular(14)),
-                  alignment: Alignment.center,
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.add_rounded, color: Colors.white, size: 18),
-                    SizedBox(width: 4),
-                    Text('Add', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-                  ]),
+              if (widget.canWriteProducts) ...[
+                const SizedBox(width: AdminSpace.sm),
+                GestureDetector(
+                  onTap: widget.onAdd,
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: AdminSpace.md),
+                    decoration: BoxDecoration(
+                        color: kAdminPrimary,
+                        borderRadius: BorderRadius.circular(14)),
+                    alignment: Alignment.center,
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.add_rounded, color: Colors.white, size: 18),
+                      SizedBox(width: 4),
+                      Text('Add', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
                 ),
-              ),
+              ],
             ]),
             const SizedBox(height: AdminSpace.sm),
             Align(
@@ -564,7 +604,9 @@ class _ProductsTabState extends State<_ProductsTab> {
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-              : _error != null
+              : _accessDenied
+                  ? AdminAccessDeniedState(onRefresh: _load)
+                  : _error != null
                   ? AdminErrorState(message: _error!, onRetry: _load)
                   : _products.isEmpty
                       ? AdminEmptyState(
@@ -581,6 +623,8 @@ class _ProductsTabState extends State<_ProductsTab> {
                               final p = _products[i];
                               return _VendorProductCard(
                                 product: p,
+                                canWriteVendors: widget.canWriteVendors,
+                                canWriteProducts: widget.canWriteProducts,
                                 onToggle: () => _toggle(p),
                                 onEdit: () => widget.onEdit(p),
                                 onDelete: () => _deleteProduct(p),
@@ -596,10 +640,19 @@ class _ProductsTabState extends State<_ProductsTab> {
 
 class _VendorProductCard extends StatelessWidget {
   final AdminProduct product;
+  final bool canWriteVendors;
+  final bool canWriteProducts;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
-  const _VendorProductCard({required this.product, required this.onToggle, required this.onEdit, required this.onDelete});
+  const _VendorProductCard({
+    required this.product,
+    required this.canWriteVendors,
+    required this.canWriteProducts,
+    required this.onToggle,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -624,7 +677,11 @@ class _VendorProductCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Transform.scale(
                       scale: 0.78,
-                      child: Switch.adaptive(value: product.active, activeThumbColor: kAdminPrimary, onChanged: (_) => onToggle()),
+                      child: Switch.adaptive(
+                        value: product.active,
+                        activeThumbColor: kAdminPrimary,
+                        onChanged: canWriteVendors ? (_) => onToggle() : null,
+                      ),
                     ),
                   ],
                 ),
@@ -654,7 +711,8 @@ class _VendorProductCard extends StatelessWidget {
               ],
             ),
           ),
-          AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
+          if (canWriteProducts)
+            AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
         ],
       ),
     );
@@ -665,10 +723,18 @@ class _VendorProductCard extends StatelessWidget {
 
 class _CategoriesTab extends StatefulWidget {
   final int vendorId;
+  final bool canWrite;
   final void Function(int? parentId) onAdd;
   final void Function(AdminCategory) onEdit;
   final void Function(AdminCategory) onDelete;
-  const _CategoriesTab({super.key, required this.vendorId, required this.onAdd, required this.onEdit, required this.onDelete});
+  const _CategoriesTab({
+    super.key,
+    required this.vendorId,
+    required this.canWrite,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   @override
   State<_CategoriesTab> createState() => _CategoriesTabState();
@@ -679,6 +745,7 @@ class _CategoriesTabState extends State<_CategoriesTab> {
   Map<int?, List<AdminCategory>> _byParent = {};
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
 
   final List<AdminCategory> _stack = [];
 
@@ -692,6 +759,7 @@ class _CategoriesTabState extends State<_CategoriesTab> {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final categories = await _api.getVendorCategories(widget.vendorId);
@@ -711,6 +779,7 @@ class _CategoriesTabState extends State<_CategoriesTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -763,29 +832,32 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                 style: AdminText.title,
                 overflow: TextOverflow.ellipsis),
           ),
-          GestureDetector(
-            onTap: () => widget.onAdd(atTopLevel ? null : _stack.last.id),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: AdminSpace.md, vertical: 8),
-              decoration: BoxDecoration(
-                  color: kAdminPrimary, borderRadius: BorderRadius.circular(10)),
-              child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.add_rounded, color: Colors.white, size: 15),
-                SizedBox(width: 4),
-                Text('Add',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700)),
-              ]),
+          if (widget.canWrite)
+            GestureDetector(
+              onTap: () => widget.onAdd(atTopLevel ? null : _stack.last.id),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: AdminSpace.md, vertical: 8),
+                decoration: BoxDecoration(
+                    color: kAdminPrimary, borderRadius: BorderRadius.circular(10)),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.add_rounded, color: Colors.white, size: 15),
+                  SizedBox(width: 4),
+                  Text('Add',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ]),
+              ),
             ),
-          ),
         ]),
       ),
       Expanded(
         child: _loading
             ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-            : _error != null
+            : _accessDenied
+                ? AdminAccessDeniedState(onRefresh: _load)
+                : _error != null
                 ? AdminErrorState(message: _error!, onRetry: _load)
                 : _currentChildren.isEmpty
                     ? AdminEmptyState(icon: Icons.category_outlined, title: atTopLevel ? 'No categories yet' : 'No sub-categories here yet')
@@ -822,7 +894,11 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                                       const SizedBox(width: 4),
                                       Transform.scale(
                                         scale: 0.78,
-                                        child: Switch.adaptive(value: cat.active, activeThumbColor: kAdminPrimary, onChanged: (_) => _toggle(cat)),
+                                        child: Switch.adaptive(
+                                          value: cat.active,
+                                          activeThumbColor: kAdminPrimary,
+                                          onChanged: widget.canWrite ? (_) => _toggle(cat) : null,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -843,8 +919,10 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                      AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => widget.onEdit(cat)),
-                                      AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => widget.onDelete(cat)),
+                                      if (widget.canWrite) ...[
+                                        AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => widget.onEdit(cat)),
+                                        AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => widget.onDelete(cat)),
+                                      ],
                                     ],
                                   ),
                                 ],
@@ -874,6 +952,7 @@ class _OrdersTabState extends State<_OrdersTab> {
   List<AdminOrder> _orders = [];
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
   String _filter = 'All';
 
   static const _filterValues = {
@@ -894,6 +973,7 @@ class _OrdersTabState extends State<_OrdersTab> {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final result = await _api.getVendorOrders(
@@ -909,6 +989,7 @@ class _OrdersTabState extends State<_OrdersTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -936,7 +1017,9 @@ class _OrdersTabState extends State<_OrdersTab> {
       Expanded(
         child: _loading
             ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-            : _error != null
+            : _accessDenied
+                ? AdminAccessDeniedState(onRefresh: _load)
+                : _error != null
                 ? AdminErrorState(message: _error!, onRetry: _load)
                 : _orders.isEmpty
                     ? const AdminEmptyState(icon: Icons.receipt_long_outlined, title: 'No orders found')
@@ -997,6 +1080,7 @@ class _TransactionsTabState extends State<_TransactionsTab> {
   AdminVendorTransactionSummary _summary = AdminVendorTransactionSummary.zero;
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
 
   @override
   void initState() {
@@ -1008,6 +1092,7 @@ class _TransactionsTabState extends State<_TransactionsTab> {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final result = await _api.getVendorTransactions(widget.vendorId, limit: 100);
@@ -1020,6 +1105,7 @@ class _TransactionsTabState extends State<_TransactionsTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -1029,6 +1115,7 @@ class _TransactionsTabState extends State<_TransactionsTab> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: kAdminPrimary));
+    if (_accessDenied) return AdminAccessDeniedState(onRefresh: _load);
     if (_error != null) return AdminErrorState(message: _error!, onRetry: _load);
 
     return RefreshIndicator(

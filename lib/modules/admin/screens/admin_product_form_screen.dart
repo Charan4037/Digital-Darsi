@@ -46,6 +46,12 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
   bool _saving = false;
   String? _saveError;
 
+  // Fail-closed: every write control (fields, pickers, Save, image/variant
+  // actions) stays hidden/disabled until the server confirms write access —
+  // same convention as the dashboard's Roles & Access tile. The backend
+  // remains the sole enforcement authority regardless of this flag.
+  bool _canWrite = false;
+
   // Image gallery state. A product can carry several images; the first one
   // (lowest position) is used as the thumbnail everywhere else in the app.
   // `_pickedImages` are locally-picked-but-not-yet-uploaded files (create
@@ -91,9 +97,20 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     _active  = p?.active ?? true;
     _loadCategories();
     _loadVendors();
+    _loadPermission();
     if (p != null) {
       _loadVariants();
       _loadImages();
+    }
+  }
+
+  Future<void> _loadPermission() async {
+    try {
+      final permissions = await _api.getMyPermissions();
+      if (!mounted) return;
+      setState(() => _canWrite = permissions['global_products']?.canWrite ?? false);
+    } catch (_) {
+      // Leave write UI hidden on failure — fail-closed, not a blocking error.
     }
   }
 
@@ -419,6 +436,28 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
           children: [
+            if (!_canWrite) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: kAdminPrimarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_outlined, size: 16, color: kAdminPrimary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'You have view-only access to Global Products.',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kAdminPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
@@ -437,6 +476,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                 pickedFiles: _pickedImages,
                 loading: _loadingImages,
                 busy: _imagesBusy,
+                canWrite: _canWrite,
                 onAdd: _pickImages,
                 onRemovePicked: _removePickedImage,
                 onDelete: _deleteImage,
@@ -467,12 +507,14 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                 nameCtrl: _nameCtrl,
                 shortDescCtrl: _shortDescCtrl,
                 descCtrl: _descCtrl,
+                enabled: _canWrite,
               )
             else
               _TeluguContentFields(
                 nameCtrl: _nameTeCtrl,
                 shortDescCtrl: _shortDescTeCtrl,
                 descCtrl: _descTeCtrl,
+                enabled: _canWrite,
               ),
             const SizedBox(height: 14),
             Row(children: [
@@ -481,6 +523,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                   label: 'SKU *',
                   child: TextFormField(
                     controller: _skuCtrl,
+                    enabled: _canWrite,
                     decoration: adminInputDecoration('e.g. DD-001'),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Required' : null,
@@ -512,7 +555,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                               )
                             : InkWell(
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: () async {
+                                onTap: !_canWrite ? null : () async {
                                   final result = await showVendorPicker(
                                     context,
                                     vendors: _vendors,
@@ -586,7 +629,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                           )
                         : InkWell(
                             borderRadius: BorderRadius.circular(12),
-                            onTap: () async {
+                            onTap: !_canWrite ? null : () async {
                               final result = await showCategoryPicker(
                                 context,
                                 categories: _categories,
@@ -641,6 +684,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                   label: 'Price (₹) *',
                   child: TextFormField(
                     controller: _priceCtrl,
+                    enabled: _canWrite,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: adminInputDecoration('e.g. 299'),
@@ -655,6 +699,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                   label: 'Sale Price (₹)',
                   child: TextFormField(
                     controller: _salePriceCtrl,
+                    enabled: _canWrite,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: adminInputDecoration('Optional'),
@@ -667,6 +712,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
               label: 'Stock Quantity *',
               child: TextFormField(
                 controller: _stockCtrl,
+                enabled: _canWrite,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: adminInputDecoration('e.g. 100'),
@@ -695,7 +741,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
             _PToggleRow(
               label: 'Active / Visible',
               value: _active,
-              onChanged: (v) => setState(() => _active = v),
+              onChanged: !_canWrite ? null : (v) => setState(() => _active = v),
             ),
             if (isEdit) ...[
               const SizedBox(height: 20),
@@ -703,12 +749,13 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                 children: [
                   const Text('Variants', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk)),
                   const Spacer(),
-                  TextButton.icon(
-                    onPressed: () => _openVariantDialog(),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('Add Variant', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                    style: TextButton.styleFrom(foregroundColor: kAdminPrimary),
-                  ),
+                  if (_canWrite)
+                    TextButton.icon(
+                      onPressed: () => _openVariantDialog(),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Add Variant', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      style: TextButton.styleFrom(foregroundColor: kAdminPrimary),
+                    ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -729,6 +776,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                       padding: const EdgeInsets.only(bottom: 8),
                       child: _VariantCard(
                         variant: v,
+                        canWrite: _canWrite,
                         onEdit: () => _openVariantDialog(variant: v),
                         onDelete: () => _deleteVariant(v),
                       ),
@@ -738,16 +786,18 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: AdminFilledButton(
-            label: isEdit ? 'Save Changes' : 'Add Product',
-            onPressed: _save,
-            loading: _saving,
-          ),
-        ),
-      ),
+      bottomNavigationBar: !_canWrite
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: AdminFilledButton(
+                  label: isEdit ? 'Save Changes' : 'Add Product',
+                  onPressed: _save,
+                  loading: _saving,
+                ),
+              ),
+            ),
     );
   }
 }
@@ -759,7 +809,8 @@ class _EnglishContentFields extends StatelessWidget {
   final TextEditingController nameCtrl;
   final TextEditingController shortDescCtrl;
   final TextEditingController descCtrl;
-  const _EnglishContentFields({required this.nameCtrl, required this.shortDescCtrl, required this.descCtrl});
+  final bool enabled;
+  const _EnglishContentFields({required this.nameCtrl, required this.shortDescCtrl, required this.descCtrl, this.enabled = true});
 
   @override
   Widget build(BuildContext context) {
@@ -770,6 +821,7 @@ class _EnglishContentFields extends StatelessWidget {
           label: 'Product Name *',
           child: TextFormField(
             controller: nameCtrl,
+            enabled: enabled,
             decoration: adminInputDecoration('e.g. Telugu Grammar Book'),
             validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
           ),
@@ -782,6 +834,7 @@ class _EnglishContentFields extends StatelessWidget {
             hint: 'One-line teaser shown under the product name',
             minLines: 2,
             maxLines: 4,
+            enabled: enabled,
           ),
         ),
         const SizedBox(height: 14),
@@ -792,6 +845,7 @@ class _EnglishContentFields extends StatelessWidget {
             hint: 'Full product description — HTML is supported (this is stored and rendered as-is on the storefront)',
             minLines: 6,
             maxLines: 14,
+            enabled: enabled,
           ),
         ),
       ],
@@ -806,7 +860,8 @@ class _TeluguContentFields extends StatelessWidget {
   final TextEditingController nameCtrl;
   final TextEditingController shortDescCtrl;
   final TextEditingController descCtrl;
-  const _TeluguContentFields({required this.nameCtrl, required this.shortDescCtrl, required this.descCtrl});
+  final bool enabled;
+  const _TeluguContentFields({required this.nameCtrl, required this.shortDescCtrl, required this.descCtrl, this.enabled = true});
 
   @override
   Widget build(BuildContext context) {
@@ -834,6 +889,7 @@ class _TeluguContentFields extends StatelessWidget {
           label: 'Product Name (Telugu)',
           child: TextFormField(
             controller: nameCtrl,
+            enabled: enabled,
             decoration: adminInputDecoration('తెలుగులో ఉత్పత్తి పేరు'),
           ),
         ),
@@ -845,6 +901,7 @@ class _TeluguContentFields extends StatelessWidget {
             hint: 'తెలుగులో చిన్న వివరణ',
             minLines: 2,
             maxLines: 4,
+            enabled: enabled,
           ),
         ),
         const SizedBox(height: 14),
@@ -855,6 +912,7 @@ class _TeluguContentFields extends StatelessWidget {
             hint: 'తెలుగులో పూర్తి వివరణ',
             minLines: 6,
             maxLines: 14,
+            enabled: enabled,
           ),
         ),
       ],
@@ -872,6 +930,7 @@ class _ImageGalleryGrid extends StatelessWidget {
   final List<File> pickedFiles;
   final bool loading;
   final bool busy;
+  final bool canWrite;
   final VoidCallback onAdd;
   final void Function(int index) onRemovePicked;
   final void Function(AdminProductImage) onDelete;
@@ -882,6 +941,7 @@ class _ImageGalleryGrid extends StatelessWidget {
     required this.pickedFiles,
     required this.loading,
     required this.busy,
+    required this.canWrite,
     required this.onAdd,
     required this.onRemovePicked,
     required this.onDelete,
@@ -910,6 +970,7 @@ class _ImageGalleryGrid extends StatelessWidget {
                 image: NetworkImage(images[i].url ?? ''),
                 isPrimary: i == 0,
                 busy: busy,
+                canWrite: canWrite,
                 onDelete: () => onDelete(images[i]),
                 onSetPrimary: i == 0 ? null : () => onSetPrimary(images[i]),
               ),
@@ -919,26 +980,28 @@ class _ImageGalleryGrid extends StatelessWidget {
                 image: FileImage(pickedFiles[i]),
                 isPrimary: images.isEmpty && i == 0,
                 busy: busy,
+                canWrite: canWrite,
                 onDelete: () => onRemovePicked(i),
                 onSetPrimary: null, // staged files aren't uploaded yet — no server position to change
               ),
-            InkWell(
-              onTap: busy ? null : onAdd,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: kCardBorder),
+            if (canWrite)
+              InkWell(
+                onTap: busy ? null : onAdd,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kCardBorder),
+                  ),
+                  alignment: Alignment.center,
+                  child: busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary))
+                      : const Icon(Icons.add_photo_alternate_outlined, size: 26, color: kEyebrow),
                 ),
-                alignment: Alignment.center,
-                child: busy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary))
-                    : const Icon(Icons.add_photo_alternate_outlined, size: 26, color: kEyebrow),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -952,6 +1015,7 @@ class _GalleryTile extends StatelessWidget {
   final ImageProvider image;
   final bool isPrimary;
   final bool busy;
+  final bool canWrite;
   final VoidCallback onDelete;
   final VoidCallback? onSetPrimary;
 
@@ -960,6 +1024,7 @@ class _GalleryTile extends StatelessWidget {
     required this.image,
     required this.isPrimary,
     required this.busy,
+    required this.canWrite,
     required this.onDelete,
     required this.onSetPrimary,
   });
@@ -993,7 +1058,7 @@ class _GalleryTile extends StatelessWidget {
                 child: const Text('Main', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: Colors.white)),
               ),
             ),
-          if (!busy && onSetPrimary != null)
+          if (!busy && canWrite && onSetPrimary != null)
             Positioned(
               left: 3,
               top: 3,
@@ -1006,7 +1071,7 @@ class _GalleryTile extends StatelessWidget {
                 ),
               ),
             ),
-          if (!busy)
+          if (!busy && canWrite)
             Positioned(
               right: 3,
               top: 3,
@@ -1027,9 +1092,10 @@ class _GalleryTile extends StatelessWidget {
 
 class _VariantCard extends StatelessWidget {
   final AdminProductVariant variant;
+  final bool canWrite;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
-  const _VariantCard({required this.variant, required this.onEdit, required this.onDelete});
+  const _VariantCard({required this.variant, required this.canWrite, required this.onEdit, required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -1067,8 +1133,10 @@ class _VariantCard extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(onPressed: onEdit, icon: const Icon(Icons.edit_rounded, size: 17, color: kAdminPrimary), tooltip: 'Edit'),
-          IconButton(onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 17, color: kDanger), tooltip: 'Remove'),
+          if (canWrite) ...[
+            IconButton(onPressed: onEdit, icon: const Icon(Icons.edit_rounded, size: 17, color: kAdminPrimary), tooltip: 'Edit'),
+            IconButton(onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 17, color: kDanger), tooltip: 'Remove'),
+          ],
         ],
       ),
     );
@@ -1271,7 +1339,7 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
 class _PToggleRow extends StatelessWidget {
   final String label;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
   const _PToggleRow(
       {required this.label, required this.value, required this.onChanged});
 

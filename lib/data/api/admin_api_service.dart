@@ -7,6 +7,18 @@ import '../../modules/admin/models/admin_models.dart';
 import 'api_service.dart';
 import 'auth_api_service.dart';
 
+/// Thrown for 401/403 admin API responses — distinct from a generic
+/// [Exception] so screens can tell "you don't have permission" apart from
+/// a real network/server failure and show a fitting message instead of a
+/// misleading "Something went wrong, Retry" state (retrying changes nothing
+/// until a role grant changes).
+class AdminAccessDeniedException implements Exception {
+  final String message;
+  AdminAccessDeniedException(this.message);
+  @override
+  String toString() => message;
+}
+
 /// Client for the live Admin Dashboard API (`Digital-Darsi-Apis`,
 /// `Controllers/Admin/*`). Authorizes via the logged-in customer's own JWT
 /// (see AdminBaseController.IsAdmin() — accepts a Bearer token carrying the
@@ -111,6 +123,9 @@ class AdminApiService {
 
   void _throwOnError(http.Response response, String fallback) {
     if (response.statusCode >= 200 && response.statusCode < 300) return;
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw AdminAccessDeniedException(_extractMessage(response, fallback));
+    }
     throw Exception(_extractMessage(response, fallback));
   }
 
@@ -824,5 +839,127 @@ class AdminApiService {
     final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
     final summary = AdminTransactionSummary.fromJson(json['summary'] as Map<String, dynamic>? ?? const {});
     return (items: items, meta: meta, summary: summary);
+  }
+
+  // ===========================================================================
+  // ROLES & PERMISSIONS
+  // ===========================================================================
+
+  Future<List<AdminRole>> getRoles() async {
+    final response = await _get('$baseUrl/api/v1/admin/roles');
+    _throwOnError(response, 'Failed to load roles');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminRole.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<AdminPermission>> getPermissionCatalog() async {
+    final response = await _get('$baseUrl/api/v1/admin/roles/permissions');
+    _throwOnError(response, 'Failed to load permissions');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPermission.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminRoleDetail> getRole(int id) async {
+    final response = await _get('$baseUrl/api/v1/admin/roles/$id');
+    _throwOnError(response, 'Failed to load role');
+    final json = _decodeObject(response);
+    return AdminRoleDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminRoleDetail> createRole({
+    required String name,
+    String? description,
+    required List<AdminPermissionGrant> permissions,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/roles', body: {
+      'name': name,
+      'description': ?description,
+      'permissions': permissions.map((p) => p.toJson()).toList(),
+    });
+    _throwOnError(response, 'Failed to create role');
+    final json = _decodeObject(response);
+    return AdminRoleDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminRoleDetail> updateRole(
+    int id, {
+    required String name,
+    String? description,
+    required List<AdminPermissionGrant> permissions,
+  }) async {
+    final response = await _put('$baseUrl/api/v1/admin/roles/$id', body: {
+      'name': name,
+      'description': ?description,
+      'permissions': permissions.map((p) => p.toJson()).toList(),
+    });
+    _throwOnError(response, 'Failed to update role');
+    final json = _decodeObject(response);
+    return AdminRoleDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// Throws with the server's message on failure — including the 409
+  /// "still assigned to admin users" case, which the caller should surface
+  /// as-is rather than a generic error.
+  Future<String> deleteRole(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/roles/$id');
+    _throwOnError(response, 'Failed to delete role');
+    return _extractMessage(response, 'Role deleted');
+  }
+
+  /// The caller's own resolved `{featureKey: {canRead, canWrite}}` map —
+  /// used only to decide which Quick Actions tiles to show. The server
+  /// remains the sole enforcement authority on every actual request.
+  Future<Map<String, ({bool canRead, bool canWrite})>> getMyPermissions() async {
+    final response = await _get('$baseUrl/api/v1/admin/me/permissions');
+    _throwOnError(response, 'Failed to load permissions');
+    final json = _decodeObject(response);
+    final data = json['data'] as Map<String, dynamic>? ?? const {};
+    return data.map((key, value) {
+      final flags = value as Map<String, dynamic>;
+      return MapEntry(key, (canRead: flags['canRead'] as bool? ?? false, canWrite: flags['canWrite'] as bool? ?? false));
+    });
+  }
+
+  // ===========================================================================
+  // ADMIN USERS (staff — customers with a role assigned)
+  // ===========================================================================
+
+  Future<List<AdminUser>> getAdminUsers() async {
+    final response = await _get('$baseUrl/api/v1/admin/customers/admins');
+    _throwOnError(response, 'Failed to load admin users');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminUser.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<String> promoteCustomer(int customerId, int roleId) async {
+    final response = await _post('$baseUrl/api/v1/admin/customers/$customerId/promote', body: {
+      'roleId': roleId,
+    });
+    _throwOnError(response, 'Failed to assign role');
+    return _extractMessage(response, 'Role assigned');
+  }
+
+  /// Throws with the server's message on failure — including the 409
+  /// "at least one Super Admin must remain" guard.
+  Future<String> updateAdminRole(int customerId, int roleId) async {
+    final response = await _put('$baseUrl/api/v1/admin/customers/$customerId/role', body: {
+      'roleId': roleId,
+    });
+    _throwOnError(response, 'Failed to update role');
+    return _extractMessage(response, 'Role updated');
+  }
+
+  /// Throws with the server's message on failure — including the 409
+  /// "at least one Super Admin must remain" guard.
+  Future<String> demoteAdmin(int customerId) async {
+    final response = await _delete('$baseUrl/api/v1/admin/customers/$customerId/admin');
+    _throwOnError(response, 'Failed to revoke admin access');
+    return _extractMessage(response, 'Admin access revoked');
   }
 }

@@ -296,19 +296,28 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
   Map<int?, List<AdminCategory>> _byParent = {};
   bool _loading = true;
   String? _error;
+  bool _accessDenied = false;
 
   final List<AdminCategory> _stack = [];
+
+  // Fail-closed: Add/Edit/Delete affordances stay hidden until the server
+  // confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['global_categories']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
+      _accessDenied = false;
     });
     try {
       final categories = await _api.getCategories();
@@ -330,6 +339,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _accessDenied = e is AdminAccessDeniedException;
         _error = e.toString();
         _loading = false;
       });
@@ -418,16 +428,20 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
               ? null
               : IconButton(icon: const Icon(Icons.arrow_back_rounded, color: kInk), onPressed: () => setState(() => _stack.removeLast())),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.add_circle_rounded, color: kAdminPrimary, size: 26),
-              onPressed: () => _openAddEdit(parentId: atTopLevel ? null : _stack.last.id),
-            ),
-            const SizedBox(width: 4),
+            if (_canWrite) ...[
+              IconButton(
+                icon: const Icon(Icons.add_circle_rounded, color: kAdminPrimary, size: 26),
+                onPressed: () => _openAddEdit(parentId: atTopLevel ? null : _stack.last.id),
+              ),
+              const SizedBox(width: 4),
+            ],
           ],
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-            : _error != null
+            : _accessDenied
+                ? AdminAccessDeniedState(onRefresh: _load)
+                : _error != null
                 ? AdminErrorState(message: _error!, onRetry: _load)
                 : RefreshIndicator(
                     color: kAdminPrimary,
@@ -449,14 +463,16 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
                             itemBuilder: (ctx, i) => _buildCategoryRow(_currentChildren[i]),
                           ),
                   ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _openAddEdit(parentId: atTopLevel ? null : _stack.last.id),
-          backgroundColor: kAdminPrimary,
-          foregroundColor: Colors.white,
-          elevation: 2,
-          icon: const Icon(Icons.add_rounded),
-          label: Text(atTopLevel ? 'Add Category' : 'Add Sub-category', style: const TextStyle(fontWeight: FontWeight.w700)),
-        ),
+        floatingActionButton: !_canWrite
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: () => _openAddEdit(parentId: atTopLevel ? null : _stack.last.id),
+                backgroundColor: kAdminPrimary,
+                foregroundColor: Colors.white,
+                elevation: 2,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(atTopLevel ? 'Add Category' : 'Add Sub-category', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
       ),
     );
   }
@@ -534,12 +550,14 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
                                       children: [
                                         InkWell(
                                           borderRadius: BorderRadius.circular(20),
-                                          onTap: () => _toggleActive(cat),
+                                          onTap: _canWrite ? () => _toggleActive(cat) : null,
                                           child: StatusPill(label: cat.active ? 'Active' : 'Inactive', color: cat.active ? kSuccess : kEyebrow),
                                         ),
                                         const Spacer(),
-                                        AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => _openAddEdit(category: cat)),
-                                        AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => _deleteCategory(cat)),
+                                        if (_canWrite) ...[
+                                          AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => _openAddEdit(category: cat)),
+                                          AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => _deleteCategory(cat)),
+                                        ],
                                       ],
                                     ),
         ],
@@ -571,6 +589,10 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
   bool _slugEdited = false;
   bool _saving = false;
   String? _saveError;
+
+  // Fail-closed: every write control stays disabled/hidden until the server
+  // confirms write access — same convention used across the admin module.
+  bool _canWrite = false;
 
   int? _parentId; // null = top level
   String? _parentName;
@@ -606,6 +628,9 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
     }
     _currentLogoUrl = c?.logoUrl;
     _currentBannerUrl = c?.bannerUrl;
+    _api.getMyPermissions().then((v) {
+      if (mounted) setState(() => _canWrite = v['global_categories']?.canWrite ?? false);
+    }).catchError((_) {});
   }
 
   // Parent category is a shared, locale-invariant selection — which parent
@@ -807,6 +832,25 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
           children: [
+            if (!_canWrite) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_outlined, size: 16, color: kAdminPrimary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'You have view-only access to Global Categories.',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kAdminPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
@@ -819,7 +863,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
               label: 'Parent Category',
               child: AdminCard(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                onTap: _pickParent,
+                onTap: _canWrite ? _pickParent : null,
                 child: Row(
                   children: [
                     Container(
@@ -852,8 +896,8 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
                     pickedFile: _pickedLogo,
                     imageUrl: _currentLogoUrl,
                     busy: _logoBusy,
-                    onChange: () => _pickImage(true),
-                    onRemove: (_pickedLogo != null || _currentLogoUrl != null) ? () => _removeImage(true) : null,
+                    onChange: !_canWrite ? null : () => _pickImage(true),
+                    onRemove: (!_canWrite || (_pickedLogo == null && _currentLogoUrl == null)) ? null : () => _removeImage(true),
                   ),
                 ),
               ),
@@ -865,8 +909,8 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
                     pickedFile: _pickedBanner,
                     imageUrl: _currentBannerUrl,
                     busy: _bannerBusy,
-                    onChange: () => _pickImage(false),
-                    onRemove: (_pickedBanner != null || _currentBannerUrl != null) ? () => _removeImage(false) : null,
+                    onChange: !_canWrite ? null : () => _pickImage(false),
+                    onRemove: (!_canWrite || (_pickedBanner == null && _currentBannerUrl == null)) ? null : () => _removeImage(false),
                   ),
                 ),
               ),
@@ -874,6 +918,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
             const SizedBox(height: 14),
             AdminFieldLabel(label: 'Slug *', child: TextFormField(
               controller: _slugCtrl,
+              enabled: _canWrite,
               onChanged: (_) => setState(() => _slugEdited = true),
               decoration: adminInputDecoration('e.g. food-groceries'),
               validator: (v) => (v == null || v.trim().isEmpty) ? 'Slug is required' : null,
@@ -900,6 +945,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
             if (_localeTabController.index == 0) ...[
               AdminFieldLabel(label: 'Category Name *', child: TextFormField(
                 controller: _nameCtrl,
+                enabled: _canWrite,
                 decoration: adminInputDecoration('e.g. Food & Groceries'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
               )),
@@ -909,6 +955,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
                 hint: 'Short description…',
                 minLines: 2,
                 maxLines: 6,
+                enabled: _canWrite,
               )),
             ] else ...[
               /*Container(
@@ -930,6 +977,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
               ),*/
               AdminFieldLabel(label: 'Category Name (Telugu)', child: TextFormField(
                 controller: _nameTeCtrl,
+                enabled: _canWrite,
                 decoration: adminInputDecoration('తెలుగులో వర్గం పేరు'),
               )),
               const SizedBox(height: 14),
@@ -938,6 +986,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
                 hint: 'తెలుగులో చిన్న వివరణ',
                 minLines: 2,
                 maxLines: 6,
+                enabled: _canWrite,
               )),
             ],
             const SizedBox(height: 14),
@@ -947,23 +996,25 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Active', style: AdminText.title),
-                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: (v) => setState(() => _active = v)),
+                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: !_canWrite ? null : (v) => setState(() => _active = v)),
                 ],
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: AdminFilledButton(
-            label: widget.category == null ? 'Add Category' : 'Save Changes',
-            onPressed: _save,
-            loading: _saving,
-          ),
-        ),
-      ),
+      bottomNavigationBar: !_canWrite
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: AdminFilledButton(
+                  label: widget.category == null ? 'Add Category' : 'Save Changes',
+                  onPressed: _save,
+                  loading: _saving,
+                ),
+              ),
+            ),
     );
   }
 }
@@ -972,7 +1023,7 @@ class _CategoryImageBox extends StatelessWidget {
   final File? pickedFile;
   final String? imageUrl;
   final bool busy;
-  final VoidCallback onChange;
+  final VoidCallback? onChange;
   final VoidCallback? onRemove;
 
   const _CategoryImageBox({
