@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/models/saved_address_model.dart';
+import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
 import '../widgets/address_form.dart';
@@ -42,12 +43,17 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       Navigator.of(context).pop(saved);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
-          content: Text(_clean(e)),
-          backgroundColor: AppColors.errorColor,
-        ));
+      final msg = _clean(e);
+      if (CoreUtils.isServiceAreaError(msg)) {
+        await CoreUtils.showServiceAreaDialog(context, msg);
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text(msg),
+            backgroundColor: AppColors.errorColor,
+          ));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }

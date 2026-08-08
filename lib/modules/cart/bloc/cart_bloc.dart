@@ -81,7 +81,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     } catch (e) {
       emit(state.copyWith(
         status: CartStatus.failure,
-        errorMessage: e.toString(),
+        errorMessage: _cleanError(e),
       ));
     }
   }
@@ -142,7 +142,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     } catch (e) {
       emit(state.copyWith(
         clearAddingProduct: true,
-        errorMessage: e.toString(),
+        errorMessage: _cleanError(e),
       ));
     }
   }
@@ -179,7 +179,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       }
     } catch (e) {
       // Revert to pre-change state on failure.
-      emit(state.copyWith(cart: current, errorMessage: e.toString()));
+      emit(state.copyWith(cart: current, errorMessage: _cleanError(e)));
     }
   }
 
@@ -202,7 +202,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       }
     } catch (e) {
       // Revert on failure.
-      emit(state.copyWith(cart: current, errorMessage: e.toString()));
+      emit(state.copyWith(cart: current, errorMessage: _cleanError(e)));
     }
   }
 
@@ -220,8 +220,16 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     } catch (e) {
       emit(state.copyWith(
         isMutating: false,
-        errorMessage: e.toString(),
+        errorMessage: _cleanError(e),
       ));
     }
+  }
+
+  // Dart's Exception.toString() prepends "Exception: " which looks ugly
+  // in a snackbar. Strip it so the user sees a clean message.
+  static String _cleanError(Object e) {
+    final raw = e.toString();
+    if (raw.startsWith('Exception: ')) return raw.substring(11);
+    return raw;
   }
 }

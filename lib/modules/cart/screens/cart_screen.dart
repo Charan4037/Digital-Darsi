@@ -936,14 +936,48 @@ class _QuantityStepper extends StatelessWidget {
 
   void _change(BuildContext context, int delta) {
     final next = item.quantity + delta;
-    if (next < 1) {
-      context.read<CartBloc>().add(CartItemRemoved(item.id));
+
+    // Tapping "+" while already at the cap (or "-" while already at the
+    // floor) still calls through here rather than being disabled outright —
+    // a silently-disabled button gives the user no explanation for why
+    // nothing happened, so we show a toast instead.
+    if (delta > 0 && item.maxQty != null && next > item.maxQty!) {
+      _showLimitToast(context, 'You can add this item up to ${item.maxQty} only');
       return;
     }
+
+    if (delta < 0 && next < item.minQty) {
+      if (next < 1) {
+        context.read<CartBloc>().add(CartItemRemoved(item.id));
+        return;
+      }
+      _showLimitToast(context, 'You need at least ${item.minQty} of this item');
+      return;
+    }
+
     context
         .read<CartBloc>()
         .add(CartItemQuantityChanged(cartItemId: item.id, quantity: next));
   }
+
+  void _showLimitToast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 2),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  /// Whether the + button is at the cap (dims it, but it stays tappable).
+  bool get _isAtMaxQty => item.maxQty != null && item.quantity >= item.maxQty!;
+
+  /// Whether the - button is at the floor (dims it, but it stays tappable).
+  bool get _isAtMinQty => item.quantity <= item.minQty || item.quantity <= 1;
 
   @override
   Widget build(BuildContext context) {
@@ -961,6 +995,9 @@ class _QuantityStepper extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           InkWell(
+            // Stays tappable even at the floor (only truly disabled while a
+            // mutation is in flight) so tapping it still surfaces the "why"
+            // toast instead of doing nothing.
             onTap: disabled ? null : () => _change(context, -1),
             customBorder: const CircleBorder(),
             child: Padding(
@@ -968,7 +1005,9 @@ class _QuantityStepper extends StatelessWidget {
               child: Icon(
                 Icons.remove_rounded,
                 size: 16,
-                color: disabled ? kEmerald.withValues(alpha: 0.4) : kEmerald,
+                color: (disabled || _isAtMinQty)
+                    ? kEmerald.withValues(alpha: 0.3)
+                    : kEmerald,
               ),
             ),
           ),
@@ -980,11 +1019,16 @@ class _QuantityStepper extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: disabled ? kEmerald.withValues(alpha: 0.4) : kEmeraldDark,
+                color: (disabled || _isAtMaxQty)
+                    ? kEmerald.withValues(alpha: 0.4)
+                    : kEmeraldDark,
               ),
             ),
           ),
           InkWell(
+            // Stays tappable even at the cap (only truly disabled while a
+            // mutation is in flight) so tapping it still surfaces the "why"
+            // toast instead of doing nothing.
             onTap: disabled ? null : () => _change(context, 1),
             customBorder: const CircleBorder(),
             child: Padding(
@@ -992,7 +1036,9 @@ class _QuantityStepper extends StatelessWidget {
               child: Icon(
                 Icons.add_rounded,
                 size: 16,
-                color: disabled ? kEmerald.withValues(alpha: 0.4) : kEmerald,
+                color: (disabled || _isAtMaxQty)
+                    ? kEmerald.withValues(alpha: 0.3)
+                    : kEmerald,
               ),
             ),
           ),
@@ -1174,6 +1220,13 @@ class _BillSummaryCard extends StatelessWidget {
               label: 'Taxes & charges',
               value: cart.formattedTaxTotal ??
                   '₹${cart.taxTotal.toStringAsFixed(0)}',
+            ),
+          ],
+          for (final charge in cart.extraCharges) ...[
+            const SizedBox(height: 12),
+            _BillRow(
+              label: charge.name,
+              value: '₹${charge.amount.toStringAsFixed(0)}',
             ),
           ],
           const SizedBox(height: 12),

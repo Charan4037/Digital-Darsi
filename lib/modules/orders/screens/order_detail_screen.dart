@@ -3,14 +3,18 @@ import 'package:flutter/material.dart';
 import 'dart:io' show Platform, File, Directory;
 import 'dart:convert';
 import 'package:path_provider/path_provider.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
 import '../../../data/models/order_history_model.dart';
+import '../../../data/services/push_notification_service.dart';
+import '../../../utils/media_scanner.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
+import '../../home/screens/product_details_screen.dart';
 import 'rate_order_screen.dart';
 import 'refund_request_screen.dart';
 
@@ -29,8 +33,8 @@ class OrderDetailScreen extends StatefulWidget {
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late OrderHistoryEntry _order;
   bool _loadingItems = false;
-  bool _canceling    = false;
-  bool _hasRated     = false;
+  bool _canceling = false;
+  bool _hasRated = false;
   bool _downloadingInvoice = false;
   Map<int, int> _productRatings = {};
   Map<String, dynamic>? _refund;
@@ -42,12 +46,27 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     // If items are missing or came from local storage without productIds,
     // fetch the full detail from the API so rating works correctly.
     final missingProductIds =
-        _order.items.isNotEmpty && _order.items.every((i) => i.productId == null);
-    if (_order.orderId != null && (_order.items.isEmpty || missingProductIds || _order.paymentMethodTitle == null)) {
+        _order.items.isNotEmpty &&
+        _order.items.every((i) => i.productId == null);
+    if (_order.orderId != null &&
+        (_order.items.isEmpty ||
+            missingProductIds ||
+            _order.paymentMethodTitle == null)) {
       _fetchFullDetail();
     }
     if (_isCompleted) _loadProductRatings();
     if (_order.orderId != null) _loadRefundStatus();
+  }
+
+  @override
+  void dispose() {
+    // SnackBars are shown via the app-wide ScaffoldMessenger, so without
+    // this a "Downloaded: ..." toast started here keeps showing (and
+    // blocking input on) whatever screen the user navigates to next —
+    // it should die with the screen that triggered it, like the download
+    // itself is scoped to this order.
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    super.dispose();
   }
 
   Future<void> _loadRefundStatus() async {
@@ -190,8 +209,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 onTap: _downloadInvoice,
               ),
             ],
-            if (_isCompleted && _order.items.isNotEmpty && !_loadingItems &&
-                _productRatings.isEmpty && !_hasRated) ...[
+            if (_isCompleted &&
+                _order.items.isNotEmpty &&
+                !_loadingItems &&
+                _productRatings.isEmpty &&
+                !_hasRated) ...[
               const SizedBox(height: 20),
               _RateProductsButton(
                 onTap: () async {
@@ -262,7 +284,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   bool get _isRefundable {
     final s = _order.status.toLowerCase();
-    return s == 'completed' || s == 'complete' || s == 'delivered' || s == 'processing';
+    return s == 'completed' ||
+        s == 'complete' ||
+        s == 'delivered' ||
+        s == 'processing';
   }
 
   Future<void> _downloadInvoice() async {
@@ -270,7 +295,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
     setState(() => _downloadingInvoice = true);
     try {
-      final url = '${ApiService.baseUrl}/api/shop/customer-orders/${_order.orderId}/invoice';
+      final url =
+          '${ApiService.baseUrl}/api/shop/customer-orders/${_order.orderId}/invoice';
       final token = await AuthStorage.instance.getAccessToken();
 
       if (token == null) {
@@ -290,13 +316,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       );
 
       print('[Invoice Download] Response status: ${response.statusCode}');
-      print('[Invoice Download] Response size: ${response.bodyBytes.length} bytes');
+      print(
+        '[Invoice Download] Response size: ${response.bodyBytes.length} bytes',
+      );
 
       if (!mounted) return;
 
       if (response.statusCode == 200) {
         // Request permission for public Downloads folder
-        PermissionStatus status = await Permission.manageExternalStorage.request();
+        PermissionStatus status = await Permission.manageExternalStorage
+            .request();
         print('[Invoice Download] Permission status: $status');
 
         Directory? saveDir;
@@ -306,7 +335,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('⚠ Storage permission denied. Cannot save to Downloads.'),
+                content: Text(
+                  '⚠ Storage permission denied. Cannot save to Downloads.',
+                ),
                 backgroundColor: AppColors.errorColor,
                 duration: Duration(seconds: 5),
               ),
@@ -320,7 +351,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           saveDir = await getExternalStorageDirectory();
           if (saveDir != null) {
             // Navigate to public Download directory
-            dirPath = saveDir.path.replaceAll('/Android/data/com.digitaldarsi.digital_darsi_app/files', '/Download');
+            dirPath = saveDir.path.replaceAll(
+              '/Android/data/com.digitaldarsi.digital_darsi_app/files',
+              '/Download',
+            );
             print('[Invoice Download] Using public Downloads: $dirPath');
           }
         } else {
@@ -376,9 +410,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           await file.writeAsBytes(response.bodyBytes);
           final savedFile = File(filePath);
           final size = await savedFile.length();
-          print('[Invoice Download] File saved successfully, size: $size bytes');
-          print('[Invoice Download] File exists after save: ${savedFile.existsSync()}');
-          print('[Invoice Download] File absolute path: ${savedFile.absolute.path}');
+          print(
+            '[Invoice Download] File saved successfully, size: $size bytes',
+          );
+          print(
+            '[Invoice Download] File exists after save: ${savedFile.existsSync()}',
+          );
+          print(
+            '[Invoice Download] File absolute path: ${savedFile.absolute.path}',
+          );
+          if (Platform.isAndroid) {
+            // Without this, the PDF sits in Download/ on disk but stays
+            // invisible in the system Downloads app / Files app.
+            await MediaScanner.scanFile(savedFile.absolute.path);
+          }
         } catch (e) {
           print('[Invoice Download] Failed to write file: $e');
           if (mounted) {
@@ -392,26 +437,38 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           return;
         }
 
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('✓ Downloaded: $fileName'),
-              backgroundColor: AppColors.successColor,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
+        // System notification carries the tap-to-open action (see
+        // PushNotificationService) — a plain native Toast below is just
+        // fire-and-forget confirmation, so there's no SnackBar auto-dismiss
+        // timer to fight with (Toast is OS-managed and always self-clears).
+        PushNotificationService.instance.showFileDownloadedNotification(
+          title: 'Invoice downloaded',
+          body: fileName,
+          filePath: filePath,
+        );
+
+        Fluttertoast.showToast(
+          msg: '✓ Downloaded: $fileName',
+          toastLength: Toast.LENGTH_LONG,
+          gravity: ToastGravity.BOTTOM,
+          backgroundColor: AppColors.successColor,
+          textColor: Colors.white,
+          fontSize: 14.0,
+        );
       } else {
         String errorMessage = 'Unknown error';
         try {
           if (response.body.isNotEmpty) {
             final errorJson = jsonDecode(response.body) as Map<String, dynamic>;
-            errorMessage = errorJson['message'] ?? errorJson['error'] ?? response.body;
+            errorMessage =
+                errorJson['message'] ?? errorJson['error'] ?? response.body;
           } else {
             errorMessage = 'Server returned empty response';
           }
         } catch (e) {
-          errorMessage = response.body.isNotEmpty ? response.body : 'Empty response from server';
+          errorMessage = response.body.isNotEmpty
+              ? response.body
+              : 'Empty response from server';
         }
 
         print('[Invoice Download] Error: $errorMessage');
@@ -491,7 +548,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Order canceled successfully.The amount will be refunded to your source account within 4-5 working days.!'),
+            content: Text(
+              'Order canceled successfully.The amount will be refunded to your source account within 4-5 working days.!',
+            ),
             backgroundColor: AppColors.successColor,
           ),
         );
@@ -582,33 +641,30 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final s = status.toLowerCase();
     final (bg, fg) = switch (s) {
       'completed' || 'complete' || 'delivered' => (
-          AppColors.successColor.withValues(alpha: 0.12),
-          AppColors.successColor,
-        ),
+        AppColors.successColor.withValues(alpha: 0.12),
+        AppColors.successColor,
+      ),
       'canceled' || 'cancelled' || 'refunded' || 'closed' => (
-          AppColors.errorColor.withValues(alpha: 0.12),
-          AppColors.errorColor,
-        ),
+        AppColors.errorColor.withValues(alpha: 0.12),
+        AppColors.errorColor,
+      ),
       'pending' || '' => (
-          AppColors.secondaryColor.withValues(alpha: 0.18),
-          AppColors.secondaryColor,
-        ),
-      'processing' || 'confirmed' || 'shipped' || 'out_for_delivery' => (
-          infoColor.withValues(alpha: 0.12),
-          infoColor,
-        ),
-      _ => (
-          AppColors.surfaceMutedDark,
-          AppColors.secondaryTextColor,
-        ),
+        AppColors.secondaryColor.withValues(alpha: 0.18),
+        AppColors.secondaryColor,
+      ),
+      'processing' ||
+      'confirmed' ||
+      'shipped' ||
+      'out_for_delivery' => (infoColor.withValues(alpha: 0.12), infoColor),
+      _ => (AppColors.surfaceMutedDark, AppColors.secondaryTextColor),
     };
     final label = s.isEmpty
         ? 'Pending'
         : s == 'out_for_delivery'
-            ? 'Out for Delivery'
-            : s == 'closed'
-                ? 'Refunded'
-                : '${status[0].toUpperCase()}${status.substring(1)}';
+        ? 'Out for Delivery'
+        : s == 'closed'
+        ? 'Refunded'
+        : '${status[0].toUpperCase()}${status.substring(1)}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
@@ -617,11 +673,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }
@@ -637,106 +689,123 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
+  void _openProductDetails(OrderHistoryItem item) {
+    final urlKey = item.urlKey;
+    if (urlKey == null || urlKey.isEmpty) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ProductDetailsScreen(urlKey: urlKey)),
+    );
+  }
+
   Widget _itemTile(OrderHistoryItem item) {
-    final price = item.formattedTotal ??
+    final price =
+        item.formattedTotal ??
         item.formattedPrice ??
         '₹${item.total.toStringAsFixed(0)}';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceColor,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: 60,
-              height: 60,
-              child: item.imageUrl != null
-                  ? CachedNetworkImage(
-                      imageUrl: item.imageUrl!,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
-                        color:
-                            AppColors.primaryColor.withValues(alpha: 0.08),
-                      ),
-                      errorWidget: (_, __, ___) => Container(
-                        color:
-                            AppColors.primaryColor.withValues(alpha: 0.08),
+    return InkWell(
+      onTap: () => _openProductDetails(item),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceColor,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 60,
+                height: 60,
+                child: item.imageUrl != null
+                    ? CachedNetworkImage(
+                        imageUrl: item.imageUrl!,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          color: AppColors.primaryColor.withValues(alpha: 0.08),
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          color: AppColors.primaryColor.withValues(alpha: 0.08),
+                          child: const Icon(
+                            Icons.image_not_supported_outlined,
+                            color: AppColors.primaryColor,
+                          ),
+                        ),
+                      )
+                    : Container(
+                        color: AppColors.primaryColor.withValues(alpha: 0.08),
                         child: const Icon(
-                          Icons.image_not_supported_outlined,
+                          Icons.shopping_bag_outlined,
                           color: AppColors.primaryColor,
                         ),
                       ),
-                    )
-                  : Container(
-                      color: AppColors.primaryColor.withValues(alpha: 0.08),
-                      child: const Icon(
-                        Icons.shopping_bag_outlined,
-                        color: AppColors.primaryColor,
-                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.name,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textColor,
                     ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.name,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textColor,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Qty: ${item.quantity}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.secondaryTextColor,
+                  const SizedBox(height: 4),
+                  Text(
+                    'Qty: ${item.quantity}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondaryTextColor,
+                    ),
                   ),
-                ),
-                if (item.productId != null && _productRatings.containsKey(item.productId)) ...[
-                  const SizedBox(height: 5),
-                  Row(
-                    children: List.generate(5, (i) {
-                      final filled = i < (_productRatings[item.productId] ?? 0);
-                      return Icon(
-                        filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                        size: 14,
-                        color: filled ? const Color(0xFFF59E0B) : AppColors.tertiaryTextColor,
-                      );
-                    }),
-                  ),
+                  if (item.productId != null &&
+                      _productRatings.containsKey(item.productId)) ...[
+                    const SizedBox(height: 5),
+                    Row(
+                      children: List.generate(5, (i) {
+                        final filled =
+                            i < (_productRatings[item.productId] ?? 0);
+                        return Icon(
+                          filled
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          size: 14,
+                          color: filled
+                              ? const Color(0xFFF59E0B)
+                              : AppColors.tertiaryTextColor,
+                        );
+                      }),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          Text(
-            price,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textColor,
+            Text(
+              price,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textColor,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -914,14 +983,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       child: Column(
         children: [
           _summaryRow(
-              'Subtotal', _money(_order.subTotal, _order.formattedSubTotal)),
+            'Subtotal',
+            _money(_order.subTotal, _order.formattedSubTotal),
+          ),
           if (_order.taxTotal > 0)
             _summaryRow('Tax', _money(_order.taxTotal, null)),
           if (_order.discountAmount > 0)
-            _summaryRow(
-              'Discount',
-              '- ${_money(_order.discountAmount, null)}',
-            ),
+            _summaryRow('Discount', '- ${_money(_order.discountAmount, null)}'),
           const Divider(height: 20, color: AppColors.dividerColor),
           _summaryRow(
             'Total',
@@ -944,9 +1012,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             style: TextStyle(
               fontSize: bold ? 16 : 14,
               fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-              color: bold
-                  ? AppColors.textColor
-                  : AppColors.secondaryTextColor,
+              color: bold ? AppColors.textColor : AppColors.secondaryTextColor,
             ),
           ),
           Text(
@@ -966,27 +1032,29 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final state = (refund['state'] as String? ?? '').toLowerCase();
     final reason = refund['reason'] as String?;
     final total = refund['grand_total'];
-    final totalStr = total != null ? '₹${(total as num).toStringAsFixed(0)}' : null;
+    final totalStr = total != null
+        ? '₹${(total as num).toStringAsFixed(0)}'
+        : null;
 
     final (bg, fg, icon, label) = switch (state) {
       'refunded' => (
-          AppColors.successColor.withValues(alpha: 0.08),
-          AppColors.successColor,
-          Icons.check_circle_outline_rounded,
-          'Refund Approved',
-        ),
+        AppColors.successColor.withValues(alpha: 0.08),
+        AppColors.successColor,
+        Icons.check_circle_outline_rounded,
+        'Refund Approved',
+      ),
       'rejected' => (
-          AppColors.errorColor.withValues(alpha: 0.08),
-          AppColors.errorColor,
-          Icons.cancel_outlined,
-          'Refund Rejected',
-        ),
+        AppColors.errorColor.withValues(alpha: 0.08),
+        AppColors.errorColor,
+        Icons.cancel_outlined,
+        'Refund Rejected',
+      ),
       _ => (
-          AppColors.secondaryColor.withValues(alpha: 0.08),
-          AppColors.secondaryColor,
-          Icons.hourglass_top_rounded,
-          'Refund Pending Review',
-        ),
+        AppColors.secondaryColor.withValues(alpha: 0.08),
+        AppColors.secondaryColor,
+        Icons.hourglass_top_rounded,
+        'Refund Pending Review',
+      ),
     };
 
     return Container(
@@ -1118,7 +1186,11 @@ class _RateProductsButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.star_rate_rounded, color: Colors.white, size: 20),
+              const Icon(
+                Icons.star_rate_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Text(
                 label,

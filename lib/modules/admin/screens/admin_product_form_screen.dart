@@ -28,6 +28,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
   late TextEditingController _vendorCtrl;
   late TextEditingController _priceCtrl;
   late TextEditingController _salePriceCtrl;
+  late TextEditingController _minQtyCtrl;
+  late TextEditingController _maxQtyCtrl;
   late TextEditingController _stockCtrl;
   late TextEditingController _shortDescCtrl;
   late TextEditingController _descCtrl;
@@ -78,6 +80,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     _priceCtrl     = TextEditingController(text: p != null ? p.price.toStringAsFixed(0) : '');
     _salePriceCtrl = TextEditingController(
         text: p?.specialPrice != null ? p!.specialPrice!.toStringAsFixed(0) : '');
+    _minQtyCtrl    = TextEditingController(text: p?.minQty != null ? '${p!.minQty}' : '1');
+    _maxQtyCtrl    = TextEditingController(text: p?.maxQty != null ? '${p!.maxQty}' : '');
     // A real, non-zero stock qty on an existing product is always shown as-is
     // — that's live inventory data, never overridden. But a lot of the
     // catalog never had inventory tracked at all (stockQty comes back 0),
@@ -148,6 +152,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           specialPrice: result.specialPrice,
           stockQty: result.stockQty,
           active: result.active,
+          minQty: result.minQty,
+          maxQty: result.maxQty,
         );
         _snack('Variant "${result.value}" added');
       } else {
@@ -160,6 +166,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           specialPrice: result.specialPrice,
           stockQty: result.stockQty,
           active: result.active,
+          minQty: result.minQty,
+          maxQty: result.maxQty,
         );
         _snack('Variant "${result.value}" updated');
       }
@@ -339,6 +347,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     _vendorCtrl.dispose();
     _priceCtrl.dispose();
     _salePriceCtrl.dispose();
+    _minQtyCtrl.dispose();
+    _maxQtyCtrl.dispose();
     _stockCtrl.dispose();
     _shortDescCtrl.dispose();
     _descCtrl.dispose();
@@ -362,6 +372,10 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     final specialPrice = _salePriceCtrl.text.trim().isEmpty
         ? null
         : double.tryParse(_salePriceCtrl.text.trim());
+    final minQty = int.tryParse(_minQtyCtrl.text.trim()) ?? 1;
+    final maxQty = _maxQtyCtrl.text.trim().isEmpty
+        ? null
+        : int.tryParse(_maxQtyCtrl.text.trim());
 
     try {
       final AdminProduct result;
@@ -382,6 +396,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           nameTe: _nameTeCtrl.text.trim(),
           shortDescriptionTe: _shortDescTeCtrl.text.trim(),
           descriptionTe: _descTeCtrl.text.trim(),
+          minQty: minQty,
+          maxQty: maxQty,
         );
         // Image upload needs a real product id, which only exists after
         // create succeeds — upload the staged files now, before returning.
@@ -411,6 +427,8 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           nameTe: _nameTeCtrl.text.trim(),
           shortDescriptionTe: _shortDescTeCtrl.text.trim(),
           descriptionTe: _descTeCtrl.text.trim(),
+          minQty: minQty,
+          maxQty: maxQty,
         );
       }
       if (!mounted) return;
@@ -555,7 +573,14 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                               )
                             : InkWell(
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: !_canWrite ? null : () async {
+                                // Also locked while saving — otherwise a tap here
+                                // during the in-flight save pushes this picker's
+                                // route on top of the screen, and _save()'s own
+                                // pop (once the request completes) closes
+                                // whichever route is topmost — this picker,
+                                // not the product screen — handing it an
+                                // AdminProduct where it expected a vendor name.
+                                onTap: (!_canWrite || _saving) ? null : () async {
                                   final result = await showVendorPicker(
                                     context,
                                     vendors: _vendors,
@@ -629,7 +654,9 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                           )
                         : InkWell(
                             borderRadius: BorderRadius.circular(12),
-                            onTap: !_canWrite ? null : () async {
+                            // Also locked while saving — see the matching note
+                            // on the Vendor field's onTap above for why.
+                            onTap: (!_canWrite || _saving) ? null : () async {
                               final result = await showCategoryPicker(
                                 context,
                                 categories: _categories,
@@ -699,6 +726,34 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                   label: 'Sale Price (₹)',
                   child: TextFormField(
                     controller: _salePriceCtrl,
+                    enabled: _canWrite,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: adminInputDecoration('Optional'),
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: AdminFieldLabel(
+                  label: 'Min Qty',
+                  child: TextFormField(
+                    controller: _minQtyCtrl,
+                    enabled: _canWrite,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: adminInputDecoration('Default: 1'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AdminFieldLabel(
+                  label: 'Max Qty',
+                  child: TextFormField(
+                    controller: _maxQtyCtrl,
                     enabled: _canWrite,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -1150,6 +1205,8 @@ class _VariantFormResult {
   final double? specialPrice;
   final int stockQty;
   final bool active;
+  final int minQty;
+  final int? maxQty;
   const _VariantFormResult({
     required this.value,
     this.label,
@@ -1157,6 +1214,8 @@ class _VariantFormResult {
     this.specialPrice,
     required this.stockQty,
     required this.active,
+    required this.minQty,
+    this.maxQty,
   });
 }
 
@@ -1176,6 +1235,8 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
   late TextEditingController _priceCtrl;
   late TextEditingController _salePriceCtrl;
   late TextEditingController _stockCtrl;
+  late TextEditingController _minQtyCtrl;
+  late TextEditingController _maxQtyCtrl;
   late bool _active;
 
   @override
@@ -1187,6 +1248,8 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
     _priceCtrl = TextEditingController(text: v != null ? v.price.toStringAsFixed(0) : '');
     _salePriceCtrl = TextEditingController(text: v?.specialPrice != null ? v!.specialPrice!.toStringAsFixed(0) : '');
     _stockCtrl = TextEditingController(text: v != null ? '${v.stockQty}' : '0');
+    _minQtyCtrl = TextEditingController(text: v?.minQty != null ? '${v!.minQty}' : '1');
+    _maxQtyCtrl = TextEditingController(text: v?.maxQty != null ? '${v!.maxQty}' : '');
     _active = v?.active ?? true;
   }
 
@@ -1197,6 +1260,8 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
     _priceCtrl.dispose();
     _salePriceCtrl.dispose();
     _stockCtrl.dispose();
+    _minQtyCtrl.dispose();
+    _maxQtyCtrl.dispose();
     super.dispose();
   }
 
@@ -1211,6 +1276,8 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
         specialPrice: _salePriceCtrl.text.trim().isEmpty ? null : double.tryParse(_salePriceCtrl.text.trim()),
         stockQty: int.tryParse(_stockCtrl.text.trim()) ?? 0,
         active: _active,
+        minQty: int.tryParse(_minQtyCtrl.text.trim()) ?? 1,
+        maxQty: _maxQtyCtrl.text.trim().isEmpty ? null : int.tryParse(_maxQtyCtrl.text.trim()),
       ),
     );
   }
@@ -1284,6 +1351,32 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
                 ),
+                const SizedBox(height: 12),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: AdminFieldLabel(
+                      label: 'Min Qty',
+                      child: TextFormField(
+                        controller: _minQtyCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: adminInputDecoration('Default: 1'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: AdminFieldLabel(
+                      label: 'Max Qty',
+                      child: TextFormField(
+                        controller: _maxQtyCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: adminInputDecoration('Optional'),
+                      ),
+                    ),
+                  ),
+                ]),
                 const SizedBox(height: 14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

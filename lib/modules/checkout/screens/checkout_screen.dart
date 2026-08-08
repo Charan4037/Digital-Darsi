@@ -7,6 +7,7 @@ import '../../../data/models/checkout_models.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../data/models/saved_address_model.dart';
 import '../../../data/storage/order_history_storage.dart';
+import '../../../utils/core/core.dart';
 import '../../../utils/payment/razorpay_service.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
@@ -97,12 +98,16 @@ class _CheckoutView extends StatelessWidget {
           listener: (context, state) {
             if (state.errorMessage != null &&
                 state.status == CheckoutStatus.failure) {
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(
-                  content: Text(state.errorMessage!),
-                  backgroundColor: AppColors.errorColor,
-                ));
+              if (CoreUtils.isServiceAreaError(state.errorMessage!)) {
+                CoreUtils.showServiceAreaDialog(context, state.errorMessage!);
+              } else {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(
+                    content: Text(state.errorMessage!),
+                    backgroundColor: AppColors.errorColor,
+                  ));
+              }
             }
             if (state.step == CheckoutStep.placed &&
                 state.placedOrder != null) {
@@ -1271,6 +1276,8 @@ class _OrderSummary extends StatelessWidget {
               'Discount',
               '- ${_fmt(cart.discountAmount, cart.formattedDiscountAmount)}',
             ),
+          for (final charge in cart.extraCharges)
+            _row(charge.name, _fmt(charge.amount, null)),
           if (shipping != null)
             _row(
               shipping!.title.isEmpty ? 'Shipping' : 'Shipping (${shipping!.title})',

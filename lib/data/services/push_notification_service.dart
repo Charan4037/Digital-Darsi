@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:open_file/open_file.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_service.dart';
 import '../api/auth_storage.dart';
@@ -46,6 +47,17 @@ class PushNotificationService {
   static const String _defaultChannelName = 'General';
   static const String _defaultChannelDescription =
       'Order updates, promotions and account notifications.';
+
+  // Separate low-noise channel for local file downloads (invoices, etc.) so
+  // users can mute/tune it independently of order-update pushes.
+  static const String _downloadsChannelId = 'digital_darsi_downloads_v1';
+  static const String _downloadsChannelName = 'Downloads';
+  static const String _downloadsChannelDescription =
+      'Notifies when a file (e.g. an invoice) finishes downloading.';
+
+  // Payload marker distinguishing a "tap opens a local file" notification
+  // from a normal FCM-routed notification — see onDidReceiveNotificationResponse.
+  static const String _openFilePayloadType = 'open_file';
 
   // SharedPreferences flag — once the user has been shown the in-app
   // rationale dialog (and either accepted or declined) we don't bother
@@ -108,7 +120,7 @@ class PushNotificationService {
   }
 
   Future<void> _initLocalNotifications() async {
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('@drawable/ic_notification');
     const iosInit = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -119,13 +131,23 @@ class PushNotificationService {
       const InitializationSettings(android: androidInit, iOS: iosInit),
       onDidReceiveNotificationResponse: (response) {
         debugPrint('[Push] Local notification tapped: ${response.payload}');
+        final data = _decodePayload(response.payload);
+        if (data['type'] == _openFilePayloadType) {
+          final path = data['path'] as String?;
+          if (path != null && path.isNotEmpty) {
+            OpenFile.open(path).then((result) {
+              debugPrint('[Push] OpenFile result: ${result.type} ${result.message}');
+            });
+          }
+          return;
+        }
         // Mirror the FCM tap path so any router/navigation logic only has
         // to live in one place.
-        _onMessageOpened(RemoteMessage(data: _decodePayload(response.payload)));
+        _onMessageOpened(RemoteMessage(data: data));
       },
     );
 
-    // Recreate the channel idempotently. Sound + vibration set EXPLICITLY
+    // Recreate the channels idempotently. Sound + vibration set EXPLICITLY
     // because some OEMs (MIUI in particular) default new app channels to
     // silent; relying on Android's implicit defaults isn't reliable.
     const channel = AndroidNotificationChannel(
@@ -136,10 +158,47 @@ class PushNotificationService {
       playSound: true,
       enableVibration: true,
     );
-    await _localNotifications
+    const downloadsChannel = AndroidNotificationChannel(
+      _downloadsChannelId,
+      _downloadsChannelName,
+      description: _downloadsChannelDescription,
+      importance: Importance.defaultImportance,
+      playSound: true,
+      enableVibration: true,
+    );
+    final androidPlugin = _localNotifications
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(channel);
+            AndroidFlutterLocalNotificationsPlugin>();
+    await androidPlugin?.createNotificationChannel(channel);
+    await androidPlugin?.createNotificationChannel(downloadsChannel);
+  }
+
+  /// Show a "download complete" notification that opens [filePath] with the
+  /// device's default viewer when tapped — mirrors the OS-level Download
+  /// Manager notification users expect from a browser download.
+  Future<void> showFileDownloadedNotification({
+    required String title,
+    required String body,
+    required String filePath,
+  }) async {
+    await _localNotifications.show(
+      filePath.hashCode,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _downloadsChannelId,
+          _downloadsChannelName,
+          channelDescription: _downloadsChannelDescription,
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          icon: '@drawable/ic_notification',
+          playSound: true,
+          enableVibration: true,
+        ),
+      ),
+      payload: _encodePayload({'type': _openFilePayloadType, 'path': filePath}),
+    );
   }
 
   /// Request OS notification permission once per install.
@@ -346,7 +405,7 @@ class PushNotificationService {
           channelDescription: _defaultChannelDescription,
           importance: Importance.high,
           priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
+          icon: '@drawable/ic_notification',
           // playSound on Android 8+ is sourced from the channel config —
           // we set it here too for completeness on older API levels.
           playSound: true,

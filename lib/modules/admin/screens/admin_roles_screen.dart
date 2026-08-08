@@ -103,9 +103,15 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
           IconButton(
             icon: const Icon(Icons.people_outline_rounded, color: kInk),
             tooltip: 'Admin Users',
-            onPressed: () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute(builder: (_) => const AdminAdminUsersScreen()),
-            ),
+            onPressed: () async {
+              // Promoting/demoting/reassigning a user there changes each
+              // role's adminUserCount here — reload on return instead of
+              // leaving the list stale until a manual pull-to-refresh.
+              await Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute(builder: (_) => const AdminAdminUsersScreen()),
+              );
+              if (mounted) _load();
+            },
           ),
           const SizedBox(width: 4),
         ],

@@ -16,6 +16,8 @@ import '../models/checkout_models.dart';
 import '../models/saved_address_model.dart';
 import '../models/wishlist_model.dart';
 import '../models/order_history_model.dart';
+import '../models/notification_model.dart';
+import '../models/vendor_store_model.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -174,9 +176,25 @@ class ApiService {
   /// Shows a generic "Something went wrong" toast for unexpected HTTP errors.
   /// Skips 2xx/3xx (success), 401 (handled by auth retry), and 404 (used as
   /// a silent "not found" sentinel by optional endpoints like banners).
+  ///
+  /// Also skips any response that already carries a `message` field — those
+  /// are expected, described errors (e.g. cart min/max-qty validation) that
+  /// the caller surfaces itself via its own exception/state flow. Firing this
+  /// generic toast on top of that specific message just doubles up on the
+  /// same failure with a less useful one.
   void _maybeShowErrorToast(http.Response response) {
     final code = response.statusCode;
     if (code < 400 || code == 401 || code == 404) return;
+    if (response.body.isNotEmpty) {
+      try {
+        final json = jsonDecode(response.body);
+        if (json is Map &&
+            json['message'] is String &&
+            (json['message'] as String).isNotEmpty) {
+          return;
+        }
+      } catch (_) {}
+    }
     Fluttertoast.showToast(
       msg: 'Something went wrong, please try again later.!',
       toastLength: Toast.LENGTH_LONG,
@@ -291,10 +309,7 @@ class ApiService {
     String url, {
     Map<String, String>? headers,
   }) async {
-    final base = {
-      ...(headers ?? _headers),
-      'X-Http-Method-Override': 'DELETE',
-    };
+    final base = {...(headers ?? _headers), 'X-Http-Method-Override': 'DELETE'};
     if (kDebugMode) {
       debugPrint('[API] --> DELETE $url');
       _logHeaders(base);
@@ -362,7 +377,8 @@ class ApiService {
         final categories = data
             .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
             .toList();
-        if (kDebugMode) debugPrint('[API] Loaded ${categories.length} main categories');
+        if (kDebugMode)
+          debugPrint('[API] Loaded ${categories.length} main categories');
         return categories;
       }
       throw Exception('Failed to load main categories: ${response.statusCode}');
@@ -465,6 +481,65 @@ class ApiService {
       return ProductListResponse.fromJson(json);
     }
     throw Exception('Failed to search products: ${response.statusCode}');
+  }
+
+  /// Public vendor profile (name + product count) for the consumer-facing
+  /// vendor store page opened from a product's "Sold by …" line.
+  ///
+  /// Backend contract (see ShopVendorController.GetVendor):
+  ///   GET /api/shop/vendors/{id}
+  ///   200 → { data: { id, name, nameTe, productCount } }
+  Future<VendorProfile> getVendorProfile(int vendorId) async {
+    final response = await _get('$baseUrl/api/shop/vendors/$vendorId');
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return VendorProfile.fromJson(json);
+    }
+    if (response.statusCode == 404) {
+      throw Exception('Vendor not found');
+    }
+    throw Exception('Failed to load vendor: ${response.statusCode}');
+  }
+
+  /// This vendor's products, optionally narrowed to one category — same
+  /// [ProductListResponse] shape as [getCategoryProducts], so the vendor
+  /// store page reuses the existing ProductCard grid unmodified.
+  ///
+  /// Backend contract (see ShopVendorController.GetVendorProducts):
+  ///   GET /api/shop/vendors/{id}/products?page=&limit=&categoryId=
+  Future<ProductListResponse> getVendorProducts(
+    int vendorId, {
+    int page = 1,
+    int limit = 20,
+    int? categoryId,
+  }) async {
+    final categoryParam = categoryId != null ? '&categoryId=$categoryId' : '';
+    final response = await _get(
+      '$baseUrl/api/shop/vendors/$vendorId/products?page=$page&limit=$limit$categoryParam',
+    );
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return ProductListResponse.fromJson(json);
+    }
+    throw Exception('Failed to load vendor products: ${response.statusCode}');
+  }
+
+  /// Distinct categories this vendor's products fall under — powers the
+  /// vendor store page's "Categories" tab.
+  ///
+  /// Backend contract (see ShopVendorController.GetVendorCategories):
+  ///   GET /api/shop/vendors/{id}/categories
+  ///   200 → { data: [{ id, name }, ...] }
+  Future<List<VendorCategoryTag>> getVendorCategories(int vendorId) async {
+    final response = await _get('$baseUrl/api/shop/vendors/$vendorId/categories');
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return (json['data'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(VendorCategoryTag.fromJson)
+          .toList();
+    }
+    throw Exception('Failed to load vendor categories: ${response.statusCode}');
   }
 
   /// Fetch a single product's full detail payload (description, image gallery,
@@ -620,7 +695,9 @@ class ApiService {
       if (response.statusCode == 200 && response.body.isNotEmpty) {
         final decoded = jsonDecode(response.body);
         if (decoded is List && decoded.isNotEmpty) {
-          return CustomerProfile.fromJson(decoded.first as Map<String, dynamic>);
+          return CustomerProfile.fromJson(
+            decoded.first as Map<String, dynamic>,
+          );
         }
         if (decoded is Map<String, dynamic>) {
           return CustomerProfile.fromJson(decoded);
@@ -1511,23 +1588,26 @@ class ApiService {
       discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
       itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
       placedAt: () {
-          final raw = (o['created_at'] as String?) ?? '';
-          if (raw.isEmpty) return DateTime.now();
-          final iso = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
-          final utc = iso.endsWith('Z') || iso.contains('+') ? iso : '${iso}Z';
-          return DateTime.tryParse(utc)?.toLocal() ?? DateTime.now();
-        }(),
+        final raw = (o['created_at'] as String?) ?? '';
+        if (raw.isEmpty) return DateTime.now();
+        final iso = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+        final utc = iso.endsWith('Z') || iso.contains('+') ? iso : '${iso}Z';
+        return DateTime.tryParse(utc)?.toLocal() ?? DateTime.now();
+      }(),
       items: (o['items'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
-          .map((i) => OrderHistoryItem(
-                id: (i['id'] as num?)?.toInt(),
-                productId: (i['product_id'] as num?)?.toInt(),
-                name: i['name'] as String? ?? '',
-                quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
-                price: (i['price'] as num?)?.toDouble() ?? 0,
-                total: (i['total'] as num?)?.toDouble() ?? 0,
-                imageUrl: i['image_url'] as String?,
-              ))
+          .map(
+            (i) => OrderHistoryItem(
+              id: (i['id'] as num?)?.toInt(),
+              productId: (i['product_id'] as num?)?.toInt(),
+              urlKey: i['url_key'] as String?,
+              name: i['name'] as String? ?? '',
+              quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
+              price: (i['price'] as num?)?.toDouble() ?? 0,
+              total: (i['total'] as num?)?.toDouble() ?? 0,
+              imageUrl: i['image_url'] as String?,
+            ),
+          )
           .toList(),
       shippingMethodTitle: o['shipping_title'] as String?,
     );
@@ -1537,8 +1617,7 @@ class ApiService {
   /// Returns `null` when unauthenticated or the order isn't found.
   Future<OrderHistoryEntry?> getCustomerOrderDetail(int orderId) async {
     try {
-      final response =
-          await _get('$baseUrl/api/shop/customer-orders/$orderId');
+      final response = await _get('$baseUrl/api/shop/customer-orders/$orderId');
       if (response.statusCode == 401 || response.statusCode == 403) {
         return null;
       }
@@ -1551,24 +1630,28 @@ class ApiService {
       final rawItems = o['items'] as List<dynamic>? ?? const [];
       final items = rawItems
           .whereType<Map<String, dynamic>>()
-          .map((i) => OrderHistoryItem(
-                id: (i['id'] as num?)?.toInt(),
-                productId: (i['product_id'] as num?)?.toInt(),
-                name: i['name'] as String? ?? '',
-                quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
-                price: (i['price'] as num?)?.toDouble() ?? 0,
-                formattedPrice:
-                    '₹${((i['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
-                total: (i['total'] as num?)?.toDouble() ?? 0,
-                formattedTotal:
-                    '₹${((i['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
-                imageUrl: i['image_url'] as String?,
-              ))
+          .map(
+            (i) => OrderHistoryItem(
+              id: (i['id'] as num?)?.toInt(),
+              productId: (i['product_id'] as num?)?.toInt(),
+              urlKey: i['url_key'] as String?,
+              name: i['name'] as String? ?? '',
+              quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
+              price: (i['price'] as num?)?.toDouble() ?? 0,
+              formattedPrice:
+                  '₹${((i['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+              total: (i['total'] as num?)?.toDouble() ?? 0,
+              formattedTotal:
+                  '₹${((i['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+              imageUrl: i['image_url'] as String?,
+            ),
+          )
           .toList();
 
       // Map the shipping address (fall back to billing if shipping absent)
-      final rawAddr = (o['shipping_address'] ?? o['billing_address'])
-          as Map<String, dynamic>?;
+      final rawAddr =
+          (o['shipping_address'] ?? o['billing_address'])
+              as Map<String, dynamic>?;
       OrderHistoryAddress? address;
       if (rawAddr != null) {
         final lines = rawAddr['address'];
@@ -1603,7 +1686,8 @@ class ApiService {
         discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
         itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
         placedAt:
-            DateTime.tryParse(o['created_at'] as String? ?? '') ?? DateTime.now(),
+            DateTime.tryParse(o['created_at'] as String? ?? '') ??
+            DateTime.now(),
         items: items,
         address: address,
         shippingMethodTitle: o['shipping_title'] as String?,
@@ -1612,6 +1696,33 @@ class ApiService {
     } catch (e) {
       debugPrint('[API] getCustomerOrderDetail error: $e');
       return null;
+    }
+  }
+
+  // ===========================================================================
+  // NOTIFICATIONS
+  // ===========================================================================
+
+  /// In-app notification inbox for the logged-in customer (last 30 days,
+  /// server-enforced — see ShopNotificationController). Returns an empty,
+  /// zero-page result rather than throwing on failure, since the bell icon
+  /// should degrade to an empty inbox, not crash the screen.
+  Future<NotificationListResponse> getNotifications({
+    int page = 1,
+    int limit = 20,
+  }) async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/notifications?page=$page&limit=$limit',
+      );
+      if (response.statusCode != 200) {
+        return const NotificationListResponse(items: [], total: 0, currentPage: 1, lastPage: 1);
+      }
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return NotificationListResponse.fromJson(json);
+    } catch (e) {
+      debugPrint('[API] getNotifications error: $e');
+      return const NotificationListResponse(items: [], total: 0, currentPage: 1, lastPage: 1);
     }
   }
 
@@ -1630,7 +1741,10 @@ class ApiService {
       final decoded = response.body.isNotEmpty
           ? jsonDecode(response.body) as Map<String, dynamic>?
           : null;
-      return (false, decoded?['message'] as String? ?? 'Failed to cancel order');
+      return (
+        false,
+        decoded?['message'] as String? ?? 'Failed to cancel order',
+      );
     } catch (e) {
       debugPrint('[API] cancelOrder error: $e');
       return (false, 'An error occurred. Please try again.');
@@ -1655,7 +1769,10 @@ class ApiService {
       final decoded = response.body.isNotEmpty
           ? jsonDecode(response.body) as Map<String, dynamic>?
           : null;
-      return (false, decoded?['message'] as String? ?? 'Failed to submit refund');
+      return (
+        false,
+        decoded?['message'] as String? ?? 'Failed to submit refund',
+      );
     } catch (e) {
       debugPrint('[API] requestRefund error: $e');
       return (false, 'An error occurred. Please try again.');
@@ -1722,9 +1839,7 @@ class ApiService {
       body: {'productId': productId},
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception(
-        _extractMessage(response) ?? 'Failed to add to wishlist',
-      );
+      throw Exception(_extractMessage(response) ?? 'Failed to add to wishlist');
     }
   }
 
@@ -1836,7 +1951,8 @@ class ApiService {
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
-        _extractMessage(response) ?? 'Failed to update review (${response.statusCode})',
+        _extractMessage(response) ??
+            'Failed to update review (${response.statusCode})',
       );
     }
   }
@@ -1885,7 +2001,8 @@ class ApiService {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
-        _extractMessage(response) ?? 'Failed to submit review (${response.statusCode})',
+        _extractMessage(response) ??
+            'Failed to submit review (${response.statusCode})',
       );
     }
   }
@@ -1928,10 +2045,13 @@ class ApiService {
       'netbanking' || 'net_banking' => 'Net Banking',
       'wallet' => 'Wallet',
       'free' => 'Free',
-      _ => method
+      _ =>
+        method
             .replaceAll('_', ' ')
             .split(' ')
-            .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+            .map(
+              (w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}',
+            )
             .join(' '),
     };
   }
@@ -1971,7 +2091,9 @@ class ApiService {
       // that lack the 'payload.signature' dot separator, which makes every
       // subsequent guest checkout call return "Cart not found".
       final pickedToken = _pickToken(json);
-      if (pickedToken != null && pickedToken.isNotEmpty && pickedToken.contains('.')) {
+      if (pickedToken != null &&
+          pickedToken.isNotEmpty &&
+          pickedToken.contains('.')) {
         await _saveCartToken(pickedToken);
       }
       return CartMutationResult(
@@ -2036,8 +2158,9 @@ class CheckoutSettings {
   bool isBelowMinimum(double cartTotal) =>
       hasMinimum && cartTotal < minimumOrderValue;
 
-  double shortfall(double cartTotal) =>
-      hasMinimum ? (minimumOrderValue - cartTotal).clamp(0, double.infinity) : 0;
+  double shortfall(double cartTotal) => hasMinimum
+      ? (minimumOrderValue - cartTotal).clamp(0, double.infinity)
+      : 0;
 }
 
 class CustomerOwnReview {

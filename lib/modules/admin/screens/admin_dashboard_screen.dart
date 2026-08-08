@@ -4,6 +4,8 @@ import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
+import 'admin_service_areas_screen.dart';
+import 'admin_extra_charges_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
@@ -26,10 +28,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String? _error;
   bool _accessDenied = false;
 
-  // Fail-closed: only shows the "Roles & Access" tile once the server
-  // confirms this admin can read roles_admins — never assume access while
-  // the permissions call is in flight or if it errors out.
-  bool _canManageRoles = false;
+  // Fail-closed: every Quick Actions tile stays hidden until the server
+  // confirms this admin can read that feature — an empty map means every
+  // `_canRead(...)` lookup below returns false, so nothing shows while the
+  // permissions call is in flight or if it errors out.
+  Map<String, ({bool canRead, bool canWrite})> _permissions = {};
+
+  bool _canRead(String featureKey) => _permissions[featureKey]?.canRead ?? false;
+
+  // Falls back to "Admin" for the X-Admin-Key bypass path (no customer, so
+  // no role) rather than showing something confusing like an empty label.
+  String _roleName = 'Admin';
 
   @override
   void initState() {
@@ -62,10 +71,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     try {
       final permissions = await _api.getMyPermissions();
       if (!mounted) return;
-      setState(() => _canManageRoles = permissions['roles_admins']?.canRead ?? false);
+      setState(() => _permissions = permissions);
     } catch (_) {
-      // UI convenience only — leave the tile hidden on failure rather than
+      // UI convenience only — leave every tile hidden on failure rather than
       // surfacing an error for a non-critical quick-action visibility check.
+    }
+
+    try {
+      final role = await _api.getMyRole();
+      if (!mounted || role == null) return;
+      setState(() => _roleName = role.name);
+    } catch (_) {
+      // Cosmetic label only — keep the "Admin" fallback on failure.
     }
   }
 
@@ -164,7 +181,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               Container(width: 6, height: 6, decoration: const BoxDecoration(color: kSuccess, shape: BoxShape.circle)),
               const SizedBox(width: 6),
-              const Text('Admin', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: kAdminPrimary)),
+              Text(_roleName, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: kAdminPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
@@ -222,7 +239,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Digital Darsi Admin', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.2), overflow: TextOverflow.ellipsis),
+                      Text('DarsiOnlineStore', style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.2), maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 4),
                       Text(
                         '${stats.activeVendors}/${stats.totalVendors} vendors active  ·  ${stats.totalCustomers} customers',
@@ -291,12 +308,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _buildQuickActions(BuildContext context) {
     final actions = [
-      _ActionData(icon: Icons.storefront_rounded, label: 'Vendors', color: kAdminPrimary, onTap: () => widget.onSwitchTab?.call(1)),
-      _ActionData(icon: Icons.category_rounded, label: 'Categories', color: kAdminSecondary, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
-      _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
-      _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: kSuccess, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
-      _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
-      if (_canManageRoles)
+      if (_canRead('vendors'))
+        _ActionData(icon: Icons.storefront_rounded, label: 'Vendors', color: kAdminPrimary, onTap: () => widget.onSwitchTab?.call(1)),
+      if (_canRead('global_categories'))
+        _ActionData(icon: Icons.category_rounded, label: 'Categories', color: kAdminSecondary, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
+      if (_canRead('customers'))
+        _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
+      if (_canRead('transactions'))
+        _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: kSuccess, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
+      if (_canRead('banners'))
+        _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
+      if (_canRead('service_areas'))
+        _ActionData(icon: Icons.location_on_rounded, label: 'Service Areas', color: const Color(0xFF2E7DC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminServiceAreasScreen()))),
+      if (_canRead('extra_charges'))
+        _ActionData(icon: Icons.receipt_long_rounded, label: 'Extra Charges', color: const Color(0xFF8E5A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminExtraChargesScreen()))),
+      if (_canRead('roles_admins'))
         _ActionData(icon: Icons.admin_panel_settings_rounded, label: 'Roles & Access', color: const Color(0xFF6B3550), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRolesScreen()))),
     ];
 

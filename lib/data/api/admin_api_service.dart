@@ -370,6 +370,8 @@ class AdminApiService {
     String? nameTe,
     String? shortDescriptionTe,
     String? descriptionTe,
+    int? minQty,
+    int? maxQty,
   }) async {
     final response = await _post('$baseUrl/api/v1/admin/global-products', body: {
       'name': name,
@@ -387,6 +389,8 @@ class AdminApiService {
       'nameTe': ?nameTe,
       'shortDescriptionTe': ?shortDescriptionTe,
       'descriptionTe': ?descriptionTe,
+      'minQty': ?minQty,
+      'maxQty': ?maxQty,
     });
     _throwOnError(response, 'Failed to create product');
     final json = _decodeObject(response);
@@ -410,6 +414,8 @@ class AdminApiService {
     String? nameTe,
     String? shortDescriptionTe,
     String? descriptionTe,
+    int? minQty,
+    int? maxQty,
   }) async {
     final response = await _put('$baseUrl/api/v1/admin/global-products/$id', body: {
       'name': name,
@@ -431,6 +437,8 @@ class AdminApiService {
       'nameTe': nameTe ?? '',
       'shortDescriptionTe': shortDescriptionTe ?? '',
       'descriptionTe': descriptionTe ?? '',
+      'minQty': ?minQty,
+      'maxQty': ?maxQty,
     });
     _throwOnError(response, 'Failed to update product');
     final json = _decodeObject(response);
@@ -511,6 +519,8 @@ class AdminApiService {
     double? specialPrice,
     required int stockQty,
     required bool active,
+    int? minQty,
+    int? maxQty,
   }) async {
     final response = await _post('$baseUrl/api/v1/admin/global-products/$productId/variants', body: {
       'value': value,
@@ -519,6 +529,8 @@ class AdminApiService {
       'specialPrice': ?specialPrice,
       'stockQty': stockQty,
       'active': active,
+      'minQty': ?minQty,
+      'maxQty': ?maxQty,
     });
     _throwOnError(response, 'Failed to add variant');
     final json = _decodeObject(response);
@@ -534,6 +546,8 @@ class AdminApiService {
     double? specialPrice,
     required int stockQty,
     required bool active,
+    int? minQty,
+    int? maxQty,
   }) async {
     final response = await _put('$baseUrl/api/v1/admin/global-products/$productId/variants/$variantId', body: {
       'value': value,
@@ -542,6 +556,8 @@ class AdminApiService {
       'specialPrice': ?specialPrice,
       'stockQty': stockQty,
       'active': active,
+      'minQty': ?minQty,
+      'maxQty': ?maxQty,
     });
     _throwOnError(response, 'Failed to update variant');
     final json = _decodeObject(response);
@@ -787,6 +803,142 @@ class AdminApiService {
   }
 
   // ===========================================================================
+  // SERVICE AREAS (delivery pincode allowlist — /admin/service-areas)
+  // ===========================================================================
+
+  Future<List<AdminServiceablePincode>> getServiceAreas() async {
+    final response = await _get('$baseUrl/api/v1/admin/service-areas');
+    _throwOnError(response, 'Failed to load service areas');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminServiceablePincode.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminServiceablePincode> createServiceArea({
+    required String pincode,
+    required String town,
+    String? district,
+    String? postalDivision,
+    bool active = true,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/service-areas', body: {
+      'pincode': pincode,
+      'town': town,
+      'district': ?district,
+      'postalDivision': ?postalDivision,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to add pincode');
+    final json = _decodeObject(response);
+    return AdminServiceablePincode.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminServiceablePincode> updateServiceArea(
+    int id, {
+    required String pincode,
+    required String town,
+    String? district,
+    String? postalDivision,
+    bool active = true,
+  }) async {
+    final response = await _put('$baseUrl/api/v1/admin/service-areas/$id', body: {
+      'pincode': pincode,
+      'town': town,
+      'district': ?district,
+      'postalDivision': ?postalDivision,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update pincode');
+    final json = _decodeObject(response);
+    return AdminServiceablePincode.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> setServiceAreaStatus(int id, bool active) async {
+    final response = await _patch('$baseUrl/api/v1/admin/service-areas/$id/status', body: {
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deleteServiceArea(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/service-areas/$id');
+    _throwOnError(response, 'Failed to delete pincode');
+    return _extractMessage(response, 'Pincode removed');
+  }
+
+  // ===========================================================================
+  // EXTRA CHARGES (cart-wide fees — /admin/extra-charges)
+  // ===========================================================================
+
+  Future<List<AdminExtraCharge>> getExtraCharges() async {
+    final response = await _get('$baseUrl/api/v1/admin/extra-charges');
+    _throwOnError(response, 'Failed to load extra charges');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminExtraCharge.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminExtraCharge> createExtraCharge({
+    required String name,
+    required String chargeType,
+    required double amount,
+    int? categoryId,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/extra-charges', body: {
+      'name': name,
+      'chargeType': chargeType,
+      'amount': amount,
+      'categoryId': ?categoryId,
+      'sortOrder': sortOrder,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to add charge');
+    final json = _decodeObject(response);
+    return AdminExtraCharge.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminExtraCharge> updateExtraCharge(
+    int id, {
+    required String name,
+    required String chargeType,
+    required double amount,
+    int? categoryId,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _put('$baseUrl/api/v1/admin/extra-charges/$id', body: {
+      'name': name,
+      'chargeType': chargeType,
+      'amount': amount,
+      'categoryId': ?categoryId,
+      'sortOrder': sortOrder,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update charge');
+    final json = _decodeObject(response);
+    return AdminExtraCharge.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> setExtraChargeStatus(int id, bool active) async {
+    final response = await _patch('$baseUrl/api/v1/admin/extra-charges/$id/status', body: {
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deleteExtraCharge(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/extra-charges/$id');
+    _throwOnError(response, 'Failed to delete charge');
+    return _extractMessage(response, 'Charge removed');
+  }
+
+  // ===========================================================================
   // CUSTOMERS
   // ===========================================================================
 
@@ -922,6 +1074,20 @@ class AdminApiService {
       final flags = value as Map<String, dynamic>;
       return MapEntry(key, (canRead: flags['canRead'] as bool? ?? false, canWrite: flags['canWrite'] as bool? ?? false));
     });
+  }
+
+  /// The caller's own role name/slug (e.g. "Data Evaluator") — same backend
+  /// response as [getMyPermissions], fetched separately so callers that only
+  /// need the permission map (the vast majority) aren't forced to also
+  /// thread a role object through. Returns null for the X-Admin-Key bypass
+  /// path (no customer, so no role) or if the caller isn't an admin at all.
+  Future<({String name, String slug})?> getMyRole() async {
+    final response = await _get('$baseUrl/api/v1/admin/me/permissions');
+    _throwOnError(response, 'Failed to load role');
+    final json = _decodeObject(response);
+    final role = json['role'] as Map<String, dynamic>?;
+    if (role == null) return null;
+    return (name: role['name'] as String? ?? '', slug: role['slug'] as String? ?? '');
   }
 
   // ===========================================================================

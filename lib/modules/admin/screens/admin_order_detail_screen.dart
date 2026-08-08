@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'dart:io' show Platform, File, Directory;
 import 'dart:convert';
 import 'package:path_provider/path_provider.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../data/api/auth_storage.dart';
+import '../../../data/services/push_notification_service.dart';
+import '../../../utils/media_scanner.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kInk, kCardBorder, kEyebrow, kPillBg;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -38,6 +41,15 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     _api.getMyPermissions().then((v) {
       if (mounted) setState(() => _canWrite = v['orders']?.canWrite ?? false);
     }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    // SnackBars are shown via the app-wide ScaffoldMessenger, so without
+    // this a "Downloaded: ..." toast started here keeps showing on
+    // whatever screen the user navigates to next.
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -148,13 +160,30 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
         await file.writeAsBytes(response.bodyBytes);
         print('[Invoice Download] File saved successfully, size: ${file.lengthSync()} bytes');
 
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('✓ Downloaded: $fileName'),
+        if (Platform.isAndroid) {
+          // Without this, the PDF sits in Download/ on disk but stays
+          // invisible in the system Downloads app / Files app.
+          await MediaScanner.scanFile(file.absolute.path);
+        }
+
+        // System notification carries the tap-to-open action (see
+        // PushNotificationService) — a plain native Toast below is just
+        // fire-and-forget confirmation, so there's no SnackBar auto-dismiss
+        // timer to fight with (Toast is OS-managed and always self-clears).
+        PushNotificationService.instance.showFileDownloadedNotification(
+          title: 'Invoice downloaded',
+          body: fileName,
+          filePath: filePath,
+        );
+
+        Fluttertoast.showToast(
+          msg: '✓ Downloaded: $fileName',
+          toastLength: Toast.LENGTH_LONG,
+          gravity: ToastGravity.BOTTOM,
           backgroundColor: kAdminPrimary,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          duration: const Duration(seconds: 3),
-        ));
+          textColor: Colors.white,
+          fontSize: 14.0,
+        );
       } else {
         String errorMessage = 'Unknown error';
         try {
@@ -426,7 +455,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(child: Text(item.name, style: AdminText.body.copyWith(fontWeight: FontWeight.w700))),
-                    Text('x${item.qty}', style: AdminText.caption),
+                    Text('x${item.qty}', style: AdminText.caption.copyWith(color: kInk, fontWeight: FontWeight.w700)),
                     const SizedBox(width: 12),
                     Text('₹${(item.price * item.qty).toStringAsFixed(0)}', style: AdminText.title),
                   ],

@@ -20,6 +20,9 @@ class ProductDetailsModel {
   final List<ProductReviewModel> reviews;
   final List<RelatedProductModel> relatedProducts;
   final String? vendorName;
+  final int? vendorId;
+  final int minQty;
+  final int? maxQty;
   final List<ProductVariation> variations;
 
   /// Product specification table (Brand, Weight, Shelf Life, …) scraped from
@@ -45,6 +48,9 @@ class ProductDetailsModel {
     this.reviews = const [],
     this.relatedProducts = const [],
     this.vendorName,
+    this.vendorId,
+    this.minQty = 1,
+    this.maxQty,
     this.variations = const [],
     this.specs = const [],
   });
@@ -73,6 +79,18 @@ class ProductDetailsModel {
     return list;
   }
 
+  /// Parse variants from API response 'variations' array.
+  /// Each variation has label, value, productId, price, specialPrice, formattedPrice, inStock.
+  static List<ProductVariation> _parseVariations(Map<String, dynamic> data) {
+    final variationsArray = data['variations'] as List<dynamic>?;
+    if (variationsArray == null || variationsArray.isEmpty) return const [];
+
+    return variationsArray
+        .whereType<Map<String, dynamic>>()
+        .map(ProductVariation.fromJson)
+        .toList();
+  }
+
   factory ProductDetailsModel.fromJson(Map<String, dynamic> json) {
     final data = (json['data'] as Map<String, dynamic>?) ?? json;
 
@@ -92,15 +110,39 @@ class ProductDetailsModel {
     final rawReviews = data['reviews'] as List<dynamic>? ?? const [];
     final rawRelated = data['relatedProducts'] as List<dynamic>? ?? const [];
 
+    // Extract prices from API response
+    double? regularPrice;
+    double? salePrice;
+    String? formattedPriceValue = data['formattedPrice'] as String?;
+
+    // Try root-level price first
+    final rootPrice = data['price'];
+    if (rootPrice != null) {
+      if (rootPrice is num) {
+        regularPrice = rootPrice.toDouble();
+      } else if (rootPrice is String) {
+        regularPrice = double.tryParse(rootPrice);
+      }
+    }
+
+    final rootSpecial = data['specialPrice'];
+    if (rootSpecial != null) {
+      if (rootSpecial is num) {
+        salePrice = rootSpecial.toDouble();
+      } else if (rootSpecial is String) {
+        salePrice = double.tryParse(rootSpecial);
+      }
+    }
+
     return ProductDetailsModel(
       id: (data['id'] as num).toInt(),
       sku: data['sku'] as String? ?? '',
       type: data['type'] as String?,
       name: data['name'] as String? ?? '',
       urlKey: data['urlKey'] as String?,
-      price: (data['price'] as num?)?.toDouble(),
-      specialPrice: (data['specialPrice'] as num?)?.toDouble(),
-      formattedPrice: data['formattedPrice'] as String?,
+      price: regularPrice,
+      specialPrice: salePrice,
+      formattedPrice: formattedPriceValue,
       description: data['description'] as String?,
       shortDescription: data['shortDescription'] as String?,
       baseImage: ApiService.resolveImageUrl(data['baseImage'] as String?),
@@ -117,11 +159,11 @@ class ProductDetailsModel {
           .map(RelatedProductModel.fromJson)
           .toList(),
       vendorName: data['vendorName'] as String?,
-      variations: (data['variations'] as List<dynamic>?)
-              ?.whereType<Map<String, dynamic>>()
-              .map(ProductVariation.fromJson)
-              .toList() ??
-          const [],
+      vendorId: (data['vendorId'] as num?)?.toInt(),
+      minQty: (data['minQty'] as num?)?.toInt() ?? 1,
+      maxQty: (data['maxQty'] as num?)?.toInt(),
+      // Try to parse variants array first (has full pricing), fall back to variations array
+      variations: _parseVariations(data),
       specs: (data['specs'] as List<dynamic>?)
               ?.whereType<Map<String, dynamic>>()
               .map(ProductSpec.fromJson)

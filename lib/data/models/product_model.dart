@@ -34,6 +34,12 @@ class ProductVariation {
   /// Whether the variant can be added to the cart.
   final bool inStock;
 
+  /// Minimum quantity that must be added to cart per order (default: 1).
+  final int minQty;
+
+  /// Maximum quantity that can be added to cart per order (null = unlimited).
+  final int? maxQty;
+
   ProductVariation({
     required this.label,
     required this.value,
@@ -42,11 +48,26 @@ class ProductVariation {
     this.specialPrice,
     this.formattedPrice,
     this.inStock = true,
+    this.minQty = 1,
+    this.maxQty,
   });
 
   double? get effectivePrice {
     if (specialPrice != null && specialPrice! > 0) return specialPrice;
     return price;
+  }
+
+  /// Struck-through MRP to show alongside [effectivePrice] — null when this
+  /// variant isn't actually on sale, same rule as [ProductDetailsModel.oldPrice].
+  double? get oldPrice =>
+      (specialPrice != null && specialPrice! > 0) ? price : null;
+
+  /// Percentage off this variant's own price, or 0 when it isn't discounted.
+  int get discountPercent {
+    if (price == null || price == 0 || specialPrice == null || specialPrice == 0) {
+      return 0;
+    }
+    return (((price! - specialPrice!) / price!) * 100).round();
   }
 
   factory ProductVariation.fromJson(Map<String, dynamic> json) {
@@ -59,6 +80,10 @@ class ProductVariation {
     final price = (json['price'] as num?)?.toDouble();
     final specialPrice = (json['specialPrice'] as num?)?.toDouble() ??
         (json['special_price'] as num?)?.toDouble();
+    final minQty = (json['minQty'] as num?)?.toInt() ??
+        (json['min_qty'] as num?)?.toInt() ?? 1;
+    final maxQty = (json['maxQty'] as num?)?.toInt() ??
+        (json['max_qty'] as num?)?.toInt();
     return ProductVariation(
       label: json['label']?.toString() ?? '',
       value: json['value']?.toString() ?? '',
@@ -68,6 +93,8 @@ class ProductVariation {
       formattedPrice: json['formattedPrice']?.toString() ??
           json['formatted_price']?.toString(),
       inStock: json['inStock'] as bool? ?? json['in_stock'] as bool? ?? true,
+      minQty: minQty,
+      maxQty: maxQty,
     );
   }
 }
@@ -94,6 +121,12 @@ class ProductModel {
   final double averageRating;
   final int reviewsCount;
 
+  /// Minimum quantity that must be added to cart per order (default: 1).
+  final int minQty;
+
+  /// Maximum quantity that can be added to cart per order (null = unlimited).
+  final int? maxQty;
+
   ProductModel({
     required this.id,
     required this.sku,
@@ -111,6 +144,8 @@ class ProductModel {
     this.hasVariants = false,
     this.averageRating = 0,
     this.reviewsCount = 0,
+    this.minQty = 1,
+    this.maxQty,
   });
 
   double get effectivePrice => (specialPrice != null && specialPrice! > 0)
@@ -157,6 +192,10 @@ class ProductModel {
           (json['type']?.toString() == 'configurable'),
       averageRating: (json['averageRating'] as num?)?.toDouble() ?? 0,
       reviewsCount: (json['reviewsCount'] as num?)?.toInt() ?? 0,
+      minQty: (json['minQty'] as num?)?.toInt() ??
+          (json['min_qty'] as num?)?.toInt() ?? 1,
+      maxQty: (json['maxQty'] as num?)?.toInt() ??
+          (json['max_qty'] as num?)?.toInt(),
     );
   }
 }

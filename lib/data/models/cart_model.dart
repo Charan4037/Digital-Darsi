@@ -23,6 +23,12 @@ class CartModel {
   final bool haveStockableItems;
   final List<CartItemModel> items;
 
+  /// Admin-defined charges (Handling, Processing Fee, etc.) — already
+  /// folded into [grandTotal] by the backend; kept itemized here so the
+  /// cart/checkout screens can show each one as its own line.
+  final List<CartExtraCharge> extraCharges;
+  final double extraChargesTotal;
+
   CartModel({
     required this.id,
     required this.isGuest,
@@ -43,6 +49,8 @@ class CartModel {
     this.paymentMethodTitle,
     required this.haveStockableItems,
     required this.items,
+    this.extraCharges = const [],
+    this.extraChargesTotal = 0,
   });
 
   /// Builds a cart from a list of items, recomputing the totals locally.
@@ -51,6 +59,7 @@ class CartModel {
   CartModel copyWithItems(List<CartItemModel> newItems) {
     final subTotal = newItems.fold<double>(0, (sum, i) => sum + i.total);
     final itemsQty = newItems.fold<double>(0, (sum, i) => sum + i.quantity);
+    final newGrandTotal = subTotal + taxTotal - discountAmount + extraChargesTotal;
     return CartModel(
       id: id,
       isGuest: isGuest,
@@ -60,18 +69,19 @@ class CartModel {
       subTotal: subTotal,
       taxTotal: taxTotal,
       discountAmount: discountAmount,
-      grandTotal: subTotal + taxTotal - discountAmount,
+      grandTotal: newGrandTotal,
       formattedSubTotal: '\u20B9${subTotal.toStringAsFixed(0)}',
       formattedTaxTotal: formattedTaxTotal,
       formattedDiscountAmount: formattedDiscountAmount,
-      formattedGrandTotal:
-          '\u20B9${(subTotal + taxTotal - discountAmount).toStringAsFixed(0)}',
+      formattedGrandTotal: '\u20B9${newGrandTotal.toStringAsFixed(0)}',
       couponCode: couponCode,
       shippingMethod: shippingMethod,
       paymentMethod: paymentMethod,
       paymentMethodTitle: paymentMethodTitle,
       haveStockableItems: haveStockableItems,
       items: newItems,
+      extraCharges: extraCharges,
+      extraChargesTotal: extraChargesTotal,
     );
   }
 
@@ -101,8 +111,39 @@ class CartModel {
       items: rawItems
           .map((e) => CartItemModel.fromJson(e as Map<String, dynamic>))
           .toList(),
+      extraCharges: (json['extra_charges'] as List<dynamic>?)
+              ?.map((e) => CartExtraCharge.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      extraChargesTotal: (json['extra_charges_total'] as num?)?.toDouble() ?? 0,
     );
   }
+}
+
+/// A single admin-defined charge (e.g. "Handling Charges") already resolved
+/// to a rupee amount by the backend — see ExtraChargeService.
+class CartExtraCharge {
+  final String name;
+  final String chargeType;
+  final double rate;
+  final double amount;
+  final String? formattedAmount;
+
+  const CartExtraCharge({
+    required this.name,
+    required this.chargeType,
+    required this.rate,
+    required this.amount,
+    this.formattedAmount,
+  });
+
+  factory CartExtraCharge.fromJson(Map<String, dynamic> json) => CartExtraCharge(
+        name: json['name'] as String? ?? '',
+        chargeType: json['charge_type'] as String? ?? 'fixed',
+        rate: (json['rate'] as num?)?.toDouble() ?? 0,
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        formattedAmount: json['formatted_amount'] as String?,
+      );
 }
 
 /// One selected attribute on a configurable cart item \u2014 e.g.
@@ -146,6 +187,12 @@ class CartItemModel {
   /// (e.g. Weight=50g, Colour=Red). Empty for simple products.
   final List<CartItemOption> selectedOptions;
 
+  /// Minimum quantity that must be purchased (default: 1)
+  final int minQty;
+
+  /// Maximum quantity that can be purchased (null = unlimited)
+  final int? maxQty;
+
   CartItemModel({
     required this.id,
     this.productId,
@@ -165,6 +212,8 @@ class CartItemModel {
     this.formattedOriginalPrice,
     this.storeName,
     this.selectedOptions = const [],
+    this.minQty = 1,
+    this.maxQty,
   });
 
   /// True when the item carries a non-zero discount (line total < MRP*qty)
@@ -315,6 +364,10 @@ class CartItemModel {
           : null,
       storeName: (storeName != null && storeName.isNotEmpty) ? storeName : null,
       selectedOptions: selected,
+      minQty: (json['min_qty'] as num?)?.toInt() ??
+          (nestedProduct?['min_qty'] as num?)?.toInt() ?? 1,
+      maxQty: (json['max_qty'] as num?)?.toInt() ??
+          (nestedProduct?['max_qty'] as num?)?.toInt(),
     );
   }
 }

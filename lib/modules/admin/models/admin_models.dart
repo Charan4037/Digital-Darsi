@@ -393,6 +393,8 @@ class AdminProduct {
   final String? nameTe;
   final String? shortDescriptionTe;
   final String? descriptionTe;
+  final int minQty;
+  final int? maxQty;
 
   AdminProduct({
     required this.id,
@@ -416,6 +418,8 @@ class AdminProduct {
     this.nameTe,
     this.shortDescriptionTe,
     this.descriptionTe,
+    this.minQty = 1,
+    this.maxQty,
   });
 
   double get effectivePrice => specialPrice ?? price;
@@ -445,6 +449,8 @@ class AdminProduct {
         nameTe: json['nameTe'] as String?,
         shortDescriptionTe: json['shortDescriptionTe'] as String?,
         descriptionTe: json['descriptionTe'] as String?,
+        minQty: _numToInt(json['minQty']) ?? 1,
+        maxQty: json['maxQty'] == null ? null : _numToInt(json['maxQty']),
       );
 }
 
@@ -476,6 +482,8 @@ class AdminProductVariant {
   final int stockQty;
   final bool inStock;
   final bool active;
+  final int minQty;
+  final int? maxQty;
 
   const AdminProductVariant({
     required this.id,
@@ -486,6 +494,8 @@ class AdminProductVariant {
     required this.stockQty,
     required this.inStock,
     required this.active,
+    this.minQty = 1,
+    this.maxQty,
   });
 
   double get effectivePrice => specialPrice ?? price;
@@ -499,6 +509,8 @@ class AdminProductVariant {
         stockQty: _numToInt(json['stockQty']),
         inStock: json['inStock'] as bool? ?? false,
         active: json['active'] as bool? ?? false,
+        minQty: _numToInt(json['minQty']) ?? 1,
+        maxQty: json['maxQty'] == null ? null : _numToInt(json['maxQty']),
       );
 }
 
@@ -771,6 +783,79 @@ const Map<String, String> kBannerSiteKeys = {
   'store': 'General Store',
   'services': 'Services',
 };
+
+/// A pincode the storefront delivers to (backend `ServiceablePincode` via
+/// `/api/v1/admin/service-areas`). Orders/addresses outside this allowlist
+/// are rejected — see CheckoutService/AccountService on the API side.
+class AdminServiceablePincode {
+  final int id;
+  String pincode;
+  String town;
+  String? district;
+  String? postalDivision;
+  bool active;
+
+  AdminServiceablePincode({
+    required this.id,
+    required this.pincode,
+    required this.town,
+    this.district,
+    this.postalDivision,
+    required this.active,
+  });
+
+  factory AdminServiceablePincode.fromJson(Map<String, dynamic> json) => AdminServiceablePincode(
+        id: _numToInt(json['id']),
+        pincode: json['pincode'] as String? ?? '',
+        town: json['town'] as String? ?? '',
+        district: json['district'] as String?,
+        postalDivision: json['postalDivision'] as String?,
+        active: json['isActive'] as bool? ?? true,
+      );
+}
+
+/// An additional cart-wide charge (e.g. "Handling Charges", "Processing
+/// Fee") — backend `ExtraCharge` via `/api/v1/admin/extra-charges`. Every
+/// active charge applies to every customer's cart; see ExtraChargeService
+/// on the API side for how chargeType/amount resolve to a rupee value.
+class AdminExtraCharge {
+  final int id;
+  String name;
+  String chargeType; // 'fixed' or 'percentage'
+  double amount;
+  int sortOrder;
+  bool active;
+
+  /// Null = applies to every cart (cart-wide). Set = only applies when the
+  /// cart contains a product from this category or one of its subcategories.
+  int? categoryId;
+  String? categoryName;
+
+  AdminExtraCharge({
+    required this.id,
+    required this.name,
+    required this.chargeType,
+    required this.amount,
+    required this.sortOrder,
+    required this.active,
+    this.categoryId,
+    this.categoryName,
+  });
+
+  bool get isPercentage => chargeType == 'percentage';
+  bool get isCategoryScoped => categoryId != null;
+
+  factory AdminExtraCharge.fromJson(Map<String, dynamic> json) => AdminExtraCharge(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        chargeType: json['chargeType'] as String? ?? 'fixed',
+        amount: _numToDouble(json['amount']),
+        sortOrder: _numToInt(json['sortOrder']),
+        active: json['isActive'] as bool? ?? true,
+        categoryId: json['categoryId'] == null ? null : _numToInt(json['categoryId']),
+        categoryName: json['categoryName'] as String?,
+      );
+}
 
 class AdminCategory {
   final int id;

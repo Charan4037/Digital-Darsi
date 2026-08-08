@@ -863,7 +863,10 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
               label: 'Parent Category',
               child: AdminCard(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                onTap: _canWrite ? _pickParent : null,
+                // Also locked while saving — see the note on _save()'s
+                // Navigator.pop for why (opening this picker mid-save would
+                // let _save()'s pop close the picker instead of this form).
+                onTap: (_canWrite && !_saving) ? _pickParent : null,
                 child: Row(
                   children: [
                     Container(

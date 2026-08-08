@@ -9,10 +9,33 @@ import '../../../data/models/product_details_model.dart';
 import '../../../data/models/product_model.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
-import 'home_screen.dart' show kPageBg;
+import 'home_screen.dart' show kPageBg, kEmerald;
+import 'vendor_store_screen.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
+
+// Matches a trailing quantity/weight token a product's own name may carry
+// as plain text (e.g. "Anjeer Dates Delight 150 grms", "Honey Dates Special
+// 210g", "Dabur Amla hair oil-550ml") rather than as a real backend variant
+// attribute. The separator before the number varies in scraped data — a
+// space, comma, or a hyphen glued directly onto the last word — so all three
+// are accepted.
+final RegExp _trailingQtyPattern = RegExp(
+  r'^(.*?)[\s,\-]+(\(?\d+(?:\.\d+)?\s?(?:kilograms?|kgs?|grams?|grms?|gms?|g|liters?|litres?|ltrs?|mls?|ml|l|pieces?|pcs?|packs?|pack|nos?|ozs?|oz|lbs?)\)?\.?)$',
+  caseSensitive: false,
+);
+
+({String base, String? qty}) _splitTrailingQty(String name) {
+  final trimmed = name.trim();
+  final match = _trailingQtyPattern.firstMatch(trimmed);
+  if (match == null) return (base: trimmed, qty: null);
+  final base = (match.group(1) ?? '').trim();
+  final qty = (match.group(2) ?? '').trim();
+  if (base.isEmpty || qty.isEmpty) return (base: trimmed, qty: null);
+  return (base: base, qty: qty);
+}
+
 /// Product detail page. Fed by `GET /api/v1/products/{urlKey}` — we hit that
 /// endpoint on first build and cache the result in state. The list row already
 /// has basic fields (name, price, base image), so we pass those in as a
@@ -50,32 +73,46 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kPageBg,
-      body: SafeArea(
-        child: FutureBuilder<ProductDetailsModel>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return _LoadingView(preview: widget.preview);
-            }
-            if (snapshot.hasError) {
-              return Column(
-                children: [
-                  _BackBar(title: widget.preview?.name ?? 'Product'),
-                  Expanded(
-                    child: ErrorStateView(
-                      message: 'We couldn\'t load this product.',
-                      onRetry: _reload,
+    return BlocListener<CartBloc, CartState>(
+      listenWhen: (p, c) => p.errorMessage != c.errorMessage && c.errorMessage != null,
+      listener: (context, state) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(state.errorMessage ?? 'Something went wrong'),
+              backgroundColor: AppColors.errorColor,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      },
+      child: Scaffold(
+        backgroundColor: kPageBg,
+        body: SafeArea(
+          child: FutureBuilder<ProductDetailsModel>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return _LoadingView(preview: widget.preview);
+              }
+              if (snapshot.hasError) {
+                return Column(
+                  children: [
+                    _BackBar(title: widget.preview?.name ?? 'Product'),
+                    Expanded(
+                      child: ErrorStateView(
+                        message: 'We couldn\'t load this product.',
+                        onRetry: _reload,
+                      ),
                     ),
-                  ),
-                ],
-              );
-            }
-            final product = snapshot.data!;
-            final resolvedColor = widget.themeColor ?? CategoryTheme.forUrl(widget.preview?.baseImage ?? product.baseImage).primary;
-            return _DetailsView(product: product, themeColor: resolvedColor);
-          },
+                  ],
+                );
+              }
+              final product = snapshot.data!;
+              final resolvedColor = widget.themeColor ?? CategoryTheme.forUrl(widget.preview?.baseImage ?? product.baseImage).primary;
+              return _DetailsView(product: product, themeColor: resolvedColor);
+            },
+          ),
         ),
       ),
     );
@@ -99,18 +136,45 @@ class _DetailsViewState extends State<_DetailsView> {
   late final PageController _pageController;
   int _currentImage = 0;
   int? _selectedVariationIndex;
+  late final List<ProductVariation> _allVariations;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
-    // Pre-select the first in-stock variant so the price row + add-to-cart
-    // button reflect a real choice on first paint.
-    final variations = widget.product.variations;
+
+    // Build variations list: if product has variants, prepend parent product as first option
+    final product = widget.product;
+    final variations = product.variations;
+
     if (variations.isNotEmpty) {
-      final firstAvailable =
-          variations.indexWhere((v) => v.inStock);
+      // Create a synthetic parent variant representing the parent product
+      // itself. It has no real distinguishing attribute value the way a
+      // true variant does (e.g. "2pcs") — it IS the named product. If the
+      // parent's own name carries a trailing quantity/weight as plain text
+      // (e.g. "... 150g"), use that as the chip value so it reads like a
+      // real variant instead of a meaningless "Default" placeholder; if the
+      // name has no such suffix, fall back to the product name itself.
+      final parentVariant = ProductVariation(
+        label: product.name,
+        value: _splitTrailingQty(product.name).qty ?? '',
+        productId: product.id,
+        price: product.price,
+        specialPrice: product.specialPrice,
+        formattedPrice: product.formattedPrice,
+        inStock: product.inStock,
+        minQty: product.minQty,
+        maxQty: product.maxQty,
+      );
+      // Prepend parent to variants list so it's the first option
+      _allVariations = [parentVariant, ...variations];
+
+      // Pre-select the first in-stock option (parent or first available variant)
+      final firstAvailable = _allVariations.indexWhere((v) => v.inStock);
       _selectedVariationIndex = firstAvailable >= 0 ? firstAvailable : 0;
+    } else {
+      // No variants: just use empty list, no selection needed
+      _allVariations = [];
     }
   }
 
@@ -123,9 +187,8 @@ class _DetailsViewState extends State<_DetailsView> {
   ProductVariation? get _selectedVariation {
     final i = _selectedVariationIndex;
     if (i == null) return null;
-    final variations = widget.product.variations;
-    if (i < 0 || i >= variations.length) return null;
-    return variations[i];
+    if (i < 0 || i >= _allVariations.length) return null;
+    return _allVariations[i];
   }
 
   /// Price the user is actually paying right now — picks the selected
@@ -171,7 +234,13 @@ class _DetailsViewState extends State<_DetailsView> {
   Widget build(BuildContext context) {
     final product = widget.product;
     final gallery = product.gallery;
-    final hasDiscount = product.discountPercent > 0;
+    // Same variant-aware fallback as _displayPrice/_PriceAndCartRow — the
+    // ribbon must reflect whichever variant is actually selected, not
+    // always the parent product's own discount.
+    final variant = _selectedVariation;
+    final usingVariantPricing = variant != null && variant.price != null;
+    final displayDiscountPercent = usingVariantPricing ? variant.discountPercent : product.discountPercent;
+    final hasDiscount = displayDiscountPercent > 0;
 
     return Column(
       children: [
@@ -188,7 +257,7 @@ class _DetailsViewState extends State<_DetailsView> {
                   currentIndex: _currentImage,
                   onPageChanged: (i) => setState(() => _currentImage = i),
                   discountPercent:
-                      hasDiscount ? product.discountPercent : null,
+                      hasDiscount ? displayDiscountPercent : null,
                   inStock: product.inStock,
                   themeColor: widget.themeColor,
                 ),
@@ -203,25 +272,41 @@ class _DetailsViewState extends State<_DetailsView> {
                       ),
                       const SizedBox(height: 12),
                       if ((product.vendorName ?? '').isNotEmpty) ...[
-                        Row(
-                          children: [
-                            const Icon(Icons.storefront_outlined,
-                                size: 14,
-                                color: AppColors.secondaryTextColor),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                'Sold by ${product.vendorName}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.secondaryTextColor,
+                        InkWell(
+                          onTap: product.vendorId != null
+                              ? () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => VendorStoreScreen(
+                                        vendorId: product.vendorId!,
+                                        vendorName: product.vendorName!,
+                                        accentColor: widget.themeColor ?? kEmerald,
+                                      ),
+                                    ),
+                                  )
+                              : null,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.storefront_outlined,
+                                  size: 14,
+                                  color: AppColors.secondaryTextColor),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  'Sold by ${product.vendorName}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.secondaryTextColor,
+                                    decoration: product.vendorId != null ? TextDecoration.underline : null,
+                                    decorationColor: AppColors.secondaryTextColor,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 6),
                       ],
@@ -235,10 +320,10 @@ class _DetailsViewState extends State<_DetailsView> {
                           letterSpacing: -0.5,
                         ),
                       ),
-                      if (product.variations.isNotEmpty) ...[
+                      if (_allVariations.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         _VariationsPicker(
-                          variations: product.variations,
+                          variations: _allVariations,
                           selectedIndex: _selectedVariationIndex,
                           onSelected: (i) =>
                               setState(() => _selectedVariationIndex = i),
@@ -336,6 +421,16 @@ class _DetailsViewState extends State<_DetailsView> {
                         ),
                         const SizedBox(height: 12),
                         _RelatedList(items: product.relatedProducts),
+                      ],
+                      if (product.vendorId != null && (product.vendorName ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        _SectionDivider(),
+                        const SizedBox(height: 18),
+                        _VendorStoreBanner(
+                          vendorId: product.vendorId!,
+                          vendorName: product.vendorName!,
+                          themeColor: widget.themeColor ?? kEmerald,
+                        ),
                       ],
                     ],
                   ),
@@ -436,16 +531,21 @@ class _VariationsPicker extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        parts.value.isEmpty ? v.label : parts.value,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: fgColor,
-                          letterSpacing: -0.1,
-                          decoration: disabled
-                              ? TextDecoration.lineThrough
-                              : TextDecoration.none,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: Text(
+                          parts.value.isEmpty ? v.label : parts.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: fgColor,
+                            letterSpacing: -0.1,
+                            decoration: disabled
+                                ? TextDecoration.lineThrough
+                                : TextDecoration.none,
+                          ),
                         ),
                       ),
                       if (priceLabel != null && priceLabel.isNotEmpty) ...[
@@ -818,7 +918,12 @@ class _PriceAndCartRow extends StatelessWidget {
   void _onAdd(BuildContext context) {
     final selected = <CartItemOption>[];
     final v = selectedVariation;
-    if (v != null) {
+    // The "Default" entry is a synthetic stand-in for the parent product
+    // itself (see _DetailsViewState.initState), not a real chosen
+    // attribute — recording it as a CartItemOption would render a
+    // "PRODUCT NAME · DEFAULT" chip in the cart for something that was
+    // never actually a variant choice.
+    if (v != null && v.productId != product.id) {
       final label = v.label.isNotEmpty ? v.label : 'Option';
       final value = v.value.isNotEmpty ? v.value : v.label;
       if (value.isNotEmpty) {
@@ -828,7 +933,7 @@ class _PriceAndCartRow extends StatelessWidget {
     context.read<CartBloc>().add(
           CartItemAdded(
             productId: addToCartProductId,
-            quantity: 1,
+            quantity: v?.minQty ?? product.minQty,
             selectedOptions: selected,
           ),
         );
@@ -836,8 +941,17 @@ class _PriceAndCartRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showDiscount = product.oldPrice != null &&
-        displayPrice == product.effectivePrice;
+    // Discount info must come from whatever is actually selected — a
+    // variant has its own price/specialPrice, unrelated to the parent
+    // product's. Comparing displayPrice against product.effectivePrice (the
+    // old check) only matched when the selected variant happened to equal
+    // the parent's own price, so every other variant silently lost its
+    // "% OFF" badge and struck-through MRP even when it had a real discount.
+    final variant = selectedVariation;
+    final usingVariantPricing = variant != null && variant.price != null;
+    final oldPrice = usingVariantPricing ? variant.oldPrice : product.oldPrice;
+    final discountPercent = usingVariantPricing ? variant.discountPercent : product.discountPercent;
+    final showDiscount = oldPrice != null;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -856,7 +970,7 @@ class _PriceAndCartRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    '${product.discountPercent}% OFF',
+                    '$discountPercent% OFF',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w800,
@@ -883,7 +997,7 @@ class _PriceAndCartRow extends StatelessWidget {
                   if (showDiscount) ...[
                     const SizedBox(width: 8),
                     Text(
-                      '₹${product.oldPrice!.toStringAsFixed(0)}',
+                      '₹${oldPrice.toStringAsFixed(0)}',
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.tertiaryTextColor,
@@ -950,7 +1064,13 @@ class _PriceAndCartRow extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  enabled ? 'Add to Cart' : 'Unavailable',
+                                  !enabled
+                                      ? 'Unavailable'
+                                      : (selectedVariation?.minQty ??
+                                                  product.minQty) >
+                                              1
+                                          ? 'Add ${selectedVariation?.minQty ?? product.minQty}'
+                                          : 'Add to Cart',
                                   style: TextStyle(
                                     color: disabled
                                         ? AppColors.tertiaryTextColor
@@ -981,6 +1101,82 @@ class _SectionDivider extends StatelessWidget {
       height: 1,
       thickness: 1,
       color: AppColors.dividerColor,
+    );
+  }
+}
+
+/// Closing CTA on the product page — a second, more explicit way to reach
+/// the vendor's store beyond the small "Sold by …" line up in the header,
+/// so a user who scrolled straight to the bottom (past specs/reviews/
+/// related products) still has an obvious way to browse everything else
+/// this seller has. Navigates to the exact same [VendorStoreScreen] as the
+/// header link — same destination, just a second, easier-to-notice entry
+/// point.
+class _VendorStoreBanner extends StatelessWidget {
+  final int vendorId;
+  final String vendorName;
+  final Color themeColor;
+
+  const _VendorStoreBanner({
+    required this.vendorId,
+    required this.vendorName,
+    required this.themeColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: themeColor.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => VendorStoreScreen(
+              vendorId: vendorId,
+              vendorName: vendorName,
+              accentColor: themeColor,
+            ),
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: themeColor.withValues(alpha: 0.18)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: themeColor.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(Icons.storefront_rounded, size: 18, color: themeColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'View all products from $vendorName',
+                  // No maxLines/ellipsis — the vendor name should always be
+                  // fully readable here, even if it wraps to a second line.
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textColor,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right_rounded, size: 20, color: themeColor),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1380,15 +1576,45 @@ class _BottomQuantityStepper extends StatelessWidget {
   const _BottomQuantityStepper({Key? key, required this.item})
       : super(key: key);
 
+  bool get _isAtMaxQty => item.maxQty != null && item.quantity >= item.maxQty!;
+
+  bool get _isAtMinQty => item.quantity <= item.minQty || item.quantity <= 1;
+
   void _change(BuildContext context, int delta) {
     final next = item.quantity + delta;
-    if (next < 1) {
-      context.read<CartBloc>().add(CartItemRemoved(item.id));
+
+    // Stays reachable even at the floor/cap (see build()) so tapping it
+    // still surfaces the "why" toast instead of doing nothing.
+    if (delta > 0 && item.maxQty != null && next > item.maxQty!) {
+      _showLimitToast(context, 'You can add this item up to ${item.maxQty} only');
       return;
     }
+
+    if (delta < 0 && next < item.minQty) {
+      if (next < 1) {
+        context.read<CartBloc>().add(CartItemRemoved(item.id));
+        return;
+      }
+      _showLimitToast(context, 'You need at least ${item.minQty} of this item');
+      return;
+    }
+
     context
         .read<CartBloc>()
         .add(CartItemQuantityChanged(cartItemId: item.id, quantity: next));
+  }
+
+  void _showLimitToast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 2),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override
@@ -1403,6 +1629,7 @@ class _BottomQuantityStepper extends StatelessWidget {
             _StepperButton(
               icon: Icons.remove_rounded,
               onTap: () => _change(context, -1),
+              dimmed: _isAtMinQty,
             ),
             Expanded(
               child: FittedBox(
@@ -1421,6 +1648,7 @@ class _BottomQuantityStepper extends StatelessWidget {
             _StepperButton(
               icon: Icons.add_rounded,
               onTap: () => _change(context, 1),
+              dimmed: _isAtMaxQty,
             ),
           ],
         ),
@@ -1431,9 +1659,14 @@ class _BottomQuantityStepper extends StatelessWidget {
 
 class _StepperButton extends StatelessWidget {
   final IconData icon;
-  final VoidCallback onTap;
-  const _StepperButton({Key? key, required this.icon, required this.onTap})
-      : super(key: key);
+  final VoidCallback? onTap;
+  final bool dimmed;
+  const _StepperButton({
+    Key? key,
+    required this.icon,
+    required this.onTap,
+    this.dimmed = false,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -1444,7 +1677,11 @@ class _StepperButton extends StatelessWidget {
         width: 52,
         height: 52,
         alignment: Alignment.center,
-        child: Icon(icon, size: 22, color: Colors.white),
+        child: Icon(
+          icon,
+          size: 22,
+          color: (onTap == null || dimmed) ? Colors.white38 : Colors.white,
+        ),
       ),
     );
   }

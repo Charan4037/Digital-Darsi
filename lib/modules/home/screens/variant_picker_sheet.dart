@@ -109,6 +109,9 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
   int get _addToCartProductId =>
       _selectedVariation?.productId ?? _details?.id ?? widget.preview.id;
 
+  int get _addToCartQuantity =>
+      _selectedVariation?.minQty ?? _details?.minQty ?? widget.preview.minQty;
+
   bool get _addEnabled {
     if (_loading || _error != null) return false;
     final details = _details;
@@ -136,7 +139,7 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
     context.read<CartBloc>().add(
           CartItemAdded(
             productId: _addToCartProductId,
-            quantity: 1,
+            quantity: _addToCartQuantity,
             selectedOptions: selected,
           ),
         );
@@ -388,9 +391,10 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
 
   Widget _buildFooter() {
     final disabled = !_addEnabled;
+    final qty = _addToCartQuantity;
     final priceText = _loading
         ? '—'
-        : '₹${_displayPrice.toStringAsFixed(0)}';
+        : '₹${(_displayPrice * qty).toStringAsFixed(0)}';
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       decoration: const BoxDecoration(
@@ -406,9 +410,9 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Total',
-                  style: TextStyle(
+                Text(
+                  qty > 1 ? 'Total (Qty: $qty)' : 'Total',
+                  style: const TextStyle(
                     fontSize: 11.5,
                     color: AppColors.secondaryTextColor,
                     fontWeight: FontWeight.w500,

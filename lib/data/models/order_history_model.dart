@@ -40,28 +40,29 @@ class OrderHistoryEntry {
   });
 
   Map<String, dynamic> toJson() => {
-        'incrementId': incrementId,
-        'orderId': orderId,
-        'placedAt': placedAt.toIso8601String(),
-        'status': status,
-        'grandTotal': grandTotal,
-        'formattedGrandTotal': formattedGrandTotal,
-        'subTotal': subTotal,
-        'formattedSubTotal': formattedSubTotal,
-        'taxTotal': taxTotal,
-        'discountAmount': discountAmount,
-        'itemsCount': itemsCount,
-        'items': items.map((e) => e.toJson()).toList(),
-        'address': address?.toJson(),
-        'shippingMethodTitle': shippingMethodTitle,
-        'paymentMethodTitle': paymentMethodTitle,
-      };
+    'incrementId': incrementId,
+    'orderId': orderId,
+    'placedAt': placedAt.toIso8601String(),
+    'status': status,
+    'grandTotal': grandTotal,
+    'formattedGrandTotal': formattedGrandTotal,
+    'subTotal': subTotal,
+    'formattedSubTotal': formattedSubTotal,
+    'taxTotal': taxTotal,
+    'discountAmount': discountAmount,
+    'itemsCount': itemsCount,
+    'items': items.map((e) => e.toJson()).toList(),
+    'address': address?.toJson(),
+    'shippingMethodTitle': shippingMethodTitle,
+    'paymentMethodTitle': paymentMethodTitle,
+  };
 
   factory OrderHistoryEntry.fromJson(Map<String, dynamic> json) {
     return OrderHistoryEntry(
       incrementId: json['incrementId'] as String? ?? '',
       orderId: (json['orderId'] as num?)?.toInt(),
-      placedAt: DateTime.tryParse(json['placedAt'] as String? ?? '') ??
+      placedAt:
+          DateTime.tryParse(json['placedAt'] as String? ?? '') ??
           DateTime.now(),
       status: json['status'] as String? ?? 'pending',
       grandTotal: (json['grandTotal'] as num?)?.toDouble() ?? 0,
@@ -79,7 +80,8 @@ class OrderHistoryEntry {
           .toList(),
       address: json['address'] is Map<String, dynamic>
           ? OrderHistoryAddress.fromJson(
-              json['address'] as Map<String, dynamic>)
+              json['address'] as Map<String, dynamic>,
+            )
           : null,
       shippingMethodTitle: json['shippingMethodTitle'] as String?,
       paymentMethodTitle: json['paymentMethodTitle'] as String?,
@@ -90,6 +92,7 @@ class OrderHistoryEntry {
 class OrderHistoryItem {
   final int? id;
   final int? productId;
+  final String? urlKey;
   final String name;
   final int quantity;
   final double price;
@@ -101,6 +104,7 @@ class OrderHistoryItem {
   const OrderHistoryItem({
     this.id,
     this.productId,
+    this.urlKey,
     required this.name,
     required this.quantity,
     required this.price,
@@ -111,21 +115,23 @@ class OrderHistoryItem {
   });
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'productId': productId,
-        'name': name,
-        'quantity': quantity,
-        'price': price,
-        'formattedPrice': formattedPrice,
-        'total': total,
-        'formattedTotal': formattedTotal,
-        'imageUrl': imageUrl,
-      };
+    'id': id,
+    'productId': productId,
+    'urlKey': urlKey,
+    'name': name,
+    'quantity': quantity,
+    'price': price,
+    'formattedPrice': formattedPrice,
+    'total': total,
+    'formattedTotal': formattedTotal,
+    'imageUrl': imageUrl,
+  };
 
   factory OrderHistoryItem.fromJson(Map<String, dynamic> json) {
     return OrderHistoryItem(
       id: (json['id'] as num?)?.toInt(),
       productId: (json['productId'] as num?)?.toInt(),
+      urlKey: json['urlKey'] as String?,
       name: json['name'] as String? ?? '',
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       price: (json['price'] as num?)?.toDouble() ?? 0,
@@ -161,15 +167,15 @@ class OrderHistoryAddress {
   });
 
   Map<String, dynamic> toJson() => {
-        'fullName': fullName,
-        'address': address,
-        'city': city,
-        'state': state,
-        'country': country,
-        'postcode': postcode,
-        'phone': phone,
-        'email': email,
-      };
+    'fullName': fullName,
+    'address': address,
+    'city': city,
+    'state': state,
+    'country': country,
+    'postcode': postcode,
+    'phone': phone,
+    'email': email,
+  };
 
   factory OrderHistoryAddress.fromJson(Map<String, dynamic> json) {
     return OrderHistoryAddress(

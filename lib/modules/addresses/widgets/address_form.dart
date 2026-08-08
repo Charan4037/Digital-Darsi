@@ -176,7 +176,7 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
               Expanded(
                 child: _field(
                   _postcode,
-                  'Postcode',
+                  'Pincode',
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -188,16 +188,11 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: _field(_state, 'State', required: true)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _field(_country, 'Country',
-                    helper: 'ISO code, e.g. IN', required: true),
-              ),
-            ],
-          ),
+          // Country isn't shown — the app only serves Indian pincodes today
+          // (see ServiceAreaService on the API side), so it's just defaulted
+          // to 'IN' in initState() and submitted silently with the rest of
+          // the form.
+          _field(_state, 'State', required: true),
           const SizedBox(height: 12),
           if (widget.showSaveCheckbox)
             _CheckboxRow(

@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/services/deep_link_service.dart';
+import '../../../data/services/push_notification_service.dart';
 import '../../../data/models/banner_model.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/category_model.dart';
@@ -19,6 +20,7 @@ import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
 import '../../cart/screens/cart_screen.dart';
+import '../../notifications/screens/notifications_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../wishlist/bloc/wishlist_bloc.dart';
 import '../../wishlist/bloc/wishlist_event.dart';
@@ -77,8 +79,19 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         DeepLinkService.instance.clearPending();
         _openProductFromDeepLink(pending);
       }
+      // Cold start via a tapped push notification (app was terminated) —
+      // PushNotificationService.initialize() captured this before the UI
+      // existed to navigate anywhere; consume it now that we can.
+      final pendingTap = PushNotificationService.instance.consumePendingTap();
+      if (pendingTap != null) _openNotifications();
     });
     DeepLinkService.instance.startListening(_openProductFromDeepLink);
+    // Foreground/background tap on a push (app already running) — see
+    // PushNotificationService._onMessageOpened. Every push currently routed
+    // through NotificationService also gets an in-app inbox row, so simply
+    // opening the inbox surfaces whatever was tapped without needing
+    // per-type deep-link routing here.
+    PushNotificationService.instance.tapStream.addListener(_onPushTapped);
   }
 
   @override
@@ -91,7 +104,20 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   void dispose() {
     appRouteObserver.unsubscribe(this);
     DeepLinkService.instance.stopListening();
+    PushNotificationService.instance.tapStream.removeListener(_onPushTapped);
     super.dispose();
+  }
+
+  void _onPushTapped() {
+    if (PushNotificationService.instance.tapStream.value == null) return;
+    _openNotifications();
+  }
+
+  void _openNotifications() {
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+    );
   }
 
   // Called when a root-navigator route (cart / checkout / order-success) is
@@ -692,6 +718,36 @@ class _HomePageState extends State<_HomePage> {
     }
   }
 
+  // Re-fetches the current category's product list in the background,
+  // swapping the data in once it arrives — no loading spinner, no clearing
+  // `_products` first (unlike _loadProducts, which is for switching
+  // categories and is expected to show a loading state). Called whenever a
+  // product details screen is popped back to this list, so admin edits made
+  // while it was open (price, images, stock) show up here immediately
+  // instead of only after an app restart. Errors are swallowed — this is a
+  // passive background refresh, not a user-initiated action, so it should
+  // never interrupt the user with an error for something they didn't ask for.
+  Future<void> _refreshProductsQuietly() async {
+    final categoryId = _currentCategoryId;
+    if (categoryId == null) return;
+    try {
+      final result = await _api.getCategoryBrowse(
+        categoryId,
+        page: 1,
+        limit: _productsPerPage,
+      );
+      if (!mounted || _currentCategoryId != categoryId) return;
+      setState(() {
+        _products = result.products.products;
+        _subcategoryTiles = result.subcategories;
+        _productsPage = result.products.currentPage;
+        _productsLastPage = result.products.lastPage;
+      });
+    } catch (_) {
+      // Keep showing the last good data.
+    }
+  }
+
   Future<void> _loadMoreProducts() async {
     final categoryId = _currentCategoryId;
     if (categoryId == null) return;
@@ -903,9 +959,9 @@ class _HomePageState extends State<_HomePage> {
               color: Colors.white,
               size: 22,
             ),
-            onPressed: () {
-              // Notification click
-            },
+            onPressed: () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+            ),
           ),
         ),
       ],
@@ -1216,6 +1272,7 @@ class _HomePageState extends State<_HomePage> {
                     : null,
                 themeColor: _currentThemeColor,
                 accentColor: _currentAccentColor,
+                onReturnFromDetails: _refreshProductsQuietly,
               ),
             );
           },
@@ -1609,12 +1666,19 @@ class ProductCard extends StatelessWidget {
   final ProductModel product;
   final Color? _themeColor;
   final Color? _accentColor;
+  // Fires after the details screen is popped, however it was dismissed
+  // (back button, gesture, or programmatically) — lets the list silently
+  // re-fetch so an admin edit made while the details screen was open shows
+  // up here too, instead of only on the details page or after an app
+  // restart.
+  final VoidCallback? onReturnFromDetails;
 
   const ProductCard({
     Key? key,
     required this.product,
     Color? themeColor,
     Color? accentColor,
+    this.onReturnFromDetails,
   }) : _themeColor = themeColor,
        _accentColor = accentColor,
        super(key: key);
@@ -1635,16 +1699,16 @@ class ProductCard extends StatelessWidget {
       return;
     }
     context.read<CartBloc>().add(
-          CartItemAdded(productId: product.id, quantity: 1),
+          CartItemAdded(productId: product.id, quantity: product.minQty),
         );
   }
 
-  void _openDetails(BuildContext context) {
+  Future<void> _openDetails(BuildContext context) async {
     final key = (product.urlKey != null && product.urlKey!.isNotEmpty)
         ? product.urlKey!
         : product.sku;
     if (key.isEmpty) return;
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ProductDetailsScreen(
           urlKey: key,
@@ -1653,6 +1717,7 @@ class ProductCard extends StatelessWidget {
         ),
       ),
     );
+    onReturnFromDetails?.call();
   }
 
   String _sizeText() {
@@ -2015,6 +2080,7 @@ class ProductRow extends StatelessWidget {
   final double gap;
   final Color themeColor;
   final Color accentColor;
+  final VoidCallback? onReturnFromDetails;
 
   const ProductRow({
     Key? key,
@@ -2023,6 +2089,7 @@ class ProductRow extends StatelessWidget {
     this.themeColor = kEmerald,
     this.accentColor = const Color(0xFFE8F5E9),
     this.gap = 14,
+    this.onReturnFromDetails,
   }) : super(key: key);
 
   @override
@@ -2036,6 +2103,7 @@ class ProductRow extends StatelessWidget {
               product: left,
               themeColor: themeColor,
               accentColor: accentColor,
+              onReturnFromDetails: onReturnFromDetails,
             ),
           ),
           SizedBox(width: gap),
@@ -2045,6 +2113,7 @@ class ProductRow extends StatelessWidget {
                     product: right!,
                     themeColor: themeColor,
                     accentColor: accentColor,
+                    onReturnFromDetails: onReturnFromDetails,
                   )
                 : const SizedBox.shrink(),
           ),
