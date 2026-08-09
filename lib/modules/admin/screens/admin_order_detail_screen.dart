@@ -29,6 +29,9 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   bool _accessDenied = false;
   bool _updating = false;
   bool _downloadingInvoice = false;
+  bool _canceling = false;
+  bool _refunding = false;
+  bool _cancelingItems = false;
 
   // Fail-closed: the status-advance button stays hidden until the server
   // confirms write access — same convention used across the admin module.
@@ -253,6 +256,328 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     }
   }
 
+  /// Mirrors the backend's AdminCancelOrderAsync — only pending/processing
+  /// orders can be admin-canceled (not yet shipped).
+  bool get _isCancelable {
+    final s = _order?.status;
+    return s == AdminOrderStatus.pending || s == AdminOrderStatus.processing;
+  }
+
+  /// Admins can issue a refund for a paid (non-COD) order at any time before
+  /// it's closed. A COD order hasn't collected any money until it's
+  /// delivered, so the button only appears once it's completed.
+  bool get _canRefund {
+    final order = _order;
+    if (order == null || order.status == AdminOrderStatus.closed) return false;
+    // Cash-on-delivery collects no money until the order is delivered, so
+    // there's nothing to refund before then. Online payments were already
+    // charged at checkout, so they're refundable any time before closed.
+    if (order.isCod) return order.status == AdminOrderStatus.completed;
+    return true;
+  }
+
+  Future<void> _cancelOrder() async {
+    final confirmed = await showAdminConfirmDialog(
+      context,
+      title: 'Cancel Order',
+      message: 'Cancel order ${_order?.incrementId ?? ''}? Stock will be restored. This does not refund the customer — use "Issue Refund" separately if the order was paid for online.',
+      confirmLabel: 'Cancel Order',
+      danger: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _canceling = true);
+    try {
+      final message = await _api.cancelOrder(widget.orderId);
+      if (!mounted) return;
+      setState(() {
+        _order!.status = AdminOrderStatus.cancelled;
+        _canceling = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message),
+        backgroundColor: kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _canceling = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: kDanger,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    }
+  }
+
+  Future<void> _cancelItems() async {
+    final order = _order;
+    if (order == null) return;
+    final cancelable = order.items.where((i) => !i.isFullyCanceled && i.id != null).toList();
+
+    final selected = await _showCancelItemsDialog(cancelable);
+    if (selected == null || selected.isEmpty || !mounted) return;
+
+    setState(() => _cancelingItems = true);
+    try {
+      final items = selected.map((i) => {'orderItemId': i.id, 'qty': i.remainingQty}).toList();
+      final message = await _api.cancelOrderItems(widget.orderId, items);
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message),
+        backgroundColor: kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: kDanger,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    } finally {
+      if (mounted) setState(() => _cancelingItems = false);
+    }
+  }
+
+  Future<List<AdminOrderItem>?> _showCancelItemsDialog(List<AdminOrderItem> cancelable) {
+    final selected = List.filled(cancelable.length, false);
+    return showDialog<List<AdminOrderItem>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: const BoxDecoration(color: kDangerSoft, shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.remove_shopping_cart_outlined, color: kDanger, size: 22),
+                ),
+                const SizedBox(height: 16),
+                const Text('Cancel Item(s)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -0.2)),
+                const SizedBox(height: 8),
+                Text('Select which item(s) to cancel. Stock is restored; this does not refund the customer.', style: AdminText.body.copyWith(color: kEyebrow)),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: List.generate(cancelable.length, (i) {
+                        final item = cancelable[i];
+                        return CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          value: selected[i],
+                          onChanged: (v) => setDialogState(() => selected[i] = v!),
+                          activeColor: kDanger,
+                          title: Text(item.name, style: AdminText.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('Qty: ${item.remainingQty}  •  ₹${(item.price * item.remainingQty).toStringAsFixed(0)}', style: AdminText.caption),
+                        );
+                      }),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: kEyebrow,
+                            side: const BorderSide(color: kCardBorder),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            final picked = <AdminOrderItem>[
+                              for (var i = 0; i < cancelable.length; i++)
+                                if (selected[i]) cancelable[i],
+                            ];
+                            Navigator.pop(ctx, picked);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kDanger,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          child: const Text('Cancel Item(s)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _issueRefund() async {
+    final result = await _showRefundReasonDialog();
+    if (result == null || !mounted) return;
+    final (reason, paymentCompleted) = result;
+    if (reason.isEmpty) return;
+
+    setState(() => _refunding = true);
+    try {
+      final message = await _api.createAdminRefund(
+        widget.orderId,
+        reason: reason,
+        paymentCompleted: paymentCompleted,
+      );
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      setState(() => _refunding = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message),
+        backgroundColor: kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _refunding = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: kDanger,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    }
+  }
+
+  Future<(String reason, bool paymentCompleted)?> _showRefundReasonDialog() {
+    final controller = TextEditingController();
+    var paymentCompleted = false;
+    return showDialog<(String, bool)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: const BoxDecoration(color: kDangerSoft, shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.reply_rounded, color: kDanger, size: 22),
+                ),
+                const SizedBox(height: 16),
+                const Text('Issue Refund', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -0.2)),
+                const SizedBox(height: 8),
+                Text(
+                  'Creates the refund for this order. Confirm below whether you\'ve already sent the money back to the customer.',
+                  style: AdminText.body.copyWith(color: kEyebrow),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: controller,
+                  maxLines: 3,
+                  autofocus: true,
+                  style: AdminText.body,
+                  decoration: adminInputDecoration('Reason for the refund'),
+                ),
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: paymentCompleted,
+                  onChanged: (v) => setDialogState(() => paymentCompleted = v!),
+                  activeColor: kAdminPrimary,
+                  title: Text(
+                    'Payment already sent to the customer',
+                    style: AdminText.body.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    paymentCompleted
+                        ? 'Refund will be marked paid and the order closed immediately.'
+                        : 'Refund will be created as "approved" — mark it paid later from the Refunds screen once you\'ve sent the money.',
+                    style: AdminText.caption,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: kEyebrow,
+                            side: const BorderSide(color: kCardBorder),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            final reason = controller.text.trim();
+                            if (reason.isEmpty) return;
+                            Navigator.pop(ctx, (reason, paymentCompleted));
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kDanger,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          child: const Text('Refund', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final order = _order;
@@ -300,8 +625,18 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                             const SizedBox(height: AdminSpace.xl),
                             _buildDownloadInvoiceButton(),
                             const SizedBox(height: AdminSpace.sm),
-                            if (order.status != AdminOrderStatus.completed && order.status != AdminOrderStatus.cancelled)
+                            if (order.status != AdminOrderStatus.completed &&
+                                order.status != AdminOrderStatus.cancelled &&
+                                order.status != AdminOrderStatus.closed)
                               _buildUpdateStatusButton(order),
+                            const SizedBox(height: AdminSpace.sm),
+                            if (_canWrite && (_isCancelable || _canRefund))
+                              _buildCancelAndRefundButtons(),
+                            const SizedBox(height: AdminSpace.sm),
+                            if (_canWrite &&
+                                _isCancelable &&
+                                order.items.where((i) => !i.isFullyCanceled).length > 1)
+                              _buildCancelItemsButton(),
                             const SizedBox(height: AdminSpace.sm),
                           ],
                         ),
@@ -451,10 +786,25 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                     Container(
                       width: 10,
                       height: 10,
-                      decoration: const BoxDecoration(color: kAdminPrimary, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: item.isFullyCanceled ? kDanger : kAdminPrimary, shape: BoxShape.circle),
                     ),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(item.name, style: AdminText.body.copyWith(fontWeight: FontWeight.w700))),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.name, style: AdminText.body.copyWith(fontWeight: FontWeight.w700)),
+                          if (item.qtyCanceled > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                item.isFullyCanceled ? 'Canceled' : '${item.qtyCanceled} canceled',
+                                style: AdminText.caption.copyWith(color: kDanger, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                     Text('x${item.qty}', style: AdminText.caption.copyWith(color: kInk, fontWeight: FontWeight.w700)),
                     const SizedBox(width: 12),
                     Text('₹${(item.price * item.qty).toStringAsFixed(0)}', style: AdminText.title),
@@ -520,6 +870,74 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       icon: Icons.check_circle_rounded,
       loading: _updating,
       onPressed: () => _updateStatus(nextStatus),
+    );
+  }
+
+  /// Cancel and Refund are independent admin actions, side by side — canceling
+  /// never issues a refund on its own, and a refund can be issued at any time
+  /// (even without canceling first), so each button is only shown when its
+  /// own precondition holds (see [_isCancelable] / [_canRefund]).
+  Widget _buildCancelAndRefundButtons() {
+    return Row(
+      children: [
+        if (_isCancelable)
+          Expanded(
+            child: SizedBox(
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: _canceling ? null : _cancelOrder,
+                icon: _canceling
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kDanger))
+                    : const Icon(Icons.cancel_outlined, size: 18),
+                label: const Text('Cancel Order', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: kDanger,
+                  side: const BorderSide(color: kDanger),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ),
+        if (_isCancelable && _canRefund) const SizedBox(width: 10),
+        if (_canRefund)
+          Expanded(
+            child: SizedBox(
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: _refunding ? null : _issueRefund,
+                icon: _refunding
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.reply_rounded, size: 18),
+                label: const Text('Issue Refund', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kDanger,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCancelItemsButton() {
+    return SizedBox(
+      width: double.infinity,
+      height: 50,
+      child: OutlinedButton.icon(
+        onPressed: _cancelingItems ? null : _cancelItems,
+        icon: _cancelingItems
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kDanger))
+            : const Icon(Icons.remove_shopping_cart_outlined, size: 18),
+        label: const Text('Cancel Item(s)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: kDanger,
+          side: const BorderSide(color: kDanger),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+      ),
     );
   }
 }

@@ -18,7 +18,7 @@ import '../bloc/cart_state.dart';
 
 /// Fallback shown above items the backend doesn't tag with a vendor — keeps
 /// the grouped layout visually consistent regardless of payload completeness.
-const String _kUnknownStoreLabel = 'Digital Darsi';
+const String _kUnknownStoreLabel = 'DarsiOnlineStore';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({Key? key}) : super(key: key);

@@ -612,6 +612,103 @@ class AdminApiService {
     return _extractMessage(response, 'Status updated');
   }
 
+  /// Admin-initiated cancel — only works while the order is still pending or
+  /// processing (not yet shipped). Restores stock; does not touch refunds.
+  Future<String> cancelOrder(int id) async {
+    final response = await _post('$baseUrl/api/v1/admin/global-orders/$id/cancel');
+    _throwOnError(response, 'Failed to cancel order');
+    return _extractMessage(response, 'Order canceled');
+  }
+
+  /// Cancel specific item(s) within an order — not necessarily the whole
+  /// order. [items] is `{orderItemId, qty}` pairs; send each item's full
+  /// remaining quantity to cancel it entirely. Only works while the order is
+  /// still pending or processing.
+  Future<String> cancelOrderItems(int id, List<Map<String, dynamic>> items) async {
+    final response = await _post('$baseUrl/api/v1/admin/global-orders/$id/cancel-items', body: {
+      'items': items,
+    });
+    _throwOnError(response, 'Failed to cancel item(s)');
+    return _extractMessage(response, 'Item(s) canceled');
+  }
+
+  // ===========================================================================
+  // REFUNDS (customer refund requests — /admin/refunds, gated by the
+  // "orders" permission, same as the order-management endpoints above)
+  // ===========================================================================
+
+  Future<({List<AdminRefund> items, AdminPageMeta meta})> getRefunds({
+    String? state,
+    int? orderId,
+    int page = 1,
+    int limit = 20,
+  }) async {
+    final url = '$baseUrl/api/v1/admin/refunds${_qs({
+      'state': state,
+      'orderId': orderId,
+      'page': page,
+      'limit': limit,
+    })}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load refunds');
+    final json = _decodeObject(response);
+    final items = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminRefund.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    return (items: items, meta: meta);
+  }
+
+  /// Approves the refund claim. [paymentCompleted] must reflect whether the
+  /// money has actually been sent to the customer yet: `true` marks the
+  /// refund paid out (state -> 'refunded') and closes its order; `false`
+  /// marks it 'approved' — payment still owed — and neither closes the
+  /// order nor touches its refunded totals until [markRefundPaid] is called
+  /// later. This call never itself sends money — it only records what the
+  /// admin confirms happened outside the app (bank transfer/UPI).
+  Future<AdminRefund> approveRefund(int id, {required bool paymentCompleted}) async {
+    final response = await _patch('$baseUrl/api/v1/admin/refunds/$id/approve', body: {
+      'paymentCompleted': paymentCompleted,
+    });
+    _throwOnError(response, 'Failed to approve refund');
+    final json = _decodeObject(response);
+    return AdminRefund.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// Confirms payment for a refund that's 'approved' but was awaiting
+  /// payment — marks it 'refunded' and closes its order.
+  Future<AdminRefund> markRefundPaid(int id) async {
+    final response = await _patch('$baseUrl/api/v1/admin/refunds/$id/mark-paid');
+    _throwOnError(response, 'Failed to mark refund as paid');
+    final json = _decodeObject(response);
+    return AdminRefund.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminRefund> rejectRefund(int id, {String? reason}) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/refunds/$id/reject',
+      body: reason == null || reason.isEmpty ? null : {'reason': reason},
+    );
+    _throwOnError(response, 'Failed to reject refund');
+    final json = _decodeObject(response);
+    return AdminRefund.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// Admin-initiated refund for an order — unlike [approveRefund], this
+  /// creates a refund without needing a prior customer request. See
+  /// [approveRefund] for what [paymentCompleted] controls. Refunds the whole
+  /// order; throws with the server's message on failure — including the 409
+  /// "a refund already exists for this order" case, which the caller should
+  /// surface as-is.
+  Future<String> createAdminRefund(int orderId, {required String reason, required bool paymentCompleted}) async {
+    final response = await _post('$baseUrl/api/v1/admin/orders/$orderId/refund', body: {
+      'reason': reason,
+      'paymentCompleted': paymentCompleted,
+    });
+    _throwOnError(response, 'Failed to create refund');
+    return _extractMessage(response, 'Refund created and processed');
+  }
+
   // ===========================================================================
   // GLOBAL CATEGORIES  (deployed at /admin/global-categories, not /admin/categories)
   // ===========================================================================
@@ -936,6 +1033,127 @@ class AdminApiService {
     final response = await _delete('$baseUrl/api/v1/admin/extra-charges/$id');
     _throwOnError(response, 'Failed to delete charge');
     return _extractMessage(response, 'Charge removed');
+  }
+
+  // ===========================================================================
+  // DELIVERY TYPES (checkout shipping tiers — /admin/delivery-types)
+  // ===========================================================================
+
+  Future<List<AdminDeliveryType>> getDeliveryTypes() async {
+    final response = await _get('$baseUrl/api/v1/admin/delivery-types');
+    _throwOnError(response, 'Failed to load delivery types');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminDeliveryType.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminDeliveryType> createDeliveryType({
+    required String code,
+    required String name,
+    String? description,
+    required double price,
+    required int deliveryHours,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/delivery-types', body: {
+      'code': code,
+      'name': name,
+      'description': ?description,
+      'price': price,
+      'deliveryHours': deliveryHours,
+      'sortOrder': sortOrder,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to add delivery type');
+    final json = _decodeObject(response);
+    return AdminDeliveryType.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminDeliveryType> updateDeliveryType(
+    int id, {
+    required String code,
+    required String name,
+    String? description,
+    required double price,
+    required int deliveryHours,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _put('$baseUrl/api/v1/admin/delivery-types/$id', body: {
+      'code': code,
+      'name': name,
+      'description': ?description,
+      'price': price,
+      'deliveryHours': deliveryHours,
+      'sortOrder': sortOrder,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update delivery type');
+    final json = _decodeObject(response);
+    return AdminDeliveryType.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> setDeliveryTypeStatus(int id, bool active) async {
+    final response = await _patch('$baseUrl/api/v1/admin/delivery-types/$id/status', body: {
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deleteDeliveryType(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/delivery-types/$id');
+    _throwOnError(response, 'Failed to delete delivery type');
+    return _extractMessage(response, 'Delivery type removed');
+  }
+
+  Future<AdminDeliveryTypeCategoryPrice> createDeliveryTypeCategoryPrice(
+    int deliveryTypeId, {
+    required int categoryId,
+    required double price,
+    bool active = true,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices', body: {
+      'categoryId': categoryId,
+      'price': price,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to add category price');
+    final json = _decodeObject(response);
+    return AdminDeliveryTypeCategoryPrice.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<AdminDeliveryTypeCategoryPrice> updateDeliveryTypeCategoryPrice(
+    int deliveryTypeId,
+    int id, {
+    required int categoryId,
+    required double price,
+    bool active = true,
+  }) async {
+    final response = await _put('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id', body: {
+      'categoryId': categoryId,
+      'price': price,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update category price');
+    final json = _decodeObject(response);
+    return AdminDeliveryTypeCategoryPrice.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> setDeliveryTypeCategoryPriceStatus(int deliveryTypeId, int id, bool active) async {
+    final response = await _patch('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id/status', body: {
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deleteDeliveryTypeCategoryPrice(int deliveryTypeId, int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id');
+    _throwOnError(response, 'Failed to delete category price');
+    return _extractMessage(response, 'Category price removed');
   }
 
   // ===========================================================================

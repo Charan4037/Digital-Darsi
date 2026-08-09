@@ -6,9 +6,11 @@ import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
 import 'admin_service_areas_screen.dart';
 import 'admin_extra_charges_screen.dart';
+import 'admin_delivery_types_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
+import 'admin_refunds_screen.dart';
 import 'admin_roles_screen.dart';
 import 'admin_transactions_screen.dart';
 import 'admin_vendor_detail_screen.dart';
@@ -316,12 +318,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
       if (_canRead('transactions'))
         _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: kSuccess, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
+      // Gated by "orders", not a dedicated "refunds" key — the backend
+      // approve/reject/list endpoints check the same permission as order
+      // management (see AdminOrderController on the API side).
+      if (_canRead('orders'))
+        _ActionData(icon: Icons.reply_rounded, label: 'Refunds', color: kDanger, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRefundsScreen()))),
       if (_canRead('banners'))
         _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
       if (_canRead('service_areas'))
         _ActionData(icon: Icons.location_on_rounded, label: 'Service Areas', color: const Color(0xFF2E7DC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminServiceAreasScreen()))),
       if (_canRead('extra_charges'))
         _ActionData(icon: Icons.receipt_long_rounded, label: 'Extra Charges', color: const Color(0xFF8E5A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminExtraChargesScreen()))),
+      if (_canRead('delivery_types'))
+        _ActionData(icon: Icons.local_shipping_rounded, label: 'Delivery Charges', color: const Color(0xFF2E8E6A), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminDeliveryTypesScreen()))),
       if (_canRead('roles_admins'))
         _ActionData(icon: Icons.admin_panel_settings_rounded, label: 'Roles & Access', color: const Color(0xFF6B3550), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRolesScreen()))),
     ];

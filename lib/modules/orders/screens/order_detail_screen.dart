@@ -15,6 +15,7 @@ import '../../../utils/media_scanner.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
 import '../../home/screens/product_details_screen.dart';
+import 'cancel_items_screen.dart';
 import 'rate_order_screen.dart';
 import 'refund_request_screen.dart';
 
@@ -96,7 +97,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             incrementId: _order.incrementId,
             orderId: _order.orderId,
             placedAt: _order.placedAt,
-            status: _order.status,
+            status: full.status,
             grandTotal: _order.grandTotal,
             formattedGrandTotal: _order.formattedGrandTotal,
             subTotal: _order.subTotal,
@@ -110,6 +111,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 _order.shippingMethodTitle ?? full.shippingMethodTitle,
             paymentMethodTitle:
                 full.paymentMethodTitle ?? _order.paymentMethodTitle,
+            paymentMethodCode:
+                full.paymentMethodCode ?? _order.paymentMethodCode,
           );
         });
       }
@@ -245,6 +248,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 onTap: _cancelOrder,
               ),
             ],
+            if (_isCancelable &&
+                _order.orderId != null &&
+                _order.items.where((i) => !i.isFullyCanceled).length > 1) ...[
+              const SizedBox(height: 12),
+              _ActionButton(
+                label: 'Cancel Item(s)',
+                icon: Icons.remove_shopping_cart_outlined,
+                color: AppColors.errorColor,
+                loading: false,
+                onTap: () async {
+                  final changed = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) => CancelItemsScreen(order: _order),
+                    ),
+                  );
+                  if (changed == true && mounted) _fetchFullDetail();
+                },
+              ),
+            ],
             if (_refund != null) ...[
               const SizedBox(height: 20),
               _refundStatusCard(_refund!),
@@ -284,10 +306,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   bool get _isRefundable {
     final s = _order.status.toLowerCase();
-    return s == 'completed' ||
-        s == 'complete' ||
-        s == 'delivered' ||
-        s == 'processing';
+    final delivered = s == 'completed' || s == 'complete' || s == 'delivered';
+    if (delivered) return true;
+
+    // Cash-on-delivery collects no money until the order is actually
+    // delivered, so there's nothing to refund before then — hide the
+    // option until it's delivered. Online payments were already charged
+    // at checkout, so they're refundable even before delivery.
+    if (_order.isCod) return false;
+    return s == 'pending' || s == 'processing' || s == 'canceled' || s == 'cancelled';
   }
 
   Future<void> _downloadInvoice() async {
@@ -524,7 +551,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
     setState(() => _canceling = true);
     try {
-      final (success, error) = await ApiService().cancelOrder(_order.orderId!);
+      final (success, message) = await ApiService().cancelOrder(_order.orderId!);
       if (!mounted) return;
       if (success) {
         setState(() {
@@ -546,18 +573,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             paymentMethodTitle: _order.paymentMethodTitle,
           );
         });
+        // Cancellation never auto-creates a refund — show the server's own
+        // guidance (it tells the customer to submit a refund request
+        // separately when the order was paid online) rather than a
+        // hardcoded claim that a refund is already on its way.
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Order canceled successfully.The amount will be refunded to your source account within 4-5 working days.!',
-            ),
+          SnackBar(
+            content: Text(message ?? 'Order canceled successfully.'),
             backgroundColor: AppColors.successColor,
           ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error ?? 'Failed to cancel order.'),
+            content: Text(message ?? 'Failed to cancel order.'),
             backgroundColor: AppColors.errorColor,
           ),
         );
@@ -697,11 +726,40 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
+  /// Per-item cancel/refund badge for [_itemTile] — `null` means the item is
+  /// untouched (still being fulfilled normally). Canceled always wins over a
+  /// refund entry for the same item (an item can't be both). Only
+  /// "Canceled"/"Refunded" (money/stock has actually moved) get the
+  /// strikethrough treatment on the item itself — "Refund Pending"/
+  /// "Refund Rejected" are informational only, since nothing happened to the
+  /// item yet.
+  (String label, Color color, bool struckThrough)? _itemStatus(OrderHistoryItem item) {
+    if (item.isFullyCanceled) return ('Canceled', AppColors.errorColor, true);
+
+    final refundItems = (_refund?['items'] as List<dynamic>?)
+        ?.whereType<Map<String, dynamic>>();
+    final refundItem = refundItems?.firstWhere(
+      (r) => (r['order_item_id'] as num?)?.toInt() == item.id,
+      orElse: () => <String, dynamic>{},
+    );
+    if (refundItem == null || refundItem.isEmpty) return null;
+
+    final state = (_refund?['state'] as String? ?? '').toLowerCase();
+    return switch (state) {
+      'refunded' => ('Refunded', AppColors.successColor, true),
+      'approved' => ('Refund Approved', const Color(0xFFF59E0B), false),
+      'rejected' => ('Refund Rejected', AppColors.errorColor, false),
+      _ => ('Refund Pending', AppColors.secondaryColor, false),
+    };
+  }
+
   Widget _itemTile(OrderHistoryItem item) {
     final price =
         item.formattedTotal ??
         item.formattedPrice ??
         '₹${item.total.toStringAsFixed(0)}';
+    final status = _itemStatus(item);
+    final muted = status?.$3 == true;
     return InkWell(
       onTap: () => _openProductDetails(item),
       borderRadius: BorderRadius.circular(14),
@@ -758,10 +816,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 children: [
                   Text(
                     item.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textColor,
+                      color: muted ? AppColors.secondaryTextColor : AppColors.textColor,
+                      decoration: muted ? TextDecoration.lineThrough : null,
+                      decorationColor: AppColors.secondaryTextColor,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -769,11 +829,26 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'Qty: ${item.quantity}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.secondaryTextColor,
+                      decoration: muted ? TextDecoration.lineThrough : null,
                     ),
                   ),
+                  if (status != null) ...[
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: status.$2.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        status.$1,
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: status.$2),
+                      ),
+                    ),
+                  ],
                   if (item.productId != null &&
                       _productRatings.containsKey(item.productId)) ...[
                     const SizedBox(height: 5),
@@ -798,10 +873,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
             Text(
               price,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textColor,
+                color: muted ? AppColors.secondaryTextColor : AppColors.textColor,
+                decoration: muted ? TextDecoration.lineThrough : null,
+                decorationColor: AppColors.secondaryTextColor,
               ),
             ),
           ],
@@ -1036,24 +1113,34 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         ? '₹${(total as num).toStringAsFixed(0)}'
         : null;
 
-    final (bg, fg, icon, label) = switch (state) {
+    final (bg, fg, icon, label, paymentNote) = switch (state) {
       'refunded' => (
         AppColors.successColor.withValues(alpha: 0.08),
         AppColors.successColor,
         Icons.check_circle_outline_rounded,
+        'Refund Completed',
+        'Payment done — the money has been sent back to you.',
+      ),
+      'approved' => (
+        const Color(0xFFF59E0B).withValues(alpha: 0.1),
+        const Color(0xFFF59E0B),
+        Icons.hourglass_bottom_rounded,
         'Refund Approved',
+        'Payment pending — your refund is approved and will be sent to you shortly.',
       ),
       'rejected' => (
         AppColors.errorColor.withValues(alpha: 0.08),
         AppColors.errorColor,
         Icons.cancel_outlined,
         'Refund Rejected',
+        null,
       ),
       _ => (
         AppColors.secondaryColor.withValues(alpha: 0.08),
         AppColors.secondaryColor,
         Icons.hourglass_top_rounded,
         'Refund Pending Review',
+        null,
       ),
     };
 
@@ -1081,6 +1168,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     color: fg,
                   ),
                 ),
+                if (paymentNote != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    paymentNote,
+                    style: TextStyle(fontSize: 12.5, color: fg, fontWeight: FontWeight.w600),
+                  ),
+                ],
                 if (totalStr != null) ...[
                   const SizedBox(height: 2),
                   Text(

@@ -1,5 +1,5 @@
 class StringConstants {
-  static const String appName = 'Digital Darsi';
+  static const String appName = 'DarsiOnlineStore';
   static const String login = 'Login';
   static const String signup = 'Sign Up';
   static const String otp = 'OTP';
@@ -13,7 +13,7 @@ class StringConstants {
   static const String sendOTP = 'Send OTP';
   static const String verifyOTP = 'Verify OTP';
   static const String resendOTP = 'Resend OTP';
-  static const String welcome = 'Welcome to Digital Darsi';
+  static const String welcome = 'Welcome to DarsiOnlineStore';
   static const String loginSuccess = 'Login successful';
   static const String loginError = 'Login failed';
   static const String otpSent = 'OTP sent successfully';

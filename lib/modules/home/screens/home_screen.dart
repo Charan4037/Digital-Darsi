@@ -2302,7 +2302,7 @@ CartItemModel? _findCartItem(CartModel? cart, int productId) {
 }
 
 // ════════════════════════════════════════════════════════════════
-//  CATEGORIES PAGE  — department cards stacked vertically
+//  CATEGORIES PAGE  — clean department sections, 4-column grid
 // ════════════════════════════════════════════════════════════════
 class _CategoriesPage extends StatefulWidget {
   const _CategoriesPage();
@@ -2347,14 +2347,13 @@ class _CategoriesPageState extends State<_CategoriesPage> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: kPageBg,
+      color: Colors.white, // Swiggy uses a pure white page background
       child: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildHeader(),
-            const Divider(height: 1, color: kCardBorder),
             Expanded(child: _buildBody()),
           ],
         ),
@@ -2363,28 +2362,32 @@ class _CategoriesPageState extends State<_CategoriesPage> {
   }
 
   Widget _buildHeader() {
-    return const Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, 14),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          const Text(
             'Categories',
             style: TextStyle(
               fontSize: 28,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: kInk,
               letterSpacing: -0.6,
             ),
           ),
-          SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
-            'EXPLORE BY DEPARTMENT',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w900,
-              color: kBlueAccent,
-              letterSpacing: 1.6,
+            _loading
+                ? 'Loading departments…'
+                : _categories.isEmpty
+                    ? 'Browse by department'
+                    : '${_categories.length} departments · ${_categories.fold<int>(0, (sum, c) => sum + c.children.length)} categories',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: kMuted,
+              height: 1.4,
             ),
           ),
         ],
@@ -2409,251 +2412,367 @@ class _CategoriesPageState extends State<_CategoriesPage> {
         message: 'Categories will appear here once available.',
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 30),
-      itemCount: _categories.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 16),
-      itemBuilder: (_, i) => _DepartmentCard(
-        category: _categories[i],
-      ),
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => _DepartmentSection(
+                category: _categories[i],
+                isLast: i == _categories.length - 1,
+              ),
+              childCount: _categories.length,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _DepartmentCard extends StatelessWidget {
+class _DepartmentSection extends StatelessWidget {
   final CategoryModel category;
+  final bool isLast;
 
-  const _DepartmentCard({required this.category});
+  const _DepartmentSection({
+    required this.category,
+    this.isLast = false,
+  });
+
+  static const int _columns = 4;
+  static const double _gap = 12;
+
+  void _openDepartment(BuildContext context) {
+    HapticFeedback.selectionClick();
+    final theme = CategoryTheme.forSlug(category.slug);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CategoryProductsScreen(
+          categoryId: category.id,
+          categoryName: category.name,
+          accentColor: theme.primary,
+        ),
+      ),
+    );
+  }
+
+  void _openSub(BuildContext context, SubCategoryModel sub, Color accent) {
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CategoryProductsScreen(
+          categoryId: sub.id,
+          categoryName: sub.name,
+          accentColor: accent,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = CategoryTheme.forSlug(category.slug);
-    final icon = CategoryTheme.iconForSlug(category.slug);
+    final emoji = CategoryTheme.emojiForSlug(category.slug);
     final subs = category.children;
-    return GestureDetector(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => CategoryProductsScreen(
-            categoryId: category.id,
-            categoryName: category.name,
-            accentColor: theme.primary,
-          ),
-        ),
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: kCardBorder, width: 0.8),
-          boxShadow: [
-            BoxShadow(
-              color: kInk.withValues(alpha: 0.04),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
+    final visible = subs;
+    final hiddenCount = 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: theme.primaryLight,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                emoji,
+                style: const TextStyle(fontSize: 24, height: 1),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      category.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: kInk,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subs.isEmpty
+                          ? 'No subcategories yet'
+                          : '${subs.length} ${subs.length == 1 ? 'category' : 'categories'}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: kEyebrow,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () => _openDepartment(context),
+              style: TextButton.styleFrom(
+                foregroundColor: theme.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'View all',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: theme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 12,
+                    color: theme.primary,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        if (subs.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final tileWidth =
+                  (constraints.maxWidth - _gap * (_columns - 1)) / _columns;
+              return Wrap(
+                spacing: _gap,
+                runSpacing: 22,
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: theme.primary,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: theme.primary.withValues(alpha: 0.30),
-                          blurRadius: 10,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
+                  for (final sub in visible)
+                    SizedBox(
+                      width: tileWidth,
+                      child: _CategoryGridTile(
+                        name: sub.name,
+                        imageUrl: sub.logoPath,
+                        accent: theme.primary,
+                        onTap: () => _openSub(context, sub, theme.primary),
+                      ),
                     ),
-                    child: Icon(icon, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          category.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: kInk,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                      ],
+                  if (hiddenCount > 0)
+                    SizedBox(
+                      width: tileWidth,
+                      child: _ViewAllCategoryTile(
+                        count: hiddenCount,
+                        accent: theme.primary,
+                        onTap: () => _openDepartment(context),
+                      ),
                     ),
-                  ),
-                  Icon(Icons.chevron_right_rounded, color: theme.primary, size: 24),
                 ],
-              ),
-              const SizedBox(height: 16),
-              if (subs.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(
-                    'No subcategories yet.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: kMuted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                )
-              else ...[
-                Builder(
-                  builder: (context) {
-                    const columns = 3;
-                    final rows = <List<SubCategoryModel>>[];
-                    for (var i = 0; i < subs.length; i += columns) {
-                      final end = (i + columns < subs.length) ? i + columns : subs.length;
-                      rows.add(subs.sublist(i, end));
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final rowSubs in rows) ...[
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var i = 0; i < columns; i++) ...[
-                                if (i > 0) const SizedBox(width: 12),
-                                Expanded(
-                                  child: i < rowSubs.length
-                                      ? _SubThumb(sub: rowSubs[i], accent: theme.primary)
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
-                            ],
-                          ),
-                          if (rowSubs != rows.last) const SizedBox(height: 14),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ],
+              );
+            },
           ),
-        ),
+        ],
+        if (!isLast) ...[
+          const SizedBox(height: 28),
+          const Divider(height: 1, thickness: 1, color: kCardBorder),
+          const SizedBox(height: 28),
+        ],
+      ],
+    );
+  }
+}
+
+class _CategoryGridTile extends StatelessWidget {
+  final String name;
+  final String? imageUrl;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _CategoryGridTile({
+    required this.name,
+    this.imageUrl,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasImage = imageUrl != null && imageUrl!.isNotEmpty;
+    // Swiggy uses a very soft blue/grey tint for all category tiles
+    final tileColor = const Color(0xFFF2F6F9);
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: tileColor,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: hasImage
+                  ? CachedNetworkImage(
+                      imageUrl: imageUrl!,
+                      fit: BoxFit.contain,
+                      color: tileColor,
+                      colorBlendMode: BlendMode.multiply, // Magic trick to make white backgrounds transparent!
+                      placeholder: (_, __) => Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: accent.withValues(alpha: 0.35),
+                          ),
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) => Center(
+                        child: FlipkartCategoryIcon(
+                          categoryName: name,
+                          isSelected: false,
+                          outlineColor: accent,
+                        ),
+                      ),
+                    )
+                  : Center(
+                      child: FlipkartCategoryIcon(
+                        categoryName: name,
+                        isSelected: false,
+                        outlineColor: accent,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 36,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Text(
+                _formatCategoryName(name),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1C1C1C), // Darker text for Swiggy look
+                  height: 1.15,
+                  letterSpacing: -0.1,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _SubThumb extends StatelessWidget {
-  final SubCategoryModel sub;
+class _ViewAllCategoryTile extends StatelessWidget {
+  final int count;
   final Color accent;
+  final VoidCallback onTap;
 
-  const _SubThumb({required this.sub, required this.accent});
+  const _ViewAllCategoryTile({
+    required this.count,
+    required this.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => CategoryProductsScreen(
-              categoryId: sub.id,
-              categoryName: sub.name,
-              accentColor: accent,
-            ),
-          ),
-        );
-      },
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Column(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Center(
-            child: SizedBox(
-              width: 72,
-              height: 72,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: kPageBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: kCardBorder, width: 0.8),
+          AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.25),
+                  width: 1,
                 ),
-                clipBehavior: Clip.antiAlias,
-              child: sub.logoPath != null
-                  ? CachedNetworkImage(
-                      imageUrl: sub.logoPath!,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              accent.withValues(alpha: 0.12),
-                              accent.withValues(alpha: 0.04),
-                            ],
-                          ),
-                        ),
-                      ),
-                      errorWidget: (_, __, ___) => Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              accent.withValues(alpha: 0.12),
-                              accent.withValues(alpha: 0.04),
-                            ],
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.category_rounded,
-                          color: accent,
-                          size: 28,
-                        ),
-                      ),
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            accent.withValues(alpha: 0.12),
-                            accent.withValues(alpha: 0.04),
-                          ],
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.category_rounded,
-                        color: accent,
-                        size: 28,
-                      ),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.06),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.grid_view_rounded,
+                    color: accent,
+                    size: 26,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '+$count',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
                     ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            _formatCategoryName(sub.name),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.bold,
-              color: kInk,
-              height: 1.3,
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Text(
+                'View all',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
+                  height: 1.35,
+                ),
+              ),
             ),
           ),
         ],
@@ -2669,10 +2788,49 @@ class _CategoriesPageShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppShimmer(
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 30),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+        physics: const NeverScrollableScrollPhysics(),
         itemCount: 3,
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
-        itemBuilder: (_, __) => const ShimmerBox(height: 180, radius: 24),
+        separatorBuilder: (_, __) => const SizedBox(height: 36),
+        itemBuilder: (_, __) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const ShimmerBox(width: 52, height: 52, radius: 16),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ShimmerBox(width: 140, height: 18, radius: 8),
+                      const SizedBox(height: 8),
+                      ShimmerBox(width: 90, height: 13, radius: 6),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  if (i > 0) const SizedBox(width: 14),
+                  const Expanded(child: ShimmerBox(height: 110, radius: 18)),
+                ],
+              ],
+            ),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  if (i > 0) const SizedBox(width: 14),
+                  const Expanded(child: ShimmerBox(height: 110, radius: 18)),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

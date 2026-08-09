@@ -27,7 +27,13 @@ if (hasReleaseKeystore) {
 android {
     namespace = "com.digitaldarsi.digital_darsi_app"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "27.0.12077973"
+    // NDK 27's bundled lld dropped --no-rosegment/--no-undefined-version,
+    // which the locally-installed CMake 3.22.1's Android toolchain file
+    // still passes during compiler detection — breaks the empty
+    // externalNativeBuild CMake project Flutter uses purely to make AGP
+    // download the NDK (see flutter_tools/gradle/.../CMakeLists.txt).
+    // 26.3 predates that lld change and builds clean with CMake 3.22.1.
+    ndkVersion = "26.3.11579264"
 
     compileOptions {
         // flutter_local_notifications 18+ uses java.time APIs that need

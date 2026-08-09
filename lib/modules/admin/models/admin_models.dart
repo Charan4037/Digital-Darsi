@@ -7,7 +7,7 @@ const Color kAdminPrimary = Color(0xFF7A2E3D);
 const Color kAdminSecondary = Color(0xFF9C6B3F);
 
 enum AdminOrderStatus {
-  pending, processing, shipped, completed, cancelled;
+  pending, processing, shipped, completed, cancelled, closed;
 
   String get label {
     switch (this) {
@@ -16,6 +16,7 @@ enum AdminOrderStatus {
       case AdminOrderStatus.shipped:    return 'Shipped';
       case AdminOrderStatus.completed:  return 'Completed';
       case AdminOrderStatus.cancelled:  return 'Cancelled';
+      case AdminOrderStatus.closed:     return 'Refunded';
     }
   }
 
@@ -26,12 +27,15 @@ enum AdminOrderStatus {
       case AdminOrderStatus.shipped:    return const Color(0xFF0EA5E9);
       case AdminOrderStatus.completed:  return const Color(0xFF10B981);
       case AdminOrderStatus.cancelled:  return const Color(0xFFE85C4B);
+      case AdminOrderStatus.closed:     return const Color(0xFF6B3550);
     }
   }
 
   /// Backend sends lowercase status strings (pending/processing/shipped/
-  /// completed/cancelled). Falls back to pending on anything unrecognized
-  /// rather than throwing, so an unexpected string never crashes a screen.
+  /// completed/cancelled, plus "closed" once a refund has been paid out and
+  /// the order wrapped up — see AdminOrderController.ApplyApprovalEffects on
+  /// the API side). Falls back to pending on anything unrecognized rather
+  /// than throwing, so an unexpected string never crashes a screen.
   static AdminOrderStatus fromApi(String? raw) {
     switch ((raw ?? '').toLowerCase()) {
       case 'processing': return AdminOrderStatus.processing;
@@ -39,6 +43,8 @@ enum AdminOrderStatus {
       case 'completed':  return AdminOrderStatus.completed;
       case 'cancelled':
       case 'canceled':   return AdminOrderStatus.cancelled;
+      case 'closed':
+      case 'refunded':   return AdminOrderStatus.closed;
       default:           return AdminOrderStatus.pending;
     }
   }
@@ -65,11 +71,14 @@ class AdminPageMeta {
     required this.perPage,
   });
 
+  /// Most list endpoints send `{total, currentPage, lastPage, perPage}`, but
+  /// the refunds endpoint sends the shorter `{total, page, limit, pages}` —
+  /// fall back to those keys so both shapes parse without a second class.
   factory AdminPageMeta.fromJson(Map<String, dynamic> json) => AdminPageMeta(
         total: _numToInt(json['total']),
-        currentPage: _numToInt(json['currentPage']),
-        lastPage: _numToInt(json['lastPage']),
-        perPage: _numToInt(json['perPage']),
+        currentPage: _numToInt(json['currentPage'] ?? json['page']),
+        lastPage: _numToInt(json['lastPage'] ?? json['pages']),
+        perPage: _numToInt(json['perPage'] ?? json['limit']),
       );
 
   static const empty = AdminPageMeta(total: 0, currentPage: 1, lastPage: 1, perPage: 20);
@@ -515,15 +524,22 @@ class AdminProductVariant {
 }
 
 class AdminOrderItem {
+  final int? id;
   final String name;
   final int qty;
+  final int qtyCanceled;
   final double price;
 
-  const AdminOrderItem({required this.name, required this.qty, required this.price});
+  const AdminOrderItem({this.id, required this.name, required this.qty, this.qtyCanceled = 0, required this.price});
+
+  int get remainingQty => qty - qtyCanceled;
+  bool get isFullyCanceled => remainingQty <= 0;
 
   factory AdminOrderItem.fromJson(Map<String, dynamic> json) => AdminOrderItem(
+        id: json['id'] == null ? null : _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         qty: _numToInt(json['qty']),
+        qtyCanceled: _numToInt(json['qtyCanceled']),
         price: _numToDouble(json['price']),
       );
 }
@@ -539,6 +555,13 @@ class AdminOrder {
   final String customerPhone;
   final String vendorName;
   final String paymentMethod;
+
+  /// True for cash-on-delivery orders (backend `OrderListDto`/`OrderDetailDto`
+  /// .IsCod, a real `Payment.Method == "cashondelivery"` check — not a guess
+  /// off the display string in [paymentMethod]). COD collects no money until
+  /// delivery, so the admin UI uses this to decide when "Issue Refund" makes
+  /// sense to offer.
+  final bool isCod;
   final String deliveryAddress;
   final List<AdminOrderItem> items;
 
@@ -553,6 +576,7 @@ class AdminOrder {
     required this.customerPhone,
     required this.vendorName,
     required this.paymentMethod,
+    this.isCod = false,
     required this.deliveryAddress,
     required this.items,
   });
@@ -569,6 +593,7 @@ class AdminOrder {
         customerPhone: json['customerPhone'] as String? ?? '',
         vendorName: json['vendorName'] as String? ?? '',
         paymentMethod: json['paymentMethod'] as String? ?? '',
+        isCod: json['isCod'] as bool? ?? false,
         deliveryAddress: json['deliveryAddress'] as String? ?? '',
         items: const [],
       );
@@ -586,10 +611,107 @@ class AdminOrder {
         customerPhone: json['customerPhone'] as String? ?? '',
         vendorName: json['vendorName'] as String? ?? '',
         paymentMethod: json['paymentMethod'] as String? ?? '',
+        isCod: json['isCod'] as bool? ?? false,
         deliveryAddress: json['deliveryAddress'] as String? ?? '',
         items: (json['items'] as List<dynamic>? ?? const [])
             .map((e) => AdminOrderItem.fromJson(e as Map<String, dynamic>))
             .toList(),
+      );
+}
+
+/// One line item within a refund request (backend `FormatRefundSummary` item
+/// shape) — the product/qty/amount being refunded, tied back to the
+/// original order item via [orderItemId].
+class AdminRefundItem {
+  final int id;
+  final String name;
+  final String? sku;
+  final int qty;
+  final double price;
+  final double total;
+  final int? orderItemId;
+
+  const AdminRefundItem({
+    required this.id,
+    required this.name,
+    this.sku,
+    required this.qty,
+    required this.price,
+    required this.total,
+    this.orderItemId,
+  });
+
+  factory AdminRefundItem.fromJson(Map<String, dynamic> json) => AdminRefundItem(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        sku: json['sku'] as String?,
+        qty: _numToInt(json['qty']),
+        price: _numToDouble(json['price']),
+        total: _numToDouble(json['total']),
+        orderItemId: json['order_item_id'] == null ? null : _numToInt(json['order_item_id']),
+      );
+}
+
+/// A customer refund request (backend `FormatRefundSummary` via
+/// `/api/v1/admin/refunds`). Unlike every other admin DTO this one is
+/// serialized with snake_case keys straight off anonymous C# objects — not
+/// run through the app-wide camelCase policy — so parsing intentionally
+/// reads snake_case here.
+class AdminRefund {
+  final int id;
+  final int orderId;
+  String state; // 'pending' | 'approved' | 'refunded' | 'rejected'
+  final double grandTotal;
+  final double subTotal;
+  final String? reason;
+  String? rejectionReason;
+  final String? orderIncrementId;
+  final String? orderStatus;
+  final String? customerName;
+  final String? customerEmail;
+  final List<AdminRefundItem> items;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  AdminRefund({
+    required this.id,
+    required this.orderId,
+    required this.state,
+    required this.grandTotal,
+    required this.subTotal,
+    this.reason,
+    this.rejectionReason,
+    this.orderIncrementId,
+    this.orderStatus,
+    this.customerName,
+    this.customerEmail,
+    required this.items,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  bool get isPending => state == 'pending';
+  /// Admin approved the claim but hasn't confirmed sending the money yet —
+  /// see `mark-paid` on the API side.
+  bool get isApprovedAwaitingPayment => state == 'approved';
+
+  factory AdminRefund.fromJson(Map<String, dynamic> json) => AdminRefund(
+        id: _numToInt(json['id']),
+        orderId: _numToInt(json['order_id']),
+        state: json['state'] as String? ?? 'pending',
+        grandTotal: _numToDouble(json['grand_total']),
+        subTotal: _numToDouble(json['sub_total']),
+        reason: json['reason'] as String?,
+        rejectionReason: json['rejection_reason'] as String?,
+        orderIncrementId: json['order_increment_id'] as String?,
+        orderStatus: json['order_status'] as String?,
+        customerName: json['customer_name'] as String?,
+        customerEmail: json['customer_email'] as String?,
+        items: (json['items'] as List<dynamic>? ?? const [])
+            .map((e) => AdminRefundItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        createdAt: _parseDate(json['created_at']),
+        updatedAt: _parseDate(json['updated_at']),
       );
 }
 
@@ -854,6 +976,82 @@ class AdminExtraCharge {
         active: json['isActive'] as bool? ?? true,
         categoryId: json['categoryId'] == null ? null : _numToInt(json['categoryId']),
         categoryName: json['categoryName'] as String?,
+      );
+}
+
+/// A per-category price override for a delivery tier — backend
+/// `DeliveryTypeCategoryPrice` via
+/// `/api/v1/admin/delivery-types/{deliveryTypeId}/category-prices`. See
+/// AdminDeliveryType for the tier this belongs to.
+class AdminDeliveryTypeCategoryPrice {
+  final int id;
+  final int deliveryTypeId;
+  int categoryId;
+  String? categoryName;
+  double price;
+  bool active;
+
+  AdminDeliveryTypeCategoryPrice({
+    required this.id,
+    required this.deliveryTypeId,
+    required this.categoryId,
+    this.categoryName,
+    required this.price,
+    required this.active,
+  });
+
+  factory AdminDeliveryTypeCategoryPrice.fromJson(Map<String, dynamic> json) => AdminDeliveryTypeCategoryPrice(
+        id: _numToInt(json['id']),
+        deliveryTypeId: _numToInt(json['deliveryTypeId']),
+        categoryId: _numToInt(json['categoryId']),
+        categoryName: json['categoryName'] as String?,
+        price: _numToDouble(json['price']),
+        active: json['isActive'] as bool? ?? true,
+      );
+}
+
+/// A delivery/shipping tier (e.g. "Express Delivery") — backend
+/// `DeliveryType` via `/api/v1/admin/delivery-types`. When a cart spans
+/// categories with different price overrides for this tier, the highest
+/// applicable rate is what's actually charged — see DeliveryChargeService
+/// on the API side.
+class AdminDeliveryType {
+  final int id;
+  String code;
+  String name;
+  String? description;
+  double price;
+  int deliveryHours;
+  int sortOrder;
+  bool active;
+  List<AdminDeliveryTypeCategoryPrice> categoryPrices;
+
+  AdminDeliveryType({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.description,
+    required this.price,
+    required this.deliveryHours,
+    required this.sortOrder,
+    required this.active,
+    this.categoryPrices = const [],
+  });
+
+  bool get hasCategoryPrices => categoryPrices.isNotEmpty;
+
+  factory AdminDeliveryType.fromJson(Map<String, dynamic> json) => AdminDeliveryType(
+        id: _numToInt(json['id']),
+        code: json['code'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        description: json['description'] as String?,
+        price: _numToDouble(json['price']),
+        deliveryHours: _numToInt(json['deliveryHours']),
+        sortOrder: _numToInt(json['sortOrder']),
+        active: json['isActive'] as bool? ?? true,
+        categoryPrices: (json['categoryPrices'] as List<dynamic>? ?? const [])
+            .map((e) => AdminDeliveryTypeCategoryPrice.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

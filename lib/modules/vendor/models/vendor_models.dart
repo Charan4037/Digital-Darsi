@@ -259,7 +259,7 @@ class VendorStore {
 
 const kVendorStore = VendorStore(
   id: 1,
-  storeName: 'Digital Darsi Store',
+  storeName: 'DarsiOnlineStore',
   ownerName: 'Ravi Kumar',
   description: 'Your one-stop shop for fresh organic grains, oils, spices and more — sourced directly from local farmers.',
   phone: '+91 98765 43210',

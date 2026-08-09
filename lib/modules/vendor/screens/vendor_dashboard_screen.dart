@@ -122,7 +122,7 @@ class VendorDashboardScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Digital Darsi Store',
+                  'DarsiOnlineStore',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white),
                   overflow: TextOverflow.ellipsis,
                 ),

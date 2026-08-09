@@ -50,7 +50,7 @@ class RazorpayService {
       'key': keyId,
       'amount': (amount * 100).round(),
       'currency': currency,
-      'name': 'Digital Darsi',
+      'name': 'DarsiOnlineStore',
       'description': orderDescription,
       if (razorpayOrderId != null && razorpayOrderId.isNotEmpty)
         'order_id': razorpayOrderId,

@@ -1606,6 +1606,7 @@ class ApiService {
               price: (i['price'] as num?)?.toDouble() ?? 0,
               total: (i['total'] as num?)?.toDouble() ?? 0,
               imageUrl: i['image_url'] as String?,
+              qtyCanceled: (i['qty_canceled'] as num?)?.toInt() ?? 0,
             ),
           )
           .toList(),
@@ -1644,6 +1645,7 @@ class ApiService {
               formattedTotal:
                   '₹${((i['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
               imageUrl: i['image_url'] as String?,
+              qtyCanceled: (i['qty_canceled'] as num?)?.toInt() ?? 0,
             ),
           )
           .toList();
@@ -1692,6 +1694,7 @@ class ApiService {
         address: address,
         shippingMethodTitle: o['shipping_title'] as String?,
         paymentMethodTitle: _resolvePaymentTitle(payment),
+        paymentMethodCode: payment?['method'] as String?,
       );
     } catch (e) {
       debugPrint('[API] getCustomerOrderDetail error: $e');
@@ -1730,17 +1733,22 @@ class ApiService {
   // CANCEL / REFUND APIs
   // ===========================================================================
 
-  /// Cancel a pending order. Returns (success, errorMessage).
+  /// Cancel a pending order. Returns (success, message) — on success the
+  /// message is the server's guidance for this order (e.g. whether a refund
+  /// request still needs to be submitted separately for a paid order); on
+  /// failure it's the error to show.
   Future<(bool, String?)> cancelOrder(int orderId) async {
     try {
       final response = await _post(
         '$baseUrl/api/shop/cancel-order',
         body: {'orderId': orderId},
       );
-      if (response.statusCode == 200) return (true, null);
       final decoded = response.body.isNotEmpty
           ? jsonDecode(response.body) as Map<String, dynamic>?
           : null;
+      if (response.statusCode == 200) {
+        return (true, decoded?['message'] as String? ?? 'Order canceled successfully.');
+      }
       return (
         false,
         decoded?['message'] as String? ?? 'Failed to cancel order',
@@ -1748,6 +1756,38 @@ class ApiService {
     } catch (e) {
       debugPrint('[API] cancelOrder error: $e');
       return (false, 'An error occurred. Please try again.');
+    }
+  }
+
+  /// Cancel specific item(s) within a still-pending order — not necessarily
+  /// the whole order. [items] is `{orderItemId, qty}` pairs; send each
+  /// item's full remaining quantity to cancel it entirely. Returns
+  /// (success, message, orderFullyCanceled) — the last is true when every
+  /// item ended up canceled, in which case the order itself is now
+  /// "canceled" too.
+  Future<(bool, String?, bool)> cancelOrderItems(
+    int orderId,
+    List<Map<String, dynamic>> items,
+  ) async {
+    try {
+      final response = await _post(
+        '$baseUrl/api/shop/cancel-order/items',
+        body: {'orderId': orderId, 'items': items},
+      );
+      final decoded = response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>?
+          : null;
+      if (response.statusCode == 200) {
+        return (
+          true,
+          decoded?['message'] as String? ?? 'Item(s) canceled.',
+          decoded?['orderFullyCanceled'] as bool? ?? false,
+        );
+      }
+      return (false, decoded?['message'] as String? ?? 'Failed to cancel item(s)', false);
+    } catch (e) {
+      debugPrint('[API] cancelOrderItems error: $e');
+      return (false, 'An error occurred. Please try again.', false);
     }
   }
 

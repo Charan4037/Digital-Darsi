@@ -103,7 +103,7 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
 
   Widget _buildApp(BuildContext context) {
     return MaterialApp(
-      title: 'Digital Darsi',
+      title: 'DarsiOnlineStore',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         primaryColor: AppColors.primaryColor,

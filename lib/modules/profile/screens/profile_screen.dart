@@ -699,7 +699,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildVersionFooter() {
     return Center(
       child: Text(
-        'Digital Darsi $_appVersion',
+        'DarsiOnlineStore $_appVersion',
         style: TextStyle(
           fontSize: 12,
           color: kMuted.withValues(alpha: 0.6),

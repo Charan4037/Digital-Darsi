@@ -218,7 +218,7 @@ class _DetailsViewState extends State<_DetailsView> {
     final price =
         '₹${_displayPrice % 1 == 0 ? _displayPrice.toStringAsFixed(0) : _displayPrice.toStringAsFixed(2)}';
     final text = StringBuffer();
-    text.write('Check out *${product.name}* on Digital Darsi!\n');
+    text.write('Check out *${product.name}* on DarsiOnlineStore!\n');
     text.write('Price: $price\n');
     if ((product.shortDescription ?? '').isNotEmpty) {
       final desc = _stripHtml(product.shortDescription!);

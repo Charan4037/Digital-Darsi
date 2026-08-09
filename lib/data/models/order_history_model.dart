@@ -21,6 +21,11 @@ class OrderHistoryEntry {
   final String? shippingMethodTitle;
   final String? paymentMethodTitle;
 
+  /// Raw payment method code (e.g. "cashondelivery", "moneytransfer") — see
+  /// `OrderPayment.Method` on the API side. Unlike [paymentMethodTitle] this
+  /// is never a formatted display string, so it's safe to compare exactly.
+  final String? paymentMethodCode;
+
   const OrderHistoryEntry({
     required this.incrementId,
     this.orderId,
@@ -37,7 +42,16 @@ class OrderHistoryEntry {
     this.address,
     this.shippingMethodTitle,
     this.paymentMethodTitle,
+    this.paymentMethodCode,
   });
+
+  /// Cash-on-delivery collects no money until the order is actually
+  /// delivered — used to gate whether "Request Refund" makes sense to show
+  /// before delivery. Defaults to `false` (i.e. treated as already paid)
+  /// when the payment method isn't known yet, so a missing value never
+  /// hides a refund option that should be available.
+  bool get isCod =>
+      paymentMethodCode?.toLowerCase() == 'cashondelivery';
 
   Map<String, dynamic> toJson() => {
     'incrementId': incrementId,
@@ -55,6 +69,7 @@ class OrderHistoryEntry {
     'address': address?.toJson(),
     'shippingMethodTitle': shippingMethodTitle,
     'paymentMethodTitle': paymentMethodTitle,
+    'paymentMethodCode': paymentMethodCode,
   };
 
   factory OrderHistoryEntry.fromJson(Map<String, dynamic> json) {
@@ -85,6 +100,7 @@ class OrderHistoryEntry {
           : null,
       shippingMethodTitle: json['shippingMethodTitle'] as String?,
       paymentMethodTitle: json['paymentMethodTitle'] as String?,
+      paymentMethodCode: json['paymentMethodCode'] as String?,
     );
   }
 }
@@ -101,6 +117,11 @@ class OrderHistoryItem {
   final String? formattedTotal;
   final String? imageUrl;
 
+  /// How much of [quantity] has already been canceled (see
+  /// `ShopCustomerOrderController`/`AccountService.CancelOrderItemsAsync` on
+  /// the API side). `quantity - qtyCanceled` is what's still left to cancel.
+  final int qtyCanceled;
+
   const OrderHistoryItem({
     this.id,
     this.productId,
@@ -112,7 +133,11 @@ class OrderHistoryItem {
     required this.total,
     this.formattedTotal,
     this.imageUrl,
+    this.qtyCanceled = 0,
   });
+
+  int get remainingQty => quantity - qtyCanceled;
+  bool get isFullyCanceled => remainingQty <= 0;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -125,6 +150,7 @@ class OrderHistoryItem {
     'total': total,
     'formattedTotal': formattedTotal,
     'imageUrl': imageUrl,
+    'qtyCanceled': qtyCanceled,
   };
 
   factory OrderHistoryItem.fromJson(Map<String, dynamic> json) {
@@ -141,6 +167,7 @@ class OrderHistoryItem {
       formattedTotal:
           '\u20B9${((json['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
       imageUrl: json['imageUrl'] as String?,
+      qtyCanceled: (json['qtyCanceled'] as num?)?.toInt() ?? 0,
     );
   }
 }
