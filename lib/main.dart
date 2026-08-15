@@ -10,6 +10,7 @@ import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
 import 'modules/wishlist/bloc/wishlist_bloc.dart';
 import 'modules/wishlist/bloc/wishlist_event.dart';
+import 'utils/core/connectivity_gate.dart';
 import 'utils/locale/locale_service.dart';
 import 'utils/theme/app_colors.dart';
 
@@ -205,6 +206,10 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
         ),
       ),
       navigatorObservers: [appRouteObserver],
+      // Applies the no-internet overlay above every route in the app,
+      // including whatever's pushed on top later, without any individual
+      // screen needing to know about connectivity.
+      builder: (context, child) => ConnectivityGate(child: child!),
       home: const SplashScreen(),
     );
   }

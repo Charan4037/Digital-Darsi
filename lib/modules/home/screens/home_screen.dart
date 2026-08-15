@@ -6,6 +6,8 @@ import '../../../main.dart' show appRouteObserver;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/api/auth_storage.dart';
+import '../../../data/home_refresh_signal.dart';
 import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../data/models/banner_model.dart';
@@ -19,8 +21,10 @@ import '../../../utils/constants/string_constants.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
+import '../../admin/screens/admin_order_detail_screen.dart';
 import '../../cart/screens/cart_screen.dart';
 import '../../notifications/screens/notifications_screen.dart';
+import '../../orders/screens/order_detail_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../wishlist/bloc/wishlist_bloc.dart';
 import '../../wishlist/bloc/wishlist_event.dart';
@@ -67,7 +71,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     (_) => GlobalKey<NavigatorState>(),
   );
 
-  // Used to call scrollToTop() on the home page when we return from cart.
+  // Used to call scrollToTop()/refreshUnreadCount() on the home page.
   final _homePageKey = GlobalKey<_HomePageState>();
 
   @override
@@ -83,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       // PushNotificationService.initialize() captured this before the UI
       // existed to navigate anywhere; consume it now that we can.
       final pendingTap = PushNotificationService.instance.consumePendingTap();
-      if (pendingTap != null) _openNotifications();
+      if (pendingTap != null) _handlePushTap(pendingTap);
     });
     DeepLinkService.instance.startListening(_openProductFromDeepLink);
     // Foreground/background tap on a push (app already running) — see
@@ -109,7 +113,44 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   }
 
   void _onPushTapped() {
-    if (PushNotificationService.instance.tapStream.value == null) return;
+    final data = PushNotificationService.instance.tapStream.value;
+    if (data == null) return;
+    _handlePushTap(data);
+  }
+
+  /// Routes a tapped push by its `type` — mirrors the in-app inbox's own
+  /// per-type routing (see NotificationsScreen._openNotification) so a push
+  /// tap lands in the same place as tapping its inbox row would, instead of
+  /// always opening the generic inbox first. Falls back to the inbox for
+  /// every other type, or if the specific target can't be resolved (order
+  /// missing/inaccessible, admin access revoked mid-session, etc.).
+  Future<void> _handlePushTap(Map<String, dynamic> data) async {
+    switch (data['type']) {
+      case 'admin.order.placed':
+        final orderId = int.tryParse('${data['orderId']}');
+        if (orderId != null && await AuthStorage.instance.getIsAdmin()) {
+          if (!mounted) return;
+          Navigator.of(context, rootNavigator: true).push(
+            MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: orderId)),
+          );
+          return;
+        }
+        break;
+
+      case 'order.placed':
+        final orderId = int.tryParse('${data['orderId']}');
+        if (orderId != null) {
+          final order = await ApiService().getCustomerOrderDetail(orderId);
+          if (order != null) {
+            if (!mounted) return;
+            Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)),
+            );
+            return;
+          }
+        }
+        break;
+    }
     _openNotifications();
   }
 
@@ -126,6 +167,16 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   void didPopNext() {
     if (_currentIndex == 0) {
       _homePageKey.currentState?.scrollToTop();
+    }
+    // Covers returning from NotificationsScreen (which marks everything
+    // read on open) as well as any other route that might have changed
+    // read state — cheap enough to just always re-check.
+    _homePageKey.currentState?.refreshUnreadCount();
+    // Only refetch categories/banners when an admin screen actually changed
+    // their sort order — not on every pop (e.g. returning from Cart), which
+    // would otherwise refetch and flicker for no reason.
+    if (HomeRefreshSignal.consumeDirty()) {
+      _homePageKey.currentState?.refreshCatalogData();
     }
   }
 
@@ -474,6 +525,11 @@ class _HomePageState extends State<_HomePage> {
   // active. null = "All" (the whole store).
   int? _selectedCategoryId;
 
+  // Drives the dot on the bell icon in _buildTopBar. 0 (no badge) for
+  // guests too — getUnreadNotificationCount() just returns 0 on a 401
+  // rather than erroring.
+  int _unreadNotifications = 0;
+
   // Sub-categories of the active category tab — shown as tappable tiles on
   // Home so the user can drill deeper. Empty for "All" or a leaf category.
   List<BrowseSubcategory> _subcategoryTiles = const [];
@@ -524,6 +580,7 @@ class _HomePageState extends State<_HomePage> {
     // Banners load per store — driven by _onMainCategorySelected once the
     // store list arrives.
     _loadMainCategories();
+    refreshUnreadCount();
   }
 
   void _onLocaleChanged() {
@@ -555,6 +612,15 @@ class _HomePageState extends State<_HomePage> {
     if (_bodyScrollController.hasClients) {
       _bodyScrollController.jumpTo(0);
     }
+  }
+
+  /// Called on first load and whenever HomeScreen regains focus (see
+  /// HomeScreenState.didPopNext) — e.g. after the inbox marks everything
+  /// read, or a fresh login/logout changes whose notifications apply.
+  Future<void> refreshUnreadCount() async {
+    final count = await _api.getUnreadNotificationCount();
+    if (!mounted) return;
+    setState(() => _unreadNotifications = count);
   }
 
   void _onBodyScroll() {
@@ -614,6 +680,14 @@ class _HomePageState extends State<_HomePage> {
 
   Future<void> _loadMainCategories() async {
     _api.invalidateMainCategories();
+    // Preserve whichever store tab is currently selected across the reload
+    // (matched by slug, since a reorder changes list indices) — reordering
+    // categories in admin shouldn't silently bounce the user back to the
+    // first store tab.
+    final previousSlug = _mainCategories.isNotEmpty &&
+            _selectedMainCategoryIndex < _mainCategories.length
+        ? _mainCategories[_selectedMainCategoryIndex].slug
+        : null;
     setState(() {
       _loadingCategories = true;
       _categoryError = null;
@@ -626,7 +700,9 @@ class _HomePageState extends State<_HomePage> {
         _loadingCategories = false;
       });
       if (categories.isNotEmpty) {
-        _onMainCategorySelected(0);
+        final preservedIndex =
+            previousSlug == null ? -1 : categories.indexWhere((c) => c.slug == previousSlug);
+        _onMainCategorySelected(preservedIndex >= 0 ? preservedIndex : 0);
       }
     } catch (e) {
       if (!mounted) return;
@@ -635,6 +711,26 @@ class _HomePageState extends State<_HomePage> {
         _categoryError = e.toString();
       });
     }
+  }
+
+  /// Refetches categories, the current store's banners, and the currently
+  /// visible product list, discarding the cached copies — same work
+  /// `onRefresh` below does, exposed so HomeScreen.didPopNext can trigger it
+  /// after an admin edit elsewhere (see HomeRefreshSignal) without waiting
+  /// for a manual pull-to-refresh. Products are included because vendor
+  /// sort-order changes re-rank products within a category (see
+  /// CategoryController.QueryCategoryProductsAsync on the backend).
+  Future<void> refreshCatalogData() async {
+    final slug = _mainCategories.isNotEmpty
+        ? _mainCategories[_selectedMainCategoryIndex].slug
+        : null;
+    final categoryId = _selectedCategoryId ??
+        (_mainCategories.isNotEmpty ? _mainCategories[_selectedMainCategoryIndex].id : null);
+    await Future.wait<void>([
+      _loadMainCategories(),
+      _loadBanners(slug),
+      if (categoryId != null) _loadProducts(categoryId),
+    ]);
   }
 
   void _onMainCategorySelected(int index) {
@@ -790,15 +886,7 @@ class _HomePageState extends State<_HomePage> {
             Expanded(
               child: RefreshIndicator(
                 color: _currentThemeColor,
-                onRefresh: () async {
-                  final slug = _mainCategories.isNotEmpty
-                      ? _mainCategories[_selectedMainCategoryIndex].slug
-                      : null;
-                  await Future.wait<void>([
-                    _loadMainCategories(),
-                    _loadBanners(slug),
-                  ]);
-                },
+                onRefresh: refreshCatalogData,
                 child: CustomScrollView(
                   controller: _bodyScrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -954,10 +1042,15 @@ class _HomePageState extends State<_HomePage> {
           ),
           child: IconButton(
             padding: EdgeInsets.zero,
-            icon: const Icon(
-              Icons.notifications,
-              color: Colors.white,
-              size: 22,
+            icon: Badge(
+              isLabelVisible: _unreadNotifications > 0,
+              backgroundColor: kRedBadge,
+              smallSize: 10,
+              child: const Icon(
+                Icons.notifications,
+                color: Colors.white,
+                size: 22,
+              ),
             ),
             onPressed: () => Navigator.of(context, rootNavigator: true).push(
               MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -2346,16 +2439,23 @@ class _CategoriesPageState extends State<_CategoriesPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.white, // Swiggy uses a pure white page background
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeader(),
-            Expanded(child: _buildBody()),
-          ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: Container(
+        color: kPageBg,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildHeader(),
+              Expanded(child: _buildBody()),
+            ],
+          ),
         ),
       ),
     );
@@ -2622,8 +2722,10 @@ class _CategoryGridTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasImage = imageUrl != null && imageUrl!.isNotEmpty;
-    // Swiggy uses a very soft blue/grey tint for all category tiles
-    final tileColor = const Color(0xFFF2F6F9);
+    final tileColor = const Color(0xFFEDF1F5);
+    // Kept near-white so it only blends away white photo backgrounds
+    // without tinting/dulling the product photo's own colors.
+    const imageBlendColor = Color(0xFFFAFBFC);
 
     return GestureDetector(
       onTap: onTap,
@@ -2633,17 +2735,25 @@ class _CategoryGridTile extends StatelessWidget {
           AspectRatio(
             aspectRatio: 1,
             child: Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: tileColor,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFD7DEE5), width: 1.25),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0F172A).withOpacity(0.18),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
               ),
               clipBehavior: Clip.antiAlias,
               child: hasImage
                   ? CachedNetworkImage(
                       imageUrl: imageUrl!,
                       fit: BoxFit.contain,
-                      color: tileColor,
+                      color: imageBlendColor,
                       colorBlendMode: BlendMode.multiply, // Magic trick to make white backgrounds transparent!
                       placeholder: (_, __) => Center(
                         child: SizedBox(
@@ -2674,7 +2784,7 @@ class _CategoryGridTile extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 36,
+            height: 40,
             child: Align(
               alignment: Alignment.topCenter,
               child: Text(
@@ -2683,7 +2793,7 @@ class _CategoryGridTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: Color(0xFF1C1C1C), // Darker text for Swiggy look
                   height: 1.15,

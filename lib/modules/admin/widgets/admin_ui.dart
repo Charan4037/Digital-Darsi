@@ -679,6 +679,86 @@ Future<bool> showAdminConfirmDialog(
   return result ?? false;
 }
 
+/// Shared by the standalone Refunds screen and the order-detail refund card
+/// — asks the one question every refund approval hinges on: has the money
+/// actually been sent yet? Returns `true` (mark paid, close the order),
+/// `false` ("not yet" — approve only, payment stays pending), or `null` if
+/// the admin backs out.
+Future<bool?> showRefundPaymentConfirmDialog(
+  BuildContext context, {
+  required double amount,
+  required String orderLabel,
+}) {
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: const BoxDecoration(color: kAdminPrimarySoft, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: const Icon(Icons.help_outline_rounded, color: kAdminPrimary, size: 22),
+            ),
+            const SizedBox(height: 16),
+            const Text('Approve Refund', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -0.2)),
+            const SizedBox(height: 8),
+            Text(
+              'Has the ₹${amount.toStringAsFixed(0)} refund for order $orderLabel already been sent to the customer?',
+              style: AdminText.body.copyWith(color: kEyebrow),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kSuccess,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                ),
+                child: const Text('Yes, Payment Sent', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: kWarning,
+                  side: const BorderSide(color: kWarning),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                ),
+                child: const Text('Not Yet — Approve Only', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 40,
+              child: TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: kEyebrow)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Standard admin screen AppBar — large title, flat, no divider shadow.
 PreferredSizeWidget adminAppBar(String title, {List<Widget>? actions, Widget? leading, PreferredSizeWidget? bottom}) {
   return AppBar(

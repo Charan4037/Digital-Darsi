@@ -13,6 +13,7 @@ class AppNotification {
   final Map<String, dynamic> data;
   final String? imageUrl;
   final DateTime createdAt;
+  final bool isRead;
 
   const AppNotification({
     required this.id,
@@ -22,6 +23,7 @@ class AppNotification {
     this.data = const {},
     this.imageUrl,
     required this.createdAt,
+    this.isRead = true,
   });
 
   /// `orderId` is sent as a string in the FCM data payload (FCM data values
@@ -80,6 +82,7 @@ class AppNotification {
       imageUrl: json['imageUrl'] as String?,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '')?.toLocal() ??
           DateTime.now(),
+      isRead: json['isRead'] as bool? ?? true,
     );
   }
 }

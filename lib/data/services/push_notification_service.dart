@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:open_file/open_file.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../api/admin_api_service.dart';
 import '../api/api_service.dart';
 import '../api/auth_storage.dart';
 import 'device_info_service.dart';
@@ -279,6 +280,7 @@ class PushNotificationService {
         _registeredToken = token;
         debugPrint('[Push] register: backend accepted token (customer).');
         await subscribeToTopic('promotions');
+        await _registerAsAdminIfApplicable(token, info.toJson());
         return true;
       } else {
         debugPrint('[Push] register: backend rejected token (non-2xx).');
@@ -287,6 +289,30 @@ class PushNotificationService {
     } catch (e) {
       debugPrint('[Push] register: customer registration failed: $e');
       return false;
+    }
+  }
+
+  /// Also register this device against `admin_device_tokens` when the
+  /// logged-in customer is staff, so order-placed alerts reach them too —
+  /// see NotificationService.SendToAdminsAsync on the backend. Silent on
+  /// failure/non-admin, same as the rest of this best-effort push pipeline.
+  ///
+  /// Called every time `_registerAsCustomer` succeeds, which happens often
+  /// (login, app resume, token refresh, cart/checkout activity) — so even a
+  /// customer promoted to admin mid-session picks this up on the next of
+  /// those triggers without needing to reinstall or re-login. `profile_screen`
+  /// also forces an immediate `registerWithBackend` right after it learns
+  /// `isAdmin` for the first time, to close the gap before that.
+  Future<void> _registerAsAdminIfApplicable(String token, Map<String, dynamic> deviceInfo) async {
+    final isAdmin = await AuthStorage.instance.getIsAdmin();
+    if (!isAdmin) return;
+    try {
+      final ok = await AdminApiService().registerDeviceToken(token: token, extra: deviceInfo);
+      debugPrint(ok
+          ? '[Push] register: backend accepted token (admin).'
+          : '[Push] register: backend rejected token (admin, non-2xx).');
+    } catch (e) {
+      debugPrint('[Push] register: admin registration failed: $e');
     }
   }
 
@@ -340,6 +366,13 @@ class PushNotificationService {
         await ApiService().unregisterDeviceToken(token: token);
       } catch (e) {
         debugPrint('[Push] unregisterDeviceToken failed (continuing): $e');
+      }
+      if (await AuthStorage.instance.getIsAdmin()) {
+        try {
+          await AdminApiService().unregisterDeviceToken(token: token);
+        } catch (e) {
+          debugPrint('[Push] admin unregisterDeviceToken failed (continuing): $e');
+        }
       }
       try {
         await FirebaseMessaging.instance.deleteToken();

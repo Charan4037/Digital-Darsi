@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -59,6 +60,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (isLoggedIn && !isGuest) {
         final profile = await ApiService().getCustomerProfile();
         if (!mounted) return;
+
+        if (profile == null) {
+          // getCustomerProfile() returns null both on a real 401/403 and on
+          // a transient failure. Tell them apart via the token store: if a
+          // failed silent-refresh already wiped it (AuthStorage.clear()),
+          // the session is genuinely dead and we must not render a stale
+          // "logged in" card with a placeholder identity — fall back to the
+          // logged-out view instead.
+          final sessionAlive = await AuthStorage.instance.hasRefreshToken();
+          if (!sessionAlive) {
+            await prefs.setBool('is_logged_in', false);
+            await prefs.remove('is_guest');
+            setState(() {
+              _isLoggedIn = false;
+              _profileImagePath = imagePath;
+              _appVersion = appVersion;
+              _loading = false;
+            });
+            return;
+          }
+
+          setState(() {
+            _loading = false;
+            _error = 'We couldn\'t load your profile.';
+          });
+          return;
+        }
+
         setState(() {
           _isLoggedIn = true;
           _profile = profile;
@@ -68,15 +97,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
         });
 
         // Keep SharedPreferences in sync for other parts of the app
-        if (profile != null) {
-          await prefs.setString('user_name', profile.name);
-          if (profile.email != null) await prefs.setString('user_email', profile.email!);
-          if (profile.phone != null) {
-            await prefs.setString('mobile_number', profile.phone!);
-          }
-          // Refresh the persisted admin flag so a server-side role change
-          // takes effect without requiring a re-login.
-          await AuthStorage.instance.setIsAdmin(profile.isAdmin);
+        await prefs.setString('user_name', profile.name);
+        if (profile.email != null) await prefs.setString('user_email', profile.email!);
+        if (profile.phone != null) {
+          await prefs.setString('mobile_number', profile.phone!);
+        }
+        // Refresh the persisted admin flag so a server-side role change
+        // takes effect without requiring a re-login.
+        final wasAdmin = await AuthStorage.instance.getIsAdmin();
+        await AuthStorage.instance.setIsAdmin(profile.isAdmin);
+        // Newly-promoted admin: force an immediate re-registration so this
+        // device also lands in admin_device_tokens without waiting for the
+        // next login/app-resume/cart action to happen to trigger it.
+        if (profile.isAdmin && !wasAdmin) {
+          unawaited(PushNotificationService.instance.registerWithBackend(force: true));
         }
       } else {
         if (!mounted) return;
@@ -134,8 +168,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _logout() async {
     final confirmed = await CoreUtils.showConfirmationDialog(
       context,
-      'Deactivate session',
+      'Logout',
       'Are you sure you want to logout?',
+      confirmLabel: 'Logout',
+      danger: true,
     );
     if (confirmed) {
       try {
@@ -147,6 +183,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
+      // prefs.clear() only wipes the persisted cart token — ApiService is a
+      // singleton that also caches it in memory (_cartToken), so without
+      // this the next login on this same app session keeps sending the old
+      // token and can resolve to a stale/previous cart.
+      await ApiService().clearCartToken();
 
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
@@ -162,10 +203,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final confirmed = await CoreUtils.showConfirmationDialog(
       context,
       'Delete account',
-      'Your details will be completely deleted within 7 days. '
-          'You will be logged out now. Continue?',
+      'This will permanently delete your account and all your data, and you will be logged '
+          'out. Continue?',
+      confirmLabel: 'Delete',
+      danger: true,
     );
     if (!confirmed || _profile == null) return;
+
+    setState(() => _loading = true);
+    try {
+      await ApiService().deleteAccount();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      CoreUtils.showSnackBar(
+        context,
+        e.toString().replaceFirst('Exception: ', ''),
+        backgroundColor: AppColors.errorColor,
+      );
+      return;
+    }
 
     try {
       await PushNotificationService.instance.unregisterFromBackend();
@@ -176,6 +233,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
+    // See _logout() above — the singleton's in-memory cart token cache
+    // survives prefs.clear() and must be dropped explicitly so the next
+    // account signed into on this device doesn't inherit this cart.
+    await ApiService().clearCartToken();
 
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
@@ -184,7 +245,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (!mounted) return;
     CoreUtils.showSnackBar(
-        context, 'Your details will be completely deleted within 7 days',
+        context, 'Your account has been deleted.',
         backgroundColor: AppColors.successColor);
   }
 
@@ -328,7 +389,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  _profile?.name ?? 'John Doe',
+                                  _profile?.name ?? '',
                                   style: const TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,

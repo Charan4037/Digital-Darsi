@@ -8,7 +8,8 @@ class VendorOrderDetailScreen extends StatefulWidget {
   const VendorOrderDetailScreen({super.key, required this.order});
 
   @override
-  State<VendorOrderDetailScreen> createState() => _VendorOrderDetailScreenState();
+  State<VendorOrderDetailScreen> createState() =>
+      _VendorOrderDetailScreenState();
 }
 
 class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
@@ -22,19 +23,27 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
 
   VendorOrderStatus? _nextStatus() {
     switch (_currentStatus) {
-      case VendorOrderStatus.pending:    return VendorOrderStatus.processing;
-      case VendorOrderStatus.processing: return VendorOrderStatus.shipped;
-      case VendorOrderStatus.shipped:    return VendorOrderStatus.completed;
-      default:                           return null;
+      case VendorOrderStatus.pending:
+        return VendorOrderStatus.processing;
+      case VendorOrderStatus.processing:
+        return VendorOrderStatus.shipped;
+      case VendorOrderStatus.shipped:
+        return VendorOrderStatus.completed;
+      default:
+        return null;
     }
   }
 
   String _nextStatusLabel() {
     switch (_currentStatus) {
-      case VendorOrderStatus.pending:    return 'Mark as Processing';
-      case VendorOrderStatus.processing: return 'Mark as Shipped';
-      case VendorOrderStatus.shipped:    return 'Mark as Completed';
-      default:                           return '';
+      case VendorOrderStatus.pending:
+        return 'Mark as Processing';
+      case VendorOrderStatus.processing:
+        return 'Mark as Shipped';
+      case VendorOrderStatus.shipped:
+        return 'Mark as Completed';
+      default:
+        return '';
     }
   }
 
@@ -45,15 +54,23 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Update Order Status', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text(
+          'Update Order Status',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
         content: Text('Change status to "${next.statusLabel}"?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: kEmerald,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
             onPressed: () {
               setState(() => _currentStatus = next);
@@ -63,7 +80,9 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                   content: Text('Order marked as ${next.statusLabel}'),
                   backgroundColor: kEmerald,
                   behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               );
             },
@@ -76,20 +95,31 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
 
   void _cancelOrder() {
     if (_currentStatus == VendorOrderStatus.completed ||
-        _currentStatus == VendorOrderStatus.cancelled) return;
+        _currentStatus == VendorOrderStatus.cancelled)
+      return;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Cancel Order', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: const Text('Are you sure you want to cancel this order? This cannot be undone.'),
+        title: const Text(
+          'Cancel Order',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: const Text(
+          'Are you sure you want to cancel this order? This cannot be undone.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('No')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('No'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFE85C4B),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
             onPressed: () {
               setState(() => _currentStatus = VendorOrderStatus.cancelled);
@@ -99,7 +129,9 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                   content: const Text('Order cancelled'),
                   backgroundColor: const Color(0xFFE85C4B),
                   behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               );
             },
@@ -125,8 +157,22 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(o.incrementId, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
-            Text(_formatDate(o.placedAt), style: const TextStyle(fontSize: 11, color: kMuted, fontWeight: FontWeight.w500)),
+            Text(
+              o.incrementId,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w900,
+                color: kInk,
+              ),
+            ),
+            Text(
+              _formatDate(o.placedAt),
+              style: const TextStyle(
+                fontSize: 11,
+                color: kMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -136,117 +182,154 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        children: [
-          // Status timeline
-          _buildStatusTimeline(),
-          const SizedBox(height: 16),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          children: [
+            // Status timeline
+            _buildStatusTimeline(),
+            const SizedBox(height: 16),
 
-          // Customer info
-          _buildSection(
-            title: 'Customer',
-            child: Column(
-              children: [
-                _InfoRow(icon: Icons.person_outline_rounded, label: 'Name', value: o.customerName),
-                const SizedBox(height: 10),
-                _InfoRow(icon: Icons.phone_outlined, label: 'Phone', value: o.customerPhone),
-                const SizedBox(height: 10),
-                _InfoRow(icon: Icons.location_on_outlined, label: 'Delivery Address', value: o.deliveryAddress),
-              ],
+            // Customer info
+            _buildSection(
+              title: 'Customer',
+              child: Column(
+                children: [
+                  _InfoRow(
+                    icon: Icons.person_outline_rounded,
+                    label: 'Name',
+                    value: o.customerName,
+                  ),
+                  const SizedBox(height: 10),
+                  _InfoRow(
+                    icon: Icons.phone_outlined,
+                    label: 'Phone',
+                    value: o.customerPhone,
+                  ),
+                  const SizedBox(height: 10),
+                  _InfoRow(
+                    icon: Icons.location_on_outlined,
+                    label: 'Delivery Address',
+                    value: o.deliveryAddress,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
+            const SizedBox(height: 14),
 
-          // Order items
-          _buildSection(
-            title: 'Items (${o.itemsCount})',
-            child: Column(
-              children: o.items.asMap().entries.map((e) {
-                final isLast = e.key == o.items.length - 1;
-                return Column(
-                  children: [
-                    _ItemRow(item: e.value),
-                    if (!isLast) const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Divider(height: 1, color: kCardBorder),
+            // Order items
+            _buildSection(
+              title: 'Items (${o.itemsCount})',
+              child: Column(
+                children: o.items.asMap().entries.map((e) {
+                  final isLast = e.key == o.items.length - 1;
+                  return Column(
+                    children: [
+                      _ItemRow(item: e.value),
+                      if (!isLast)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Divider(height: 1, color: kCardBorder),
+                        ),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Payment & Shipping
+            _buildSection(
+              title: 'Payment & Shipping',
+              child: Column(
+                children: [
+                  _InfoRow(
+                    icon: Icons.payment_rounded,
+                    label: 'Payment Method',
+                    value: o.paymentMethod,
+                  ),
+                  const SizedBox(height: 10),
+                  _InfoRow(
+                    icon: Icons.local_shipping_rounded,
+                    label: 'Shipping Method',
+                    value: o.shippingMethod,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Price breakdown
+            _buildSection(
+              title: 'Bill Summary',
+              child: Column(
+                children: [
+                  _BillRow(
+                    label: 'Items Total',
+                    value: '₹${o.grandTotal.toStringAsFixed(0)}',
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Divider(height: 1, color: kCardBorder),
+                  ),
+                  _BillRow(
+                    label: 'Grand Total',
+                    value: '₹${o.grandTotal.toStringAsFixed(0)}',
+                    bold: true,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // Action buttons
+            if (_nextStatus() != null)
+              SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: _advanceStatus,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kEmerald,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                  ],
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Payment & Shipping
-          _buildSection(
-            title: 'Payment & Shipping',
-            child: Column(
-              children: [
-                _InfoRow(icon: Icons.payment_rounded, label: 'Payment Method', value: o.paymentMethod),
-                const SizedBox(height: 10),
-                _InfoRow(icon: Icons.local_shipping_rounded, label: 'Shipping Method', value: o.shippingMethod),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Price breakdown
-          _buildSection(
-            title: 'Bill Summary',
-            child: Column(
-              children: [
-                _BillRow(label: 'Items Total', value: '₹${o.grandTotal.toStringAsFixed(0)}'),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(height: 1, color: kCardBorder),
-                ),
-                _BillRow(
-                  label: 'Grand Total',
-                  value: '₹${o.grandTotal.toStringAsFixed(0)}',
-                  bold: true,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Action buttons
-          if (_nextStatus() != null)
-            SizedBox(
-              height: 52,
-              child: ElevatedButton(
-                onPressed: _advanceStatus,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kEmerald,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                child: Text(
-                  _nextStatusLabel(),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  child: Text(
+                    _nextStatusLabel(),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          if (_currentStatus != VendorOrderStatus.completed &&
-              _currentStatus != VendorOrderStatus.cancelled) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 52,
-              child: OutlinedButton(
-                onPressed: _cancelOrder,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFE85C4B),
-                  side: const BorderSide(color: Color(0xFFE85C4B)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            if (_currentStatus != VendorOrderStatus.completed &&
+                _currentStatus != VendorOrderStatus.cancelled) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton(
+                  onPressed: _cancelOrder,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFE85C4B),
+                    side: const BorderSide(color: Color(0xFFE85C4B)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Cancel Order',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
                 ),
-                child: const Text('Cancel Order', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ),
-            ),
+            ],
+            const SizedBox(height: 24),
           ],
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
     );
   }
@@ -279,12 +362,20 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(Icons.cancel_rounded, color: Color(0xFFE85C4B), size: 20),
+                  child: const Icon(
+                    Icons.cancel_rounded,
+                    color: Color(0xFFE85C4B),
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 const Text(
                   'Order Cancelled',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFFE85C4B)),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFE85C4B),
+                  ),
                 ),
               ],
             )
@@ -305,11 +396,17 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                               decoration: BoxDecoration(
                                 color: isDone ? kEmerald : kPillBg,
                                 shape: BoxShape.circle,
-                                border: isActive ? Border.all(color: kEmerald, width: 2) : null,
+                                border: isActive
+                                    ? Border.all(color: kEmerald, width: 2)
+                                    : null,
                               ),
                               alignment: Alignment.center,
                               child: isDone
-                                  ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    )
                                   : null,
                             ),
                             const SizedBox(height: 4),
@@ -318,7 +415,9 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 9,
-                                fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
+                                fontWeight: isActive
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
                                 color: isDone ? kEmerald : kEyebrow,
                               ),
                             ),
@@ -330,7 +429,9 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                           child: Container(
                             height: 2,
                             margin: const EdgeInsets.only(bottom: 18),
-                            color: e.key < currentIndex ? kEmerald : kCardBorder,
+                            color: e.key < currentIndex
+                                ? kEmerald
+                                : kCardBorder,
                           ),
                         ),
                     ],
@@ -352,7 +453,14 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kEyebrow)),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: kEyebrow,
+            ),
+          ),
           const SizedBox(height: 12),
           child,
         ],
@@ -361,7 +469,20 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
   }
 
   String _formatDate(DateTime dt) {
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
     return '${dt.day} ${months[dt.month - 1]} ${dt.year}, $h:$m';
@@ -372,7 +493,11 @@ class _InfoRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
-  const _InfoRow({required this.icon, required this.label, required this.value});
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -382,7 +507,10 @@ class _InfoRow extends StatelessWidget {
         Container(
           width: 32,
           height: 32,
-          decoration: BoxDecoration(color: kPillBg, borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(
+            color: kPillBg,
+            borderRadius: BorderRadius.circular(8),
+          ),
           alignment: Alignment.center,
           child: Icon(icon, size: 16, color: kMuted),
         ),
@@ -391,9 +519,23 @@ class _InfoRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: const TextStyle(fontSize: 10, color: kEyebrow, fontWeight: FontWeight.w600)),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: kEyebrow,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk)),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: kInk,
+                ),
+              ),
             ],
           ),
         ),
@@ -419,23 +561,43 @@ class _ItemRow extends StatelessWidget {
             border: Border.all(color: kCardBorder),
           ),
           alignment: Alignment.center,
-          child: const Icon(Icons.inventory_2_outlined, size: 22, color: kEyebrow),
+          child: const Icon(
+            Icons.inventory_2_outlined,
+            size: 22,
+            color: kEyebrow,
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(item.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kInk), maxLines: 2, overflow: TextOverflow.ellipsis),
+              Text(
+                item.name,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: kInk,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
               const SizedBox(height: 2),
-              Text('Qty: ${item.qty}', style: const TextStyle(fontSize: 11, color: kMuted)),
+              Text(
+                'Qty: ${item.qty}',
+                style: const TextStyle(fontSize: 11, color: kMuted),
+              ),
             ],
           ),
         ),
         const SizedBox(width: 8),
         Text(
           '₹${(item.price * item.qty).toStringAsFixed(0)}',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: kInk),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: kInk,
+          ),
         ),
       ],
     );
@@ -451,8 +613,16 @@ class _BillRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = bold
-        ? const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk)
-        : const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kMuted);
+        ? const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            color: kInk,
+          )
+        : const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: kMuted,
+          );
     return Row(
       children: [
         Text(label, style: style),
@@ -479,18 +649,27 @@ class _StatusBadge extends StatelessWidget {
       ),
       child: Text(
         status.statusLabel,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
       ),
     );
   }
 
   Color _color() {
     switch (status) {
-      case VendorOrderStatus.pending: return const Color(0xFFF59E0B);
-      case VendorOrderStatus.processing: return const Color(0xFF6366F1);
-      case VendorOrderStatus.shipped: return const Color(0xFF0EA5E9);
-      case VendorOrderStatus.completed: return kEmerald;
-      case VendorOrderStatus.cancelled: return const Color(0xFFE85C4B);
+      case VendorOrderStatus.pending:
+        return const Color(0xFFF59E0B);
+      case VendorOrderStatus.processing:
+        return const Color(0xFF6366F1);
+      case VendorOrderStatus.shipped:
+        return const Color(0xFF0EA5E9);
+      case VendorOrderStatus.completed:
+        return kEmerald;
+      case VendorOrderStatus.cancelled:
+        return const Color(0xFFE85C4B);
     }
   }
 }

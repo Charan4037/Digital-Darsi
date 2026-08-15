@@ -192,28 +192,41 @@ class AdminApiService {
   Future<AdminVendor> createVendor({
     required String name,
     String? nameTe,
+    String? phone,
+    String? address,
     required bool active,
+    int sortOrder = 0,
   }) async {
     final response = await _post('$baseUrl/api/v1/admin/vendors', body: {
       'name': name,
       'nameTe': ?nameTe,
+      'phone': ?phone,
+      'address': ?address,
       'active': active,
+      'sortOrder': sortOrder,
     });
     _throwOnError(response, 'Failed to create vendor');
     final json = _decodeObject(response);
     return AdminVendor.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
   }
 
+  /// [sortOrder] — home-page priority; omit to leave it unchanged.
   Future<AdminVendor> updateVendor(
     int id, {
     required String name,
     String? nameTe,
+    String? phone,
+    String? address,
     required bool active,
+    int? sortOrder,
   }) async {
     final response = await _put('$baseUrl/api/v1/admin/vendors/$id', body: {
       'name': name,
       'nameTe': nameTe ?? '',
+      'phone': phone ?? '',
+      'address': address ?? '',
       'active': active,
+      'sortOrder': ?sortOrder,
     });
     _throwOnError(response, 'Failed to update vendor');
     final json = _decodeObject(response);
@@ -710,6 +723,27 @@ class AdminApiService {
   }
 
   // ===========================================================================
+  // SETTINGS
+  // ===========================================================================
+
+  /// How many days after delivery "Request Refund"/"Issue Refund" stay
+  /// available — see AccountService.GetRefundWindowDaysAsync on the API side.
+  Future<int> getRefundWindowDays() async {
+    final response = await _get('$baseUrl/api/v1/admin/settings/refund-window');
+    _throwOnError(response, 'Failed to load refund window');
+    final json = _decodeObject(response);
+    return (json['data']?['days'] as num?)?.toInt() ?? 7;
+  }
+
+  Future<String> setRefundWindowDays(int days) async {
+    final response = await _patch('$baseUrl/api/v1/admin/settings/refund-window', body: {
+      'days': days,
+    });
+    _throwOnError(response, 'Failed to update refund window');
+    return _extractMessage(response, 'Refund window updated');
+  }
+
+  // ===========================================================================
   // GLOBAL CATEGORIES  (deployed at /admin/global-categories, not /admin/categories)
   // ===========================================================================
 
@@ -791,6 +825,16 @@ class AdminApiService {
     final response = await _delete('$baseUrl/api/v1/admin/global-categories/$categoryId/$kind');
     _throwOnError(response, 'Failed to remove $kind');
     return _extractMessage(response, '${kind[0].toUpperCase()}${kind.substring(1)} removed');
+  }
+
+  /// Bulk-updates the display position of several sibling categories at
+  /// once — used for the reorder arrows on the Categories screen (same
+  /// pattern as [reorderBanners]).
+  Future<String> reorderCategories(List<({int id, int position})> items) async {
+    final response = await _patch('$baseUrl/api/v1/admin/global-categories/reorder',
+        body: items.map((e) => {'id': e.id, 'position': e.position}).toList());
+    _throwOnError(response, 'Failed to reorder categories');
+    return _extractMessage(response, 'Sort order updated');
   }
 
   Future<String> updateCategoryStatus(int id, bool active) async {
@@ -999,6 +1043,48 @@ class AdminApiService {
     return AdminExtraCharge.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
   }
 
+  /// Adds the same charge scoped to several categories at once — one
+  /// independent charge row per category id, each editable/deletable on its
+  /// own afterwards. Returns all the created rows.
+  Future<List<AdminExtraCharge>> createExtraChargesBulk({
+    required String name,
+    required String chargeType,
+    required double amount,
+    required List<int> categoryIds,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/extra-charges/bulk', body: {
+      'name': name,
+      'chargeType': chargeType,
+      'amount': amount,
+      'categoryIds': categoryIds,
+      'sortOrder': sortOrder,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to add charges');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminExtraCharge.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Extends an existing bulk-created charge group with more categories,
+  /// copying the group's shared name/type/amount onto each new row.
+  Future<List<AdminExtraCharge>> addCategoriesToExtraChargeGroup(
+    String groupId,
+    List<int> categoryIds,
+  ) async {
+    final response = await _post('$baseUrl/api/v1/admin/extra-charges/groups/$groupId/categories', body: {
+      'categoryIds': categoryIds,
+    });
+    _throwOnError(response, 'Failed to add categories');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminExtraCharge.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<AdminExtraCharge> updateExtraCharge(
     int id, {
     required String name,
@@ -1123,6 +1209,66 @@ class AdminApiService {
     _throwOnError(response, 'Failed to add category price');
     final json = _decodeObject(response);
     return AdminDeliveryTypeCategoryPrice.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// Adds the same price override to several categories at once for a tier.
+  /// Categories that already have an override for this tier are skipped
+  /// (not overwritten) — `skipped` names which ones, so the caller can tell
+  /// the admin to edit those individually instead.
+  Future<({List<AdminDeliveryTypeCategoryPrice> created, List<(int categoryId, String categoryName)> skipped})>
+      createDeliveryTypeCategoryPricesBulk(
+    int deliveryTypeId, {
+    required List<int> categoryIds,
+    required double price,
+    bool active = true,
+  }) async {
+    final response = await _post('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/bulk', body: {
+      'categoryIds': categoryIds,
+      'price': price,
+      'active': active,
+    });
+    _throwOnError(response, 'Failed to add category prices');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminDeliveryTypeCategoryPrice.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map((e) => (
+              (e['categoryId'] as num).toInt(),
+              e['categoryName'] as String? ?? '',
+            ))
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  /// Extends an existing bulk-created price-override group with more
+  /// categories, copying the group's shared price onto each new row.
+  /// Categories that already have any override for this tier are skipped,
+  /// same rule as [createDeliveryTypeCategoryPricesBulk].
+  Future<({List<AdminDeliveryTypeCategoryPrice> created, List<(int categoryId, String categoryName)> skipped})>
+      addCategoriesToDeliveryTypePriceGroup(
+    int deliveryTypeId,
+    String groupId,
+    List<int> categoryIds,
+  ) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/groups/$groupId/categories',
+      body: {'categoryIds': categoryIds},
+    );
+    _throwOnError(response, 'Failed to add categories');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminDeliveryTypeCategoryPrice.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map((e) => (
+              (e['categoryId'] as num).toInt(),
+              e['categoryName'] as String? ?? '',
+            ))
+        .toList();
+    return (created: created, skipped: skipped);
   }
 
   Future<AdminDeliveryTypeCategoryPrice> updateDeliveryTypeCategoryPrice(
@@ -1306,6 +1452,56 @@ class AdminApiService {
     final role = json['role'] as Map<String, dynamic>?;
     if (role == null) return null;
     return (name: role['name'] as String? ?? '', slug: role['slug'] as String? ?? '');
+  }
+
+  // ===========================================================================
+  // PUSH NOTIFICATION DEVICE TOKENS (admin/staff devices)
+  // ===========================================================================
+  //
+  // Separate from ApiService.registerDeviceToken/unregisterDeviceToken (the
+  // customer-side registry) — this targets `admin_device_tokens` so the
+  // device also receives staff broadcasts (order-placed alerts to every
+  // Admin/Super Admin — see NotificationService.SendToAdminsAsync on the
+  // backend). Same auth as every other AdminApiService call: the caller's
+  // own customer JWT, checked server-side for a `customer_admins` row.
+
+  /// Register or refresh the calling admin's FCM token. Idempotent on the
+  /// server; returns false (not thrown) on failure since push registration
+  /// is non-critical and callers should not crash on it.
+  Future<bool> registerDeviceToken({
+    required String token,
+    Map<String, dynamic>? extra,
+  }) async {
+    try {
+      final response = await _post(
+        '$baseUrl/api/v1/admin/devices',
+        body: <String, dynamic>{'token': token, if (extra != null) ...extra},
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      if (kDebugMode) debugPrint('[AdminAPI] registerDeviceToken error: $e');
+      return false;
+    }
+  }
+
+  /// Drop the admin device token server-side (called on logout / demotion).
+  Future<bool> unregisterDeviceToken({required String token}) async {
+    try {
+      final response = await auth.authenticatedRequest((authHeaders) async {
+        final merged = {..._headers, ...authHeaders, 'X-Http-Method-Override': 'DELETE'};
+        return _client
+            .post(
+              Uri.parse('$baseUrl/api/v1/admin/devices'),
+              headers: merged,
+              body: jsonEncode({'token': token}),
+            )
+            .timeout(_requestTimeout);
+      });
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      if (kDebugMode) debugPrint('[AdminAPI] unregisterDeviceToken error: $e');
+      return false;
+    }
   }
 
   // ===========================================================================

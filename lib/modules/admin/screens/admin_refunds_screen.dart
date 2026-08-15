@@ -49,7 +49,7 @@ class _AdminRefundsScreenState extends State<AdminRefundsScreen> {
     super.initState();
     _load();
     _api.getMyPermissions().then((v) {
-      if (mounted) setState(() => _canWrite = v['orders']?.canWrite ?? false);
+      if (mounted) setState(() => _canWrite = v['refunds']?.canWrite ?? false);
     }).catchError((_) {});
   }
 
@@ -99,7 +99,11 @@ class _AdminRefundsScreenState extends State<AdminRefundsScreen> {
   }
 
   Future<void> _approve(AdminRefund refund) async {
-    final paymentCompleted = await _showPaymentConfirmDialog(refund);
+    final paymentCompleted = await showRefundPaymentConfirmDialog(
+      context,
+      amount: refund.grandTotal,
+      orderLabel: refund.orderIncrementId ?? '#${refund.orderId}',
+    );
     if (paymentCompleted == null || !mounted) return;
 
     setState(() => _processingId = refund.id);
@@ -144,79 +148,6 @@ class _AdminRefundsScreenState extends State<AdminRefundsScreen> {
       setState(() => _processingId = null);
       _showSnack(e.toString().replaceFirst('Exception: ', ''), danger: true);
     }
-  }
-
-  /// Returns `true` if the admin confirms payment was already sent,
-  /// `false` for "approve only, payment pending", or `null` if cancelled.
-  Future<bool?> _showPaymentConfirmDialog(AdminRefund refund) {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: const BoxDecoration(color: kAdminPrimarySoft, shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: const Icon(Icons.help_outline_rounded, color: kAdminPrimary, size: 22),
-              ),
-              const SizedBox(height: 16),
-              const Text('Approve Refund', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -0.2)),
-              const SizedBox(height: 8),
-              Text(
-                'Has the ₹${refund.grandTotal.toStringAsFixed(0)} refund for order ${refund.orderIncrementId ?? '#${refund.orderId}'} already been sent to the customer?',
-                style: AdminText.body.copyWith(color: kEyebrow),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kSuccess,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-                  ),
-                  child: const Text('Yes, Payment Sent', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: kWarning,
-                    side: const BorderSide(color: kWarning),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-                  ),
-                  child: const Text('Not Yet — Approve Only', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                height: 40,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: kEyebrow)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _reject(AdminRefund refund) async {

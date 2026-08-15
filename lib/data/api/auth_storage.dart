@@ -180,6 +180,12 @@ class AuthStorage {
     await prefs.remove(_customerEmailKey);
     await prefs.remove(_customerNameKey);
     await prefs.remove(_isAdminKey);
+    // These flags live outside AuthStorage's own keys (splash/login/profile
+    // screens read them directly), but they must go stale in lockstep with
+    // the tokens — otherwise a session that dies via failed refresh leaves
+    // the rest of the app still believing the user is logged in.
+    await prefs.remove('is_logged_in');
+    await prefs.remove('is_guest');
     _accessToken = null;
     _accessExpiresAt = null;
     _refreshToken = null;

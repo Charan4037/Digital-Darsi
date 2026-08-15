@@ -4,7 +4,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
-import 'admin_categories_screen.dart' show showCategoryPicker;
+import 'admin_categories_screen.dart' show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 
 class AdminExtraChargesScreen extends StatefulWidget {
   const AdminExtraChargesScreen({super.key});
@@ -57,6 +57,27 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
     }
   }
 
+  /// Groups rows created together via the "scope to several categories at
+  /// once" bulk-add (same non-null `groupId`) so the list shows one card per
+  /// logical charge instead of N nearly-identical ones — without this, a
+  /// charge scoped to 100 categories would render as 100 full-height cards.
+  /// A row with no groupId (a normal single/cart-wide add) is always its
+  /// own singleton group, keyed by its own id so unrelated charges that
+  /// happen to share a name/amount never get merged.
+  List<List<AdminExtraCharge>> get _groups {
+    final byKey = <String, List<AdminExtraCharge>>{};
+    final order = <String>[];
+    for (final c in _all) {
+      final key = c.groupId ?? 'single-${c.id}';
+      if (!byKey.containsKey(key)) {
+        byKey[key] = [];
+        order.add(key);
+      }
+      byKey[key]!.add(c);
+    }
+    return order.map((k) => byKey[k]!).toList();
+  }
+
   void _showSnack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
@@ -71,6 +92,43 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
       MaterialPageRoute(builder: (_) => _AdminAddEditExtraChargeScreen(charge: charge)),
     );
     if (result == true && mounted) _load();
+  }
+
+  /// Extends a bulk-created group with more categories — the alternative to
+  /// re-adding the whole charge from scratch just to cover categories missed
+  /// the first time.
+  Future<void> _addToGroup(List<AdminExtraCharge> group) async {
+    final groupId = group.first.groupId;
+    if (groupId == null) return;
+    List<AdminCategory> categories;
+    try {
+      categories = await _api.getCategories();
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
+      return;
+    }
+    if (!mounted) return;
+    final excludeIds = group.map((c) => c.categoryId).whereType<int>().toSet();
+    final picked = await showMultiCategoryPicker(
+      context,
+      categories: categories,
+      excludeIds: excludeIds,
+      title: 'Add Categories',
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    try {
+      await _api.addCategoriesToExtraChargeGroup(
+        groupId,
+        picked.map((r) => r.id).whereType<int>().toList(),
+      );
+      if (!mounted) return;
+      _showSnack('Added ${picked.length} categor${picked.length == 1 ? 'y' : 'ies'}');
+      _load();
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    }
   }
 
   Future<void> _toggleActive(AdminExtraCharge charge, bool active) async {
@@ -130,21 +188,35 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
                                 ),
                               ],
                             )
-                          : ListView.separated(
-                              padding: const EdgeInsets.all(AdminSpace.lg),
-                              itemCount: _all.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
-                              itemBuilder: (ctx, i) {
-                                final charge = _all[i];
-                                return _ExtraChargeCard(
-                                  charge: charge,
-                                  canWrite: _canWrite,
-                                  onToggleActive: (v) => _toggleActive(charge, v),
-                                  onEdit: () => _openAddEdit(charge: charge),
-                                  onDelete: () => _delete(charge),
-                                );
-                              },
-                            ),
+                          : Builder(builder: (context) {
+                              final groups = _groups;
+                              return ListView.separated(
+                                padding: const EdgeInsets.all(AdminSpace.lg),
+                                itemCount: groups.length,
+                                separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
+                                itemBuilder: (ctx, i) {
+                                  final group = groups[i];
+                                  if (group.length == 1) {
+                                    final charge = group.first;
+                                    return _ExtraChargeCard(
+                                      charge: charge,
+                                      canWrite: _canWrite,
+                                      onToggleActive: (v) => _toggleActive(charge, v),
+                                      onEdit: () => _openAddEdit(charge: charge),
+                                      onDelete: () => _delete(charge),
+                                    );
+                                  }
+                                  return _GroupedExtraChargeCard(
+                                    charges: group,
+                                    canWrite: _canWrite,
+                                    onToggleActive: _toggleActive,
+                                    onEdit: (c) => _openAddEdit(charge: c),
+                                    onDelete: _delete,
+                                    onAddCategories: () => _addToGroup(group),
+                                  );
+                                },
+                              );
+                            }),
                     ),
       floatingActionButton: !_canWrite
           ? null
@@ -273,6 +345,171 @@ class _ExtraChargeCard extends StatelessWidget {
   }
 }
 
+/// One card for every row sharing a bulk-add's `groupId` — same charge name/
+/// amount, collapsed by default with just an "N categories" summary, and an
+/// expandable list of the individual category rows underneath. Each row
+/// stays fully independent (its own Active switch, edit, delete) once
+/// expanded — the grouping is display-only.
+class _GroupedExtraChargeCard extends StatefulWidget {
+  final List<AdminExtraCharge> charges;
+  final bool canWrite;
+  final void Function(AdminExtraCharge charge, bool active) onToggleActive;
+  final void Function(AdminExtraCharge charge) onEdit;
+  final void Function(AdminExtraCharge charge) onDelete;
+  final VoidCallback onAddCategories;
+  const _GroupedExtraChargeCard({
+    required this.charges,
+    required this.canWrite,
+    required this.onToggleActive,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onAddCategories,
+  });
+
+  @override
+  State<_GroupedExtraChargeCard> createState() => _GroupedExtraChargeCardState();
+}
+
+class _GroupedExtraChargeCardState extends State<_GroupedExtraChargeCard> {
+  bool _expanded = false;
+
+  AdminExtraCharge get _first => widget.charges.first;
+
+  String get _amountLabel => _first.isPercentage
+      ? '${_first.amount.toStringAsFixed(_first.amount.truncateToDouble() == _first.amount ? 0 : 2)}%'
+      : '₹${_first.amount.toStringAsFixed(_first.amount.truncateToDouble() == _first.amount ? 0 : 2)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final activeCount = widget.charges.where((c) => c.active).length;
+    return AdminCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(
+                    _first.isPercentage ? Icons.percent_rounded : Icons.currency_rupee_rounded,
+                    color: kAdminPrimary,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: AdminSpace.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(_first.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                          Text(_amountLabel, style: AdminText.title.copyWith(color: kAdminPrimary)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(999)),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${widget.charges.length} categories',
+                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '$activeCount active',
+                            style: const TextStyle(fontSize: 11, color: kEyebrow),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            color: kEyebrow,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_expanded) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1, color: kCardBorder),
+            ...widget.charges.map((c) => Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          c.categoryName ?? 'Category #${c.categoryId}',
+                          style: AdminText.body.copyWith(fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Switch.adaptive(
+                        value: c.active,
+                        activeThumbColor: kAdminPrimary,
+                        onChanged: widget.canWrite ? (v) => widget.onToggleActive(c, v) : null,
+                      ),
+                      if (widget.canWrite) ...[
+                        AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => widget.onEdit(c)),
+                        AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => widget.onDelete(c)),
+                      ],
+                    ],
+                  ),
+                )),
+            if (widget.canWrite) ...[
+              const SizedBox(height: 10),
+              const Divider(height: 1, color: kCardBorder),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: widget.onAddCategories,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_circle_outline_rounded, size: 16, color: kAdminPrimary),
+                      SizedBox(width: 6),
+                      Text(
+                        'Add Category',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _AdminAddEditExtraChargeScreen extends StatefulWidget {
   final AdminExtraCharge? charge;
   const _AdminAddEditExtraChargeScreen({this.charge});
@@ -291,6 +528,10 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
   late bool _active;
   int? _categoryId;
   String? _categoryName;
+  // Only used when adding a new charge (not editing) — lets the admin scope
+  // one charge to several categories at once via showMultiCategoryPicker,
+  // which the backend fans out into one independent row per category.
+  List<CategoryPickResult> _selectedCategories = [];
   List<AdminCategory> _categories = [];
   bool _loadingCategories = true;
   bool _saving = false;
@@ -349,6 +590,15 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryId: _categoryId,
+          sortOrder: sortOrder,
+          active: _active,
+        );
+      } else if (_selectedCategories.isNotEmpty) {
+        await _api.createExtraChargesBulk(
+          name: name,
+          chargeType: _chargeType,
+          amount: amount,
+          categoryIds: _selectedCategories.map((c) => c.id!).toList(),
           sortOrder: sortOrder,
           active: _active,
         );
@@ -494,7 +744,7 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
             ),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(
-              label: 'Category (optional)',
+              label: isEdit ? 'Category (optional)' : 'Categories (optional)',
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 // Also locked while saving — a tap here during the in-flight
@@ -503,16 +753,30 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
                 // whichever route is topmost — this picker, not the form —
                 // handing it a bool where it expected a CategoryPickResult.
                 onTap: (!_canWrite || _loadingCategories || _saving) ? null : () async {
-                  final result = await showCategoryPicker(
-                    context,
-                    categories: _categories,
-                    title: 'Scope Charge to Category',
-                  );
-                  if (result == null) return;
-                  setState(() {
-                    _categoryId = result.id;
-                    _categoryName = result.name;
-                  });
+                  if (isEdit) {
+                    final result = await showCategoryPicker(
+                      context,
+                      categories: _categories,
+                      title: 'Scope Charge to Category',
+                      selectedId: _categoryId,
+                    );
+                    if (result == null) return;
+                    setState(() {
+                      _categoryId = result.id;
+                      _categoryName = result.name;
+                    });
+                  } else {
+                    // Multi-select for a brand-new charge — the backend fans
+                    // this out into one independent row per category.
+                    final result = await showMultiCategoryPicker(
+                      context,
+                      categories: _categories,
+                      title: 'Scope Charge to Categories',
+                      initialSelected: _selectedCategories,
+                    );
+                    if (result == null) return;
+                    setState(() => _selectedCategories = result);
+                  }
                 },
                 child: Container(
                   height: 48,
@@ -525,32 +789,47 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
                   child: Row(
                     children: [
                       Icon(
-                        _categoryId != null ? Icons.category_rounded : Icons.category_outlined,
+                        (isEdit ? _categoryId != null : _selectedCategories.isNotEmpty)
+                            ? Icons.category_rounded
+                            : Icons.category_outlined,
                         size: 18,
-                        color: _categoryId != null ? kAdminPrimary : kEyebrow,
+                        color: (isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? kAdminPrimary : kEyebrow,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: _loadingCategories
                             ? const Text('Loading categories…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
                             : Text(
-                                _categoryId != null ? (_categoryName ?? 'Category #$_categoryId') : 'All categories (cart-wide)',
+                                isEdit
+                                    ? (_categoryId != null ? (_categoryName ?? 'Category #$_categoryId') : 'All categories (cart-wide)')
+                                    : (_selectedCategories.isEmpty
+                                        ? 'All categories (cart-wide)'
+                                        : '${_selectedCategories.length} categor${_selectedCategories.length == 1 ? 'y' : 'ies'} selected'),
                                 style: TextStyle(
                                   fontSize: 13.5,
-                                  fontWeight: _categoryId != null ? FontWeight.w700 : FontWeight.w500,
-                                  color: _categoryId != null ? kInk : kEyebrow,
+                                  fontWeight: (isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? FontWeight.w700 : FontWeight.w500,
+                                  color: (isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? kInk : kEyebrow,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                       ),
-                      if (_categoryId != null && _canWrite)
+                      if (isEdit && _categoryId != null && _canWrite)
                         InkWell(
                           borderRadius: BorderRadius.circular(999),
                           onTap: () => setState(() {
                             _categoryId = null;
                             _categoryName = null;
                           }),
+                          child: const Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(Icons.close_rounded, size: 16, color: kEyebrow),
+                          ),
+                        )
+                      else if (!isEdit && _selectedCategories.isNotEmpty && _canWrite)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(() => _selectedCategories = []),
                           child: const Padding(
                             padding: EdgeInsets.all(4),
                             child: Icon(Icons.close_rounded, size: 16, color: kEyebrow),
@@ -563,10 +842,27 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
                 ),
               ),
             ),
+            if (!isEdit && _selectedCategories.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedCategories.map((c) => Chip(
+                  label: Text(c.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  backgroundColor: kAdminPrimarySoft,
+                  deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                  onDeleted: !_canWrite ? null : () => setState(() => _selectedCategories = _selectedCategories.where((s) => s.id != c.id).toList()),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                )).toList(),
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
-              _categoryId != null
-                  ? 'Only applies when the cart contains a product from this category or its subcategories.'
+              (isEdit ? _categoryId != null : _selectedCategories.isNotEmpty)
+                  ? (isEdit
+                      ? 'Only applies when the cart contains a product from this category or its subcategories.'
+                      : 'Creates one independent charge for each selected category — you can edit or remove them individually afterwards.')
                   : 'Leave unset to apply this charge to every cart.',
               style: const TextStyle(fontSize: 11.5, color: kEyebrow),
             ),

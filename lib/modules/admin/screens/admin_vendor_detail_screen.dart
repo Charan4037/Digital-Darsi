@@ -4,7 +4,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kInk, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
-import 'admin_categories_screen.dart' show AdminAddEditCategoryScreen, CategoryThumb, groupByParent, showCategoryPicker;
+import 'admin_categories_screen.dart' show CategoryThumb, groupByParent, showCategoryPicker;
 import '../widgets/html_editable_field.dart' show stripHtmlPreview;
 import 'admin_order_detail_screen.dart';
 import 'admin_product_form_screen.dart';
@@ -26,26 +26,25 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
   bool _accessDenied = false;
   late TabController _tabController;
 
-  // Bumping these recreates the corresponding tab's State (via ValueKey),
-  // forcing a fresh fetch — used after a mutation made from another tab
-  // (e.g. add product) so the list reflects it without a full screen reload.
+  // Bumping this recreates the Products tab's State (via ValueKey), forcing
+  // a fresh fetch — used after a mutation made from another tab (e.g. add
+  // product) so the list reflects it without a full screen reload.
   int _productsTick = 0;
-  int _categoriesTick = 0;
 
-  // Full (non vendor-scoped) category list — needed by AdminAddEditCategoryScreen
-  // for its hierarchy/parent picker, which must be able to see the whole tree.
+  // Full (non vendor-scoped) category list — needed by the Products tab's
+  // category filter picker, which must be able to see the whole tree.
   List<AdminCategory> _allCategories = [];
 
   static const _tabs = ['Overview', 'Products', 'Categories', 'Orders', 'Transactions'];
 
   // Fail-closed, and split by the permission each action actually maps to
   // server-side: vendor status + per-product status toggle here go through
-  // /admin/vendors/... ("vendors"); Add/Edit/Delete on products and every
-  // category action delegate to the same /admin/global-products and
-  // /admin/global-categories endpoints the dedicated screens use.
+  // /admin/vendors/... ("vendors"); Add/Edit/Delete on products delegate to
+  // the same /admin/global-products endpoint the dedicated screen uses. The
+  // Categories tab here is read-only (see _CategoriesTab) — category
+  // management lives solely in the dedicated Global Categories screen.
   bool _canWriteVendors = false;
   bool _canWriteProducts = false;
-  bool _canWriteCategories = false;
 
   @override
   void initState() {
@@ -57,7 +56,6 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
       setState(() {
         _canWriteVendors = p['vendors']?.canWrite ?? false;
         _canWriteProducts = p['global_products']?.canWrite ?? false;
-        _canWriteCategories = p['global_categories']?.canWrite ?? false;
       });
     }).catchError((_) {});
   }
@@ -136,37 +134,6 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
     }
   }
 
-  void _openCategoryForm({AdminCategory? category, int? parentId}) async {
-    final result = await Navigator.of(context, rootNavigator: true)
-        .push<bool>(MaterialPageRoute(
-      builder: (_) => AdminAddEditCategoryScreen(category: category, allCategories: _allCategories, initialParentId: parentId),
-    ));
-    if (result == true && mounted) {
-      setState(() => _categoriesTick++);
-      _snack(category == null ? 'Category added' : 'Category updated');
-    }
-  }
-
-  void _deleteCategory(AdminCategory category) async {
-    final confirmed = await showAdminConfirmDialog(
-      context,
-      title: 'Delete Category',
-      message: 'Delete "${category.name}"?',
-      confirmLabel: 'Delete',
-      danger: true,
-    );
-    if (!confirmed || !mounted) return;
-    try {
-      await _api.deleteCategory(category.id);
-      if (!mounted) return;
-      setState(() => _categoriesTick++);
-      _snack('Category deleted');
-    } catch (e) {
-      if (!mounted) return;
-      _snack(e.toString().replaceFirst('Exception: ', ''), error: true);
-    }
-  }
-
   void _openOrderDetail(int orderId) {
     Navigator.push(context,
         MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: orderId)));
@@ -229,14 +196,7 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
                           onAdd: () => _openProductForm(),
                           onEdit: (p) => _openProductForm(product: p),
                         ),
-                        _CategoriesTab(
-                          key: ValueKey('categories-$_categoriesTick'),
-                          vendorId: widget.vendorId,
-                          canWrite: _canWriteCategories,
-                          onAdd: (parentId) => _openCategoryForm(parentId: parentId),
-                          onEdit: (cat) => _openCategoryForm(category: cat),
-                          onDelete: _deleteCategory,
-                        ),
+                        _CategoriesTab(vendorId: widget.vendorId),
                         _OrdersTab(vendorId: widget.vendorId, onTap: _openOrderDetail),
                         _TransactionsTab(vendorId: widget.vendorId),
                       ],
@@ -719,22 +679,14 @@ class _VendorProductCard extends StatelessWidget {
   }
 }
 
-// ─── Tab: Categories (platform-wide tree, shared with Global Categories) ────
+// ─── Tab: Categories (read-only, filtered to this vendor's own products —
+// see AdminVendorsController.GetCategories for how "belongs to this vendor"
+// is computed. Category management itself lives in the dedicated Global
+// Categories screen, not here.) ──────────────────────────────────────────
 
 class _CategoriesTab extends StatefulWidget {
   final int vendorId;
-  final bool canWrite;
-  final void Function(int? parentId) onAdd;
-  final void Function(AdminCategory) onEdit;
-  final void Function(AdminCategory) onDelete;
-  const _CategoriesTab({
-    super.key,
-    required this.vendorId,
-    required this.canWrite,
-    required this.onAdd,
-    required this.onEdit,
-    required this.onDelete,
-  });
+  const _CategoriesTab({required this.vendorId});
 
   @override
   State<_CategoriesTab> createState() => _CategoriesTabState();
@@ -794,23 +746,6 @@ class _CategoriesTabState extends State<_CategoriesTab> {
 
   bool _hasChildren(AdminCategory c) => (_byParent[c.id] ?? const []).isNotEmpty;
 
-  Future<void> _toggle(AdminCategory cat) async {
-    final next = !cat.active;
-    try {
-      await _api.updateCategoryStatus(cat.id, next);
-      if (!mounted) return;
-      setState(() => cat.active = next);
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.toString().replaceFirst('Exception: ', '')),
-        backgroundColor: kDanger,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final atTopLevel = _stack.isEmpty;
@@ -832,24 +767,6 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                 style: AdminText.title,
                 overflow: TextOverflow.ellipsis),
           ),
-          if (widget.canWrite)
-            GestureDetector(
-              onTap: () => widget.onAdd(atTopLevel ? null : _stack.last.id),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: AdminSpace.md, vertical: 8),
-                decoration: BoxDecoration(
-                    color: kAdminPrimary, borderRadius: BorderRadius.circular(10)),
-                child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.add_rounded, color: Colors.white, size: 15),
-                  SizedBox(width: 4),
-                  Text('Add',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700)),
-                ]),
-              ),
-            ),
         ]),
       ),
       Expanded(
@@ -860,7 +777,10 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                 : _error != null
                 ? AdminErrorState(message: _error!, onRetry: _load)
                 : _currentChildren.isEmpty
-                    ? AdminEmptyState(icon: Icons.category_outlined, title: atTopLevel ? 'No categories yet' : 'No sub-categories here yet')
+                    ? AdminEmptyState(
+                        icon: Icons.category_outlined,
+                        title: atTopLevel ? 'No products in any category yet' : 'No sub-categories with this vendor\'s products',
+                      )
                     : RefreshIndicator(
                         color: kAdminPrimary,
                         onRefresh: _load,
@@ -892,13 +812,16 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                                       ),
                                       if (hasKids) const Icon(Icons.chevron_right_rounded, color: kEyebrow),
                                       const SizedBox(width: 4),
-                                      Transform.scale(
-                                        scale: 0.78,
-                                        child: Switch.adaptive(
-                                          value: cat.active,
-                                          activeThumbColor: kAdminPrimary,
-                                          onChanged: widget.canWrite ? (_) => _toggle(cat) : null,
-                                        ),
+                                      // Read-only here — status is managed
+                                      // globally, not per-vendor. A disabled
+                                      // Switch renders greyed-out regardless
+                                      // of value, so it can't show on/off —
+                                      // use the same status pill the rest of
+                                      // this screen uses for read-only state.
+                                      StatusPill(
+                                        label: cat.active ? 'Active' : 'Inactive',
+                                        color: cat.active ? kSuccess : kDanger,
+                                        dense: true,
                                       ),
                                     ],
                                   ),
@@ -919,10 +842,6 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                      if (widget.canWrite) ...[
-                                        AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => widget.onEdit(cat)),
-                                        AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => widget.onDelete(cat)),
-                                      ],
                                     ],
                                   ),
                                 ],

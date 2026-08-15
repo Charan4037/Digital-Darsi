@@ -228,10 +228,13 @@ class _CartScreenState extends State<CartScreen> {
   Widget _buildBottomBar(BuildContext context, CartModel cart) {
     final grandTotal =
         cart.formattedGrandTotal ?? '₹${cart.grandTotal.toStringAsFixed(0)}';
-    final belowMin = _settings.isBelowMinimum(cart.grandTotal);
-    final shortfall = _settings.shortfall(cart.grandTotal);
+    // Minimum-order eligibility is based on item subtotal only (not extra
+    // charges/shipping) — must match the same basis the backend checkout
+    // guard uses, or a cart that clears the bar here can get rejected there.
+    final belowMin = _settings.isBelowMinimum(cart.subTotal);
+    final shortfall = _settings.shortfall(cart.subTotal);
     final progress =
-        (_settings.hasMinimum ? cart.grandTotal / _settings.minimumOrderValue : 1.0)
+        (_settings.hasMinimum ? cart.subTotal / _settings.minimumOrderValue : 1.0)
             .clamp(0.0, 1.0);
 
     return Container(
@@ -443,7 +446,7 @@ class _CartScreenState extends State<CartScreen> {
     // Check minimum order value before proceeding.
     if (!context.mounted) return;
     final cartTotal =
-        context.read<CartBloc>().state.cart?.grandTotal ?? 0.0;
+        context.read<CartBloc>().state.cart?.subTotal ?? 0.0;
     if (_settings.isBelowMinimum(cartTotal)) {
       final shortfall = _settings.shortfall(cartTotal);
       await showDialog<void>(

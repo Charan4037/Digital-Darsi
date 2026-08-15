@@ -199,6 +199,7 @@ class _CheckoutView extends StatelessWidget {
       paymentMethodTitle: state.selectedPayment == null
           ? null
           : _paymentDisplayTitle(state.selectedPayment!),
+      paymentMethodCode: state.selectedPayment?.method,
     );
 
     // Intentional fire-and-forget — the screen has already navigated away
@@ -1214,8 +1215,8 @@ class _ReviewCard extends StatelessWidget {
                   title,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: AppColors.secondaryTextColor,
-                    fontWeight: FontWeight.w600,
+                    color: AppColors.textColor,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1300,17 +1301,15 @@ class _OrderSummary extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: bold ? 16 : 14,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-              color: bold
-                  ? AppColors.textColor
-                  : AppColors.secondaryTextColor,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textColor,
             ),
           ),
           Text(
             value,
             style: TextStyle(
               fontSize: bold ? 18 : 14,
-              fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+              fontWeight: FontWeight.bold,
               color: AppColors.textColor,
             ),
           ),

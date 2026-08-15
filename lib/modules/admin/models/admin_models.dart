@@ -217,12 +217,18 @@ class AdminVendor {
   final String? nameTe;
   final String email;
   final String phone;
+  final String? address;
   final String city;
   final int products;
   final int orders;
   final double revenue;
   final double rating;
   bool active;
+  // Home-page priority: a lower non-zero value surfaces this vendor's
+  // products before everyone else's on the storefront home/category
+  // listings (see CategoryController.QueryCategoryProductsAsync on the
+  // backend). 0 = no explicit priority.
+  int sortOrder;
   final DateTime joinedAt;
 
   AdminVendor({
@@ -231,12 +237,14 @@ class AdminVendor {
     this.nameTe,
     required this.email,
     required this.phone,
+    this.address,
     required this.city,
     required this.products,
     required this.orders,
     required this.revenue,
     required this.rating,
     required this.active,
+    this.sortOrder = 0,
     required this.joinedAt,
   });
 
@@ -246,12 +254,14 @@ class AdminVendor {
         nameTe: json['nameTe'] as String?,
         email: json['email'] as String? ?? '',
         phone: json['phone'] as String? ?? '',
+        address: json['address'] as String?,
         city: json['city'] as String? ?? '',
         products: _numToInt(json['products']),
         orders: _numToInt(json['orders']),
         revenue: _numToDouble(json['revenue']),
         rating: _numToDouble(json['rating']),
         active: json['active'] as bool? ?? false,
+        sortOrder: _numToInt(json['sortOrder']),
         joinedAt: _parseDate(json['joinedAt']),
       );
 }
@@ -337,6 +347,7 @@ class AdminVendorDetail {
   final String? nameTe;
   final String email;
   final String phone;
+  final String? address;
   final String city;
   final double rating;
   bool active;
@@ -351,6 +362,7 @@ class AdminVendorDetail {
     this.nameTe,
     required this.email,
     required this.phone,
+    this.address,
     required this.city,
     required this.rating,
     required this.active,
@@ -366,6 +378,7 @@ class AdminVendorDetail {
         nameTe: json['nameTe'] as String?,
         email: json['email'] as String? ?? '',
         phone: json['phone'] as String? ?? '',
+        address: json['address'] as String?,
         city: json['city'] as String? ?? '',
         rating: _numToDouble(json['rating']),
         active: json['active'] as bool? ?? false,
@@ -562,7 +575,27 @@ class AdminOrder {
   /// delivery, so the admin UI uses this to decide when "Issue Refund" makes
   /// sense to offer.
   final bool isCod;
+
+  /// Null until the order is actually delivered — see backend
+  /// `OrderDetailDto.DeliveredAt`. Only present on the detail response, not
+  /// the list one. Paired with [refundWindowDays] to compute
+  /// [isPastRefundWindow] without re-deriving the business rule.
+  final DateTime? deliveredAt;
+
+  /// Admin-configurable — how many days after delivery "Issue Refund" stays
+  /// available. Backend default is 7 when no admin override has been saved.
+  final int? refundWindowDays;
+
   final String deliveryAddress;
+
+  /// Only populated on the detail response, not the list one.
+  final double subTotal;
+  final double taxAmount;
+  final double shippingAmount;
+  final double discountAmount;
+  final double extraChargesTotal;
+  final List<AdminOrderExtraCharge> extraCharges;
+
   final List<AdminOrderItem> items;
 
   AdminOrder({
@@ -577,9 +610,26 @@ class AdminOrder {
     required this.vendorName,
     required this.paymentMethod,
     this.isCod = false,
+    this.deliveredAt,
+    this.refundWindowDays,
     required this.deliveryAddress,
+    this.subTotal = 0,
+    this.taxAmount = 0,
+    this.shippingAmount = 0,
+    this.discountAmount = 0,
+    this.extraChargesTotal = 0,
+    this.extraCharges = const [],
     required this.items,
   });
+
+  /// True once delivered and past the admin-configured refund window.
+  /// Undelivered orders (`deliveredAt == null`) are never time-limited.
+  bool get isPastRefundWindow {
+    final delivered = deliveredAt;
+    if (delivered == null) return false;
+    final days = refundWindowDays ?? 7;
+    return DateTime.now().isAfter(delivered.add(Duration(days: days)));
+  }
 
   /// From the list endpoints (`OrderListDto`) — no `items`.
   factory AdminOrder.fromListJson(Map<String, dynamic> json) => AdminOrder(
@@ -612,10 +662,46 @@ class AdminOrder {
         vendorName: json['vendorName'] as String? ?? '',
         paymentMethod: json['paymentMethod'] as String? ?? '',
         isCod: json['isCod'] as bool? ?? false,
+        deliveredAt: json['deliveredAt'] == null ? null : _parseDate(json['deliveredAt']),
+        refundWindowDays: (json['refundWindowDays'] as num?)?.toInt(),
         deliveryAddress: json['deliveryAddress'] as String? ?? '',
+        subTotal: _numToDouble(json['subTotal']),
+        taxAmount: _numToDouble(json['taxAmount']),
+        shippingAmount: _numToDouble(json['shippingAmount']),
+        discountAmount: _numToDouble(json['discountAmount']),
+        extraChargesTotal: _numToDouble(json['extraChargesTotal']),
+        extraCharges: (json['extraCharges'] as List<dynamic>? ?? const [])
+            .map((e) => AdminOrderExtraCharge.fromJson(e as Map<String, dynamic>))
+            .toList(),
         items: (json['items'] as List<dynamic>? ?? const [])
             .map((e) => AdminOrderItem.fromJson(e as Map<String, dynamic>))
             .toList(),
+      );
+}
+
+/// One itemized extra-charge line applied to the order at placement time —
+/// backend `OrderExtraChargeDto`.
+class AdminOrderExtraCharge {
+  final int id;
+  final String name;
+  final String chargeType;
+  final double rate;
+  final double amount;
+
+  const AdminOrderExtraCharge({
+    required this.id,
+    required this.name,
+    required this.chargeType,
+    required this.rate,
+    required this.amount,
+  });
+
+  factory AdminOrderExtraCharge.fromJson(Map<String, dynamic> json) => AdminOrderExtraCharge(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        chargeType: json['chargeType'] as String? ?? 'fixed',
+        rate: _numToDouble(json['rate']),
+        amount: _numToDouble(json['amount']),
       );
 }
 
@@ -953,6 +1039,12 @@ class AdminExtraCharge {
   int? categoryId;
   String? categoryName;
 
+  /// Null for a normal single add. Shared by every row created together via
+  /// the "scope to several categories at once" bulk-add — purely a display
+  /// grouping key (see backend `ExtraCharge.GroupId`); each row is still
+  /// fully independent once created.
+  final String? groupId;
+
   AdminExtraCharge({
     required this.id,
     required this.name,
@@ -962,6 +1054,7 @@ class AdminExtraCharge {
     required this.active,
     this.categoryId,
     this.categoryName,
+    this.groupId,
   });
 
   bool get isPercentage => chargeType == 'percentage';
@@ -976,6 +1069,7 @@ class AdminExtraCharge {
         active: json['isActive'] as bool? ?? true,
         categoryId: json['categoryId'] == null ? null : _numToInt(json['categoryId']),
         categoryName: json['categoryName'] as String?,
+        groupId: json['groupId'] as String?,
       );
 }
 
@@ -991,6 +1085,12 @@ class AdminDeliveryTypeCategoryPrice {
   double price;
   bool active;
 
+  /// Null for a normal single add. Shared by every row created together via
+  /// the "scope to several categories at once" bulk-add — purely a display
+  /// grouping key (see backend `DeliveryTypeCategoryPrice.GroupId`); each
+  /// row is still fully independent once created.
+  final String? groupId;
+
   AdminDeliveryTypeCategoryPrice({
     required this.id,
     required this.deliveryTypeId,
@@ -998,6 +1098,7 @@ class AdminDeliveryTypeCategoryPrice {
     this.categoryName,
     required this.price,
     required this.active,
+    this.groupId,
   });
 
   factory AdminDeliveryTypeCategoryPrice.fromJson(Map<String, dynamic> json) => AdminDeliveryTypeCategoryPrice(
@@ -1007,6 +1108,7 @@ class AdminDeliveryTypeCategoryPrice {
         categoryName: json['categoryName'] as String?,
         price: _numToDouble(json['price']),
         active: json['isActive'] as bool? ?? true,
+        groupId: json['groupId'] as String?,
       );
 }
 
@@ -1069,6 +1171,10 @@ class AdminCategory {
   String? bannerUrl;
   final String? nameTe;
   final String? descriptionTe;
+  // Display order among sibling categories under the same parent — lower
+  // sorts first. Mutable so the reorder screen can swap values in place
+  // (same convention as AdminBanner.sortOrder).
+  int position;
 
   AdminCategory({
     required this.id,
@@ -1084,6 +1190,7 @@ class AdminCategory {
     this.bannerUrl,
     this.nameTe,
     this.descriptionTe,
+    this.position = 0,
   });
 
   AdminCategory copyWith({bool? active}) => AdminCategory(
@@ -1100,6 +1207,7 @@ class AdminCategory {
         bannerUrl: bannerUrl,
         nameTe: nameTe,
         descriptionTe: descriptionTe,
+        position: position,
       );
 
   factory AdminCategory.fromJson(Map<String, dynamic> json) => AdminCategory(
@@ -1116,6 +1224,7 @@ class AdminCategory {
         bannerUrl: json['bannerUrl'] as String?,
         nameTe: json['nameTe'] as String?,
         descriptionTe: json['descriptionTe'] as String?,
+        position: _numToInt(json['position']),
       );
 }
 

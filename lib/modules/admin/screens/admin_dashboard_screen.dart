@@ -10,6 +10,7 @@ import 'admin_delivery_types_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
+import 'admin_refund_settings_screen.dart';
 import 'admin_refunds_screen.dart';
 import 'admin_roles_screen.dart';
 import 'admin_transactions_screen.dart';
@@ -318,11 +319,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
       if (_canRead('transactions'))
         _ActionData(icon: Icons.account_balance_rounded, label: 'Transactions', color: kSuccess, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminTransactionsScreen()))),
-      // Gated by "orders", not a dedicated "refunds" key — the backend
-      // approve/reject/list endpoints check the same permission as order
-      // management (see AdminOrderController on the API side).
-      if (_canRead('orders'))
+      // Own permission key, split off from "orders" — see RbacSeeder and
+      // AdminOrderController on the API side.
+      if (_canRead('refunds'))
         _ActionData(icon: Icons.reply_rounded, label: 'Refunds', color: kDanger, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRefundsScreen()))),
+      // Also its own key — lets this store-wide policy be restricted
+      // independently of day-to-day refund processing above.
+      if (_canRead('refund_window'))
+        _ActionData(icon: Icons.event_busy_rounded, label: 'Refund Window', color: const Color(0xFF8E2E5A), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRefundSettingsScreen()))),
       if (_canRead('banners'))
         _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
       if (_canRead('service_areas'))

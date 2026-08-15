@@ -2,9 +2,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../data/api/api_service.dart';
+import '../../../data/api/auth_storage.dart';
 import '../../../data/models/notification_model.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../../admin/screens/admin_order_detail_screen.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
 import '../../home/screens/product_details_screen.dart';
 import '../../home/screens/vendor_store_screen.dart';
@@ -36,6 +38,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     _load();
+    // Fire-and-forget: clears the Home bell dot on the next visit there.
+    // Not awaited — the list should render at full speed regardless of
+    // whether this succeeds.
+    _api.markNotificationsRead();
   }
 
   Future<void> _load() async {
@@ -93,6 +99,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final order = await _api.getCustomerOrderDetail(n.orderId!);
         if (!mounted || order == null) return;
         Navigator.push(context, MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)));
+        return;
+
+      case 'admin.order.placed':
+        if (n.orderId == null) break;
+        if (!await AuthStorage.instance.getIsAdmin()) break;
+        if (!mounted) return;
+        Navigator.push(context, MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: n.orderId!)));
         return;
 
       case 'product':

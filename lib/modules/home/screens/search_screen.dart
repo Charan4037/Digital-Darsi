@@ -9,8 +9,11 @@ import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
 import 'home_screen.dart' show ProductRow, kInk, kMuted, kPageBg, kEmeraldDark;
 
-// Hides the cursor drag handle that appears as a black bubble below the
-// search bar. The cursor itself still blinks normally.
+// Hides the cursor drag handle that otherwise renders as a black bubble
+// below the search bar (Impeller fails to render the handle asset on some
+// Android devices). The cursor itself still blinks normally. The magnifier
+// loupe shown on tap-and-hold has the same rendering bug and is disabled
+// separately via `magnifierConfiguration` on the TextField below.
 class _NoHandle extends MaterialTextSelectionControls {
   _NoHandle();
 
@@ -228,6 +231,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 autofocus: true,
                 cursorColor: kEmeraldDark,
                 selectionControls: _NoHandle(),
+                magnifierConfiguration: TextMagnifierConfiguration.disabled,
                 textInputAction: TextInputAction.search,
                 style: const TextStyle(
                   color: kInk,

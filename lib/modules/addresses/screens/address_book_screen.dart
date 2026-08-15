@@ -92,6 +92,8 @@ class _AddressBookScreenState extends State<AddressBookScreen> {
       context,
       'Delete address',
       'Are you sure you want to delete this address?',
+      confirmLabel: 'Delete',
+      danger: true,
     );
     if (!confirmed) return;
     try {

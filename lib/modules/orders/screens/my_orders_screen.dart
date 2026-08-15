@@ -66,6 +66,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
         address: o.address ?? local?.address,
         shippingMethodTitle: o.shippingMethodTitle ?? local?.shippingMethodTitle,
         paymentMethodTitle: o.paymentMethodTitle ?? local?.paymentMethodTitle,
+        paymentMethodCode: o.paymentMethodCode ?? local?.paymentMethodCode,
       );
     }).toList();
 

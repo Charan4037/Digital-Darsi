@@ -308,17 +308,20 @@ class ApiService {
   Future<http.Response> _delete(
     String url, {
     Map<String, String>? headers,
+    Object? body,
   }) async {
     final base = {...(headers ?? _headers), 'X-Http-Method-Override': 'DELETE'};
+    final encoded = body == null ? null : jsonEncode(body);
     if (kDebugMode) {
       debugPrint('[API] --> DELETE $url');
       _logHeaders(base);
+      if (encoded != null) debugPrint('[API] --> Body: ${_truncate(encoded)}');
     }
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
         final r = await _client
-            .post(Uri.parse(url), headers: merged)
+            .post(Uri.parse(url), headers: merged, body: encoded)
             .timeout(_requestTimeout);
         _logResponse(r);
         return r;
@@ -744,6 +747,27 @@ class ApiService {
       return CustomerProfile.fromJson(data);
     }
     throw Exception(_extractMessage(response) ?? 'Failed to update profile');
+  }
+
+  /// Permanently (soft-)delete the authenticated customer's account. The
+  /// backend sets IsDeleted on the row, revokes every refresh token for this
+  /// customer, and any future login attempt (any device) is rejected with a
+  /// "your account has been deleted" message — see AccountService
+  /// .DeleteAccountAsync and AuthService on the API side. Throws on non-2xx
+  /// so the caller can surface the error instead of logging the user out of
+  /// an account that was never actually deleted.
+  ///
+  /// Backend contract:
+  ///   DELETE /api/v1/customer/profile
+  ///   200 -> { success: true, message }
+  Future<void> deleteAccount() async {
+    final response = await _delete(
+      '$baseUrl/api/v1/customer/profile',
+      body: const <String, dynamic>{},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_extractMessage(response) ?? 'Failed to delete account');
+    }
   }
 
   // ===========================================================================
@@ -1676,6 +1700,25 @@ class ApiService {
 
       final payment = o['payment'] as Map<String, dynamic>?;
 
+      final shippingAmount = (o['shipping_amount'] as num?)?.toDouble() ?? 0;
+      final extraChargesTotal =
+          (o['extra_charges_total'] as num?)?.toDouble() ?? 0;
+      final extraCharges = (o['extra_charges'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (c) => OrderHistoryExtraCharge(
+              id: (c['id'] as num?)?.toInt(),
+              name: c['name'] as String? ?? '',
+              chargeType: c['charge_type'] as String? ?? 'fixed',
+              rate: (c['rate'] as num?)?.toDouble() ?? 0,
+              amount: (c['amount'] as num?)?.toDouble() ?? 0,
+              formattedAmount:
+                  c['formatted_amount'] as String? ??
+                  '₹${((c['amount'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+            ),
+          )
+          .toList();
+
       return OrderHistoryEntry(
         orderId: (o['id'] as num?)?.toInt(),
         incrementId: o['increment_id'] as String? ?? '',
@@ -1686,6 +1729,12 @@ class ApiService {
         formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
         taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
         discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
+        shippingAmount: shippingAmount,
+        formattedShippingAmount:
+            o['formatted_shipping_amount'] as String? ??
+            '₹${shippingAmount.toStringAsFixed(0)}',
+        extraChargesTotal: extraChargesTotal,
+        extraCharges: extraCharges,
         itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
         placedAt:
             DateTime.tryParse(o['created_at'] as String? ?? '') ??
@@ -1695,6 +1744,8 @@ class ApiService {
         shippingMethodTitle: o['shipping_title'] as String?,
         paymentMethodTitle: _resolvePaymentTitle(payment),
         paymentMethodCode: payment?['method'] as String?,
+        deliveredAt: DateTime.tryParse(o['delivered_at'] as String? ?? ''),
+        refundWindowDays: (o['refund_window_days'] as num?)?.toInt(),
       );
     } catch (e) {
       debugPrint('[API] getCustomerOrderDetail error: $e');
@@ -1726,6 +1777,34 @@ class ApiService {
     } catch (e) {
       debugPrint('[API] getNotifications error: $e');
       return const NotificationListResponse(items: [], total: 0, currentPage: 1, lastPage: 1);
+    }
+  }
+
+  /// Unread count for the Home screen's bell-icon dot. Returns 0 (not an
+  /// error state) on failure — a missed badge update is harmless, unlike
+  /// crashing Home.
+  Future<int> getUnreadNotificationCount() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/notifications/unread-count');
+      if (response.statusCode != 200) return 0;
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = json['data'] as Map<String, dynamic>?;
+      return (data?['unread'] as num?)?.toInt() ?? 0;
+    } catch (e) {
+      debugPrint('[API] getUnreadNotificationCount error: $e');
+      return 0;
+    }
+  }
+
+  /// Marks every unread personal notification as read — called when the
+  /// inbox screen opens so the Home bell dot clears on the next visit.
+  Future<bool> markNotificationsRead() async {
+    try {
+      final response = await _post('$baseUrl/api/shop/notifications/mark-read');
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('[API] markNotificationsRead error: $e');
+      return false;
     }
   }
 

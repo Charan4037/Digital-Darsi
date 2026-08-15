@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../data/home_refresh_signal.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -127,6 +128,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
     });
     try {
       await _api.reorderBanners([(id: a.id, sortOrder: a.sortOrder), (id: b.id, sortOrder: b.sortOrder)]);
+      HomeRefreshSignal.markDirty();
     } catch (e) {
       if (!mounted) return;
       setState(() {

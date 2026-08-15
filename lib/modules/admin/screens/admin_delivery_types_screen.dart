@@ -4,7 +4,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
-import 'admin_categories_screen.dart' show showCategoryPicker;
+import 'admin_categories_screen.dart' show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 
 /// Admin CRUD for delivery/shipping tiers (Express, Normal, Free, or
 /// whatever the admin configures) and their optional per-category price
@@ -567,6 +567,27 @@ class _AdminDeliveryTypeCategoryPricesScreenState extends State<AdminDeliveryTyp
     _loading = false;
   }
 
+  /// Groups overrides created together via the "scope to several categories
+  /// at once" bulk-add (same non-null `groupId`) so the list shows one card
+  /// per logical price policy instead of N nearly-identical ones — without
+  /// this, one price applied to 100 categories would render as 100 full-
+  /// height cards. An override with no groupId (a normal single add) is
+  /// always its own singleton group, keyed by its own id so unrelated
+  /// overrides that happen to share a price never get merged.
+  List<List<AdminDeliveryTypeCategoryPrice>> get _groups {
+    final byKey = <String, List<AdminDeliveryTypeCategoryPrice>>{};
+    final order = <String>[];
+    for (final o in _all) {
+      final key = o.groupId ?? 'single-${o.id}';
+      if (!byKey.containsKey(key)) {
+        byKey[key] = [];
+        order.add(key);
+      }
+      byKey[key]!.add(o);
+    }
+    return order.map((k) => byKey[k]!).toList();
+  }
+
   void _showSnack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
@@ -577,7 +598,12 @@ class _AdminDeliveryTypeCategoryPricesScreenState extends State<AdminDeliveryTyp
   }
 
   void _openAddEdit({AdminDeliveryTypeCategoryPrice? override}) async {
-    final result = await Navigator.of(context, rootNavigator: true).push<AdminDeliveryTypeCategoryPrice>(
+    // Always a (created, skipped) pair, even for a plain single edit/add —
+    // simpler for the caller than branching on "was this a bulk save or
+    // not". `skipped` is only ever non-empty for a bulk multi-category add
+    // where some categories already had an override for this tier.
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<({List<AdminDeliveryTypeCategoryPrice> created, List<(int, String)> skipped})>(
       MaterialPageRoute(
         builder: (_) => _AdminAddEditCategoryPriceScreen(
           deliveryTypeId: widget.deliveryType.id,
@@ -588,9 +614,66 @@ class _AdminDeliveryTypeCategoryPricesScreenState extends State<AdminDeliveryTyp
     );
     if (result != null && mounted) {
       setState(() {
-        _all.removeWhere((o) => o.id == result.id);
-        _all.add(result);
+        for (final created in result.created) {
+          _all.removeWhere((o) => o.id == created.id);
+        }
+        _all.addAll(result.created);
       });
+      if (result.skipped.isNotEmpty) {
+        final names = result.skipped.map((s) => s.$2).join(', ');
+        _showSnack(
+          '${result.created.length} added; skipped ${result.skipped.length} already overridden: $names',
+          error: false,
+        );
+      }
+    }
+  }
+
+  /// Extends a bulk-created group with more categories — the alternative to
+  /// re-adding the whole price override from scratch just to cover
+  /// categories missed the first time.
+  Future<void> _addToGroup(List<AdminDeliveryTypeCategoryPrice> group) async {
+    final groupId = group.first.groupId;
+    if (groupId == null) return;
+    List<AdminCategory> categories;
+    try {
+      categories = await _api.getCategories();
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
+      return;
+    }
+    if (!mounted) return;
+    final excludeIds = group.map((o) => o.categoryId).whereType<int>().toSet();
+    final picked = await showMultiCategoryPicker(
+      context,
+      categories: categories,
+      excludeIds: excludeIds,
+      title: 'Add Categories',
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    try {
+      final result = await _api.addCategoriesToDeliveryTypePriceGroup(
+        widget.deliveryType.id,
+        groupId,
+        picked.map((r) => r.id).whereType<int>().toList(),
+      );
+      if (!mounted) return;
+      setState(() {
+        for (final created in result.created) {
+          _all.removeWhere((o) => o.id == created.id);
+        }
+        _all.addAll(result.created);
+      });
+      if (result.skipped.isNotEmpty) {
+        final names = result.skipped.map((s) => s.$2).join(', ');
+        _showSnack('${result.created.length} added; skipped ${result.skipped.length} already overridden: $names');
+      } else {
+        _showSnack('Added ${result.created.length} categor${result.created.length == 1 ? 'y' : 'ies'}');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
     }
   }
 
@@ -658,19 +741,36 @@ class _AdminDeliveryTypeCategoryPricesScreenState extends State<AdminDeliveryTyp
                         ),
                       )
                     else
-                      ...List.generate(_all.length, (i) {
-                        final override = _all[i];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: AdminSpace.sm),
-                          child: _CategoryPriceCard(
-                            priceOverride: override,
-                            canWrite: widget.canWrite,
-                            onToggleActive: (v) => _toggleActive(override, v),
-                            onEdit: () => _openAddEdit(override: override),
-                            onDelete: () => _delete(override),
-                          ),
-                        );
-                      }),
+                      ...(() {
+                        final groups = _groups;
+                        return List.generate(groups.length, (i) {
+                          final group = groups[i];
+                          if (group.length == 1) {
+                            final override = group.first;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: AdminSpace.sm),
+                              child: _CategoryPriceCard(
+                                priceOverride: override,
+                                canWrite: widget.canWrite,
+                                onToggleActive: (v) => _toggleActive(override, v),
+                                onEdit: () => _openAddEdit(override: override),
+                                onDelete: () => _delete(override),
+                              ),
+                            );
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: AdminSpace.sm),
+                            child: _GroupedCategoryPriceCard(
+                              overrides: group,
+                              canWrite: widget.canWrite,
+                              onToggleActive: _toggleActive,
+                              onEdit: (o) => _openAddEdit(override: o),
+                              onDelete: _delete,
+                              onAddCategories: () => _addToGroup(group),
+                            ),
+                          );
+                        });
+                      })(),
                   ],
                 ),
       floatingActionButton: !widget.canWrite
@@ -767,6 +867,163 @@ class _CategoryPriceCard extends StatelessWidget {
   }
 }
 
+/// One card for every override sharing a bulk-add's `groupId` — same price,
+/// collapsed by default with just an "N categories" summary, and an
+/// expandable list of the individual category rows underneath. Each row
+/// stays fully independent (its own Active switch, edit, delete) once
+/// expanded — the grouping is display-only.
+class _GroupedCategoryPriceCard extends StatefulWidget {
+  final List<AdminDeliveryTypeCategoryPrice> overrides;
+  final bool canWrite;
+  final void Function(AdminDeliveryTypeCategoryPrice override, bool active) onToggleActive;
+  final void Function(AdminDeliveryTypeCategoryPrice override) onEdit;
+  final void Function(AdminDeliveryTypeCategoryPrice override) onDelete;
+  final VoidCallback onAddCategories;
+  const _GroupedCategoryPriceCard({
+    required this.overrides,
+    required this.canWrite,
+    required this.onToggleActive,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onAddCategories,
+  });
+
+  @override
+  State<_GroupedCategoryPriceCard> createState() => _GroupedCategoryPriceCardState();
+}
+
+class _GroupedCategoryPriceCardState extends State<_GroupedCategoryPriceCard> {
+  bool _expanded = false;
+
+  AdminDeliveryTypeCategoryPrice get _first => widget.overrides.first;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeCount = widget.overrides.where((o) => o.active).length;
+    return AdminCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(10)),
+                  child: const Icon(Icons.category_rounded, color: kAdminPrimary, size: 18),
+                ),
+                const SizedBox(width: AdminSpace.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('Category price override', style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                          Text(
+                            '₹${_first.price.toStringAsFixed(_first.price.truncateToDouble() == _first.price ? 0 : 2)}',
+                            style: AdminText.title.copyWith(color: kAdminPrimary),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(999)),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${widget.overrides.length} categories',
+                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text('$activeCount active', style: const TextStyle(fontSize: 11, color: kEyebrow)),
+                          const Spacer(),
+                          Icon(
+                            _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            color: kEyebrow,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_expanded) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1, color: kCardBorder),
+            ...widget.overrides.map((o) => Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          o.categoryName ?? 'Category #${o.categoryId}',
+                          style: AdminText.body.copyWith(fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Switch.adaptive(
+                        value: o.active,
+                        activeThumbColor: kAdminPrimary,
+                        onChanged: widget.canWrite ? (v) => widget.onToggleActive(o, v) : null,
+                      ),
+                      if (widget.canWrite) ...[
+                        AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => widget.onEdit(o)),
+                        AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => widget.onDelete(o)),
+                      ],
+                    ],
+                  ),
+                )),
+            if (widget.canWrite) ...[
+              const SizedBox(height: 10),
+              const Divider(height: 1, color: kCardBorder),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: widget.onAddCategories,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_circle_outline_rounded, size: 16, color: kAdminPrimary),
+                      SizedBox(width: 6),
+                      Text(
+                        'Add Category',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _AdminAddEditCategoryPriceScreen extends StatefulWidget {
   final int deliveryTypeId;
   final AdminDeliveryTypeCategoryPrice? existing;
@@ -784,6 +1041,11 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
   late bool _active;
   int? _categoryId;
   String? _categoryName;
+  // Only used when adding new overrides (not editing an existing one) — lets
+  // the admin apply the same price to several categories at once via
+  // showMultiCategoryPicker; the backend fans it out into one independent
+  // override row per category (skipping any that already have one).
+  List<CategoryPickResult> _selectedCategories = [];
   List<AdminCategory> _categories = [];
   bool _loadingCategories = true;
   bool _saving = false;
@@ -811,10 +1073,16 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
     super.dispose();
   }
 
+  bool get _isEdit => widget.existing != null;
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_categoryId == null) {
+    if (_isEdit && _categoryId == null) {
       setState(() => _saveError = 'Please select a category.');
+      return;
+    }
+    if (!_isEdit && _selectedCategories.isEmpty) {
+      setState(() => _saveError = 'Please select at least one category.');
       return;
     }
     setState(() {
@@ -825,25 +1093,26 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
     final price = double.tryParse(_priceCtrl.text.trim()) ?? 0;
 
     try {
-      final AdminDeliveryTypeCategoryPrice saved;
-      if (widget.existing != null) {
-        saved = await _api.updateDeliveryTypeCategoryPrice(
+      if (_isEdit) {
+        final saved = await _api.updateDeliveryTypeCategoryPrice(
           widget.deliveryTypeId,
           widget.existing!.id,
           categoryId: _categoryId!,
           price: price,
           active: _active,
         );
+        if (!mounted) return;
+        Navigator.pop(context, (created: [saved], skipped: <(int, String)>[]));
       } else {
-        saved = await _api.createDeliveryTypeCategoryPrice(
+        final result = await _api.createDeliveryTypeCategoryPricesBulk(
           widget.deliveryTypeId,
-          categoryId: _categoryId!,
+          categoryIds: _selectedCategories.map((c) => c.id!).toList(),
           price: price,
           active: _active,
         );
+        if (!mounted) return;
+        Navigator.pop(context, result);
       }
-      if (!mounted) return;
-      Navigator.pop(context, saved);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -884,20 +1153,35 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
               const SizedBox(height: AdminSpace.md),
             ],
             AdminFieldLabel(
-              label: 'Category *',
+              label: _isEdit ? 'Category *' : 'Categories *',
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: (!widget.canWrite || _loadingCategories || _saving) ? null : () async {
-                  final result = await showCategoryPicker(
-                    context,
-                    categories: _categories,
-                    title: 'Scope Price to Category',
-                  );
-                  if (result == null) return;
-                  setState(() {
-                    _categoryId = result.id;
-                    _categoryName = result.name;
-                  });
+                  if (_isEdit) {
+                    final result = await showCategoryPicker(
+                      context,
+                      categories: _categories,
+                      title: 'Scope Price to Category',
+                      selectedId: _categoryId,
+                    );
+                    if (result == null) return;
+                    setState(() {
+                      _categoryId = result.id;
+                      _categoryName = result.name;
+                    });
+                  } else {
+                    // Multi-select for a new override — the backend fans
+                    // this out into one independent row per category,
+                    // skipping any that already have an override.
+                    final result = await showMultiCategoryPicker(
+                      context,
+                      categories: _categories,
+                      title: 'Scope Price to Categories',
+                      initialSelected: _selectedCategories,
+                    );
+                    if (result == null) return;
+                    setState(() => _selectedCategories = result);
+                  }
                 },
                 child: Container(
                   height: 48,
@@ -910,20 +1194,24 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
                   child: Row(
                     children: [
                       Icon(
-                        _categoryId != null ? Icons.category_rounded : Icons.category_outlined,
+                        (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? Icons.category_rounded : Icons.category_outlined,
                         size: 18,
-                        color: _categoryId != null ? kAdminPrimary : kEyebrow,
+                        color: (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? kAdminPrimary : kEyebrow,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: _loadingCategories
                             ? const Text('Loading categories…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
                             : Text(
-                                _categoryId != null ? (_categoryName ?? 'Category #$_categoryId') : 'Select a category',
+                                _isEdit
+                                    ? (_categoryId != null ? (_categoryName ?? 'Category #$_categoryId') : 'Select a category')
+                                    : (_selectedCategories.isEmpty
+                                        ? 'Select categories'
+                                        : '${_selectedCategories.length} categor${_selectedCategories.length == 1 ? 'y' : 'ies'} selected'),
                                 style: TextStyle(
                                   fontSize: 13.5,
-                                  fontWeight: _categoryId != null ? FontWeight.w700 : FontWeight.w500,
-                                  color: _categoryId != null ? kInk : kEyebrow,
+                                  fontWeight: (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? FontWeight.w700 : FontWeight.w500,
+                                  color: (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? kInk : kEyebrow,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -935,6 +1223,26 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
                 ),
               ),
             ),
+            if (!_isEdit && _selectedCategories.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedCategories.map((c) => Chip(
+                  label: Text(c.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  backgroundColor: kAdminPrimarySoft,
+                  deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                  onDeleted: !widget.canWrite ? null : () => setState(() => _selectedCategories = _selectedCategories.where((s) => s.id != c.id).toList()),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                )).toList(),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Applies the same price to each selected category as an independent override — categories that already have one for this tier are skipped.',
+                style: TextStyle(fontSize: 11.5, color: kEyebrow),
+              ),
+            ],
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(
               label: 'Price (₹) *',

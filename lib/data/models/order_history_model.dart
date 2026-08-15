@@ -15,6 +15,16 @@ class OrderHistoryEntry {
   final String? formattedSubTotal;
   final double taxTotal;
   final double discountAmount;
+
+  /// Delivery-tier charge (Express/Normal/Free) resolved at checkout — see
+  /// `Order.ShippingAmount` on the API side.
+  final double shippingAmount;
+  final String? formattedShippingAmount;
+
+  /// Sum of [extraCharges] — see `Order.ExtraChargesTotal`.
+  final double extraChargesTotal;
+  final List<OrderHistoryExtraCharge> extraCharges;
+
   final int itemsCount;
   final List<OrderHistoryItem> items;
   final OrderHistoryAddress? address;
@@ -25,6 +35,15 @@ class OrderHistoryEntry {
   /// `OrderPayment.Method` on the API side. Unlike [paymentMethodTitle] this
   /// is never a formatted display string, so it's safe to compare exactly.
   final String? paymentMethodCode;
+
+  /// Resolved server-side (see AccountService.ResolveDeliveredAt) — null
+  /// until the order is actually delivered. Paired with [refundWindowDays]
+  /// to compute [isWithinRefundWindow] without re-deriving the business rule.
+  final DateTime? deliveredAt;
+
+  /// Admin-configurable — how many days after delivery "Request Refund"
+  /// stays available. Backend default is 7 when the admin hasn't set one.
+  final int? refundWindowDays;
 
   const OrderHistoryEntry({
     required this.incrementId,
@@ -37,12 +56,18 @@ class OrderHistoryEntry {
     this.formattedSubTotal,
     this.taxTotal = 0,
     this.discountAmount = 0,
+    this.shippingAmount = 0,
+    this.formattedShippingAmount,
+    this.extraChargesTotal = 0,
+    this.extraCharges = const [],
     required this.itemsCount,
     required this.items,
     this.address,
     this.shippingMethodTitle,
     this.paymentMethodTitle,
     this.paymentMethodCode,
+    this.deliveredAt,
+    this.refundWindowDays,
   });
 
   /// Cash-on-delivery collects no money until the order is actually
@@ -52,6 +77,16 @@ class OrderHistoryEntry {
   /// hides a refund option that should be available.
   bool get isCod =>
       paymentMethodCode?.toLowerCase() == 'cashondelivery';
+
+  /// True once delivered and past the admin-configured refund window.
+  /// Undelivered orders (`deliveredAt == null`) are never time-limited —
+  /// the window only starts counting once the order is actually delivered.
+  bool get isPastRefundWindow {
+    final delivered = deliveredAt;
+    if (delivered == null) return false;
+    final days = refundWindowDays ?? 7;
+    return DateTime.now().isAfter(delivered.add(Duration(days: days)));
+  }
 
   Map<String, dynamic> toJson() => {
     'incrementId': incrementId,
@@ -64,12 +99,18 @@ class OrderHistoryEntry {
     'formattedSubTotal': formattedSubTotal,
     'taxTotal': taxTotal,
     'discountAmount': discountAmount,
+    'shippingAmount': shippingAmount,
+    'formattedShippingAmount': formattedShippingAmount,
+    'extraChargesTotal': extraChargesTotal,
+    'extraCharges': extraCharges.map((e) => e.toJson()).toList(),
     'itemsCount': itemsCount,
     'items': items.map((e) => e.toJson()).toList(),
     'address': address?.toJson(),
     'shippingMethodTitle': shippingMethodTitle,
     'paymentMethodTitle': paymentMethodTitle,
     'paymentMethodCode': paymentMethodCode,
+    'deliveredAt': deliveredAt?.toIso8601String(),
+    'refundWindowDays': refundWindowDays,
   };
 
   factory OrderHistoryEntry.fromJson(Map<String, dynamic> json) {
@@ -88,6 +129,13 @@ class OrderHistoryEntry {
           '\u20B9${((json['subTotal'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
       taxTotal: (json['taxTotal'] as num?)?.toDouble() ?? 0,
       discountAmount: (json['discountAmount'] as num?)?.toDouble() ?? 0,
+      shippingAmount: (json['shippingAmount'] as num?)?.toDouble() ?? 0,
+      formattedShippingAmount: json['formattedShippingAmount'] as String?,
+      extraChargesTotal: (json['extraChargesTotal'] as num?)?.toDouble() ?? 0,
+      extraCharges: (json['extraCharges'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(OrderHistoryExtraCharge.fromJson)
+          .toList(),
       itemsCount: (json['itemsCount'] as num?)?.toInt() ?? 0,
       items: (json['items'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
@@ -101,6 +149,49 @@ class OrderHistoryEntry {
       shippingMethodTitle: json['shippingMethodTitle'] as String?,
       paymentMethodTitle: json['paymentMethodTitle'] as String?,
       paymentMethodCode: json['paymentMethodCode'] as String?,
+      deliveredAt: DateTime.tryParse(json['deliveredAt'] as String? ?? ''),
+      refundWindowDays: (json['refundWindowDays'] as num?)?.toInt(),
+    );
+  }
+}
+
+/// One itemized extra-charge line as it was actually applied at order
+/// placement (e.g. Handling Charges, Cold Chain Fee) — see
+/// `OrderExtraCharge` on the API side.
+class OrderHistoryExtraCharge {
+  final int? id;
+  final String name;
+  final String chargeType;
+  final double rate;
+  final double amount;
+  final String? formattedAmount;
+
+  const OrderHistoryExtraCharge({
+    this.id,
+    required this.name,
+    this.chargeType = 'fixed',
+    this.rate = 0,
+    required this.amount,
+    this.formattedAmount,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'chargeType': chargeType,
+    'rate': rate,
+    'amount': amount,
+    'formattedAmount': formattedAmount,
+  };
+
+  factory OrderHistoryExtraCharge.fromJson(Map<String, dynamic> json) {
+    return OrderHistoryExtraCharge(
+      id: (json['id'] as num?)?.toInt(),
+      name: json['name'] as String? ?? '',
+      chargeType: json['chargeType'] as String? ?? 'fixed',
+      rate: (json['rate'] as num?)?.toDouble() ?? 0,
+      amount: (json['amount'] as num?)?.toDouble() ?? 0,
+      formattedAmount: json['formattedAmount'] as String?,
     );
   }
 }

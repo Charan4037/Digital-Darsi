@@ -39,24 +39,38 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _downloadingInvoice = false;
   Map<int, int> _productRatings = {};
   Map<String, dynamic>? _refund;
+  bool _refundStatusReady = false;
+
+  /// Gates every cancel/refund action button. Both the order's authoritative
+  /// payment/delivery info (`!_loadingItems` — see `_fetchFullDetail`) and
+  /// its refund status (`_refundStatusReady` — see `_loadRefundStatus`) have
+  /// to be in before deciding what to show: computing eligibility off the
+  /// initial, possibly-incomplete `_order` would flash a button that then
+  /// disappears once the real data arrives (e.g. "Request Refund" briefly
+  /// showing on an old order that turns out to be past the refund window).
+  bool get _actionsReady => !_loadingItems && _refundStatusReady;
 
   @override
   void initState() {
     super.initState();
     _order = widget.order;
-    // If items are missing or came from local storage without productIds,
-    // fetch the full detail from the API so rating works correctly.
-    final missingProductIds =
-        _order.items.isNotEmpty &&
-        _order.items.every((i) => i.productId == null);
-    if (_order.orderId != null &&
-        (_order.items.isEmpty ||
-            missingProductIds ||
-            _order.paymentMethodTitle == null)) {
+    // The checkout-time local cache (see checkout_screen.dart) is never a
+    // complete snapshot of the order — it's missing fields the backend only
+    // computes at order time (shippingAmount, extraCharges, deliveredAt,
+    // refund window, etc.), and that gap has already caused real bugs twice
+    // (isCod defaulting wrong, order charges never showing) from trying to
+    // guess "is the cache complete enough to skip fetching?" per-field.
+    // Simplest correct fix: always fetch the authoritative detail once,
+    // same as _loadRefundStatus does unconditionally below.
+    if (_order.orderId != null) {
       _fetchFullDetail();
     }
     if (_isCompleted) _loadProductRatings();
-    if (_order.orderId != null) _loadRefundStatus();
+    if (_order.orderId != null) {
+      _loadRefundStatus();
+    } else {
+      _refundStatusReady = true;
+    }
   }
 
   @override
@@ -71,8 +85,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   Future<void> _loadRefundStatus() async {
-    final data = await ApiService().getOrderRefund(_order.orderId!);
-    if (mounted && data != null) setState(() => _refund = data);
+    try {
+      final data = await ApiService().getOrderRefund(_order.orderId!);
+      if (mounted && data != null) setState(() => _refund = data);
+    } finally {
+      if (mounted) setState(() => _refundStatusReady = true);
+    }
   }
 
   Future<void> _loadProductRatings() async {
@@ -104,6 +122,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             formattedSubTotal: _order.formattedSubTotal,
             taxTotal: _order.taxTotal,
             discountAmount: _order.discountAmount,
+            // Never set by the checkout-time local cache (see
+            // checkout_screen.dart) — only the freshly fetched detail ever
+            // carries these, so always take them from `full`.
+            shippingAmount: full.shippingAmount,
+            formattedShippingAmount: full.formattedShippingAmount,
+            extraChargesTotal: full.extraChargesTotal,
+            extraCharges: full.extraCharges,
             itemsCount: _order.itemsCount,
             items: full.items,
             address: _order.address ?? full.address,
@@ -113,6 +138,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 full.paymentMethodTitle ?? _order.paymentMethodTitle,
             paymentMethodCode:
                 full.paymentMethodCode ?? _order.paymentMethodCode,
+            deliveredAt: full.deliveredAt ?? _order.deliveredAt,
+            refundWindowDays: full.refundWindowDays ?? _order.refundWindowDays,
           );
         });
       }
@@ -131,8 +158,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     return '$day/$m/${d.year}  $hh:$mm $period';
   }
 
-  String _money(double v, String? formatted) =>
-      formatted ?? '₹${v.toStringAsFixed(0)}';
+  // Whole-rupee amounts show with no decimals; anything with real paise
+  // (e.g. ₹4.38) keeps them. Computed client-side rather than trusting the
+  // API's formatted_* strings, which always render two decimals (₹21.00).
+  String _money(double v) {
+    final rounded = double.parse(v.toStringAsFixed(2));
+    return rounded == rounded.roundToDouble()
+        ? '₹${rounded.toStringAsFixed(0)}'
+        : '₹${rounded.toStringAsFixed(2)}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +272,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 },
               ),
             ],
-            if (_isCancelable && _order.orderId != null) ...[
+            if (_actionsReady && _isCancelable && _order.orderId != null) ...[
               const SizedBox(height: 12),
               _ActionButton(
                 label: 'Cancel Order',
@@ -248,7 +282,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 onTap: _cancelOrder,
               ),
             ],
-            if (_isCancelable &&
+            if (_actionsReady &&
+                _isCancelable &&
                 _order.orderId != null &&
                 _order.items.where((i) => !i.isFullyCanceled).length > 1) ...[
               const SizedBox(height: 12),
@@ -271,7 +306,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               const SizedBox(height: 20),
               _refundStatusCard(_refund!),
             ],
-            if (_isRefundable && _order.orderId != null && _refund == null) ...[
+            if (_actionsReady &&
+                _isRefundable &&
+                _order.orderId != null &&
+                _refund == null) ...[
               const SizedBox(height: 12),
               _ActionButton(
                 label: 'Request Refund',
@@ -307,12 +345,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool get _isRefundable {
     final s = _order.status.toLowerCase();
     final delivered = s == 'completed' || s == 'complete' || s == 'delivered';
-    if (delivered) return true;
+    if (delivered) {
+      // Once delivered, the refund option only stays up for the
+      // admin-configured window (default 7 days) — matches the backend's
+      // RequestRefundAsync enforcement, so this is display-only, not the
+      // actual gate.
+      return !_order.isPastRefundWindow;
+    }
 
     // Cash-on-delivery collects no money until the order is actually
     // delivered, so there's nothing to refund before then — hide the
     // option until it's delivered. Online payments were already charged
-    // at checkout, so they're refundable even before delivery.
+    // at checkout, so they're refundable even before delivery (no time
+    // limit applies pre-delivery).
     if (_order.isCod) return false;
     return s == 'pending' || s == 'processing' || s == 'canceled' || s == 'cancelled';
   }
@@ -566,6 +611,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             formattedSubTotal: _order.formattedSubTotal,
             taxTotal: _order.taxTotal,
             discountAmount: _order.discountAmount,
+            shippingAmount: _order.shippingAmount,
+            formattedShippingAmount: _order.formattedShippingAmount,
+            extraChargesTotal: _order.extraChargesTotal,
+            extraCharges: _order.extraCharges,
             itemsCount: _order.itemsCount,
             items: _order.items,
             address: _order.address,
@@ -1061,16 +1110,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         children: [
           _summaryRow(
             'Subtotal',
-            _money(_order.subTotal, _order.formattedSubTotal),
+            _money(_order.subTotal),
           ),
           if (_order.taxTotal > 0)
-            _summaryRow('Tax', _money(_order.taxTotal, null)),
+            _summaryRow('Tax', _money(_order.taxTotal)),
           if (_order.discountAmount > 0)
-            _summaryRow('Discount', '- ${_money(_order.discountAmount, null)}'),
+            _summaryRow('Discount', '- ${_money(_order.discountAmount)}'),
+          for (final charge in _order.extraCharges)
+            _summaryRow(charge.name, _money(charge.amount)),
+          if (_order.shippingAmount > 0)
+            _summaryRow(
+              'Delivery Charge',
+              _money(_order.shippingAmount),
+            ),
           const Divider(height: 20, color: AppColors.dividerColor),
           _summaryRow(
             'Total',
-            _money(_order.grandTotal, _order.formattedGrandTotal),
+            _money(_order.grandTotal),
             bold: true,
           ),
         ],

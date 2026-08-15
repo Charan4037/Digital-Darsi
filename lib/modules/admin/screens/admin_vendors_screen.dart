@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../data/home_refresh_signal.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kInk, kCardBorder, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -412,6 +414,20 @@ class _VendorCard extends StatelessWidget {
                     Expanded(
                       child: Text(vendor.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
+                    if (vendor.sortOrder != 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: kAdminPrimary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'Priority ${vendor.sortOrder}',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                        ),
+                      ),
+                    ],
                     const SizedBox(width: 6),
                     Transform.scale(
                       scale: 0.78,
@@ -437,8 +453,10 @@ class _VendorCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
-                Text(vendor.email, style: AdminText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (vendor.phone.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(vendor.phone, style: AdminText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
               ],
             ),
           ),
@@ -472,6 +490,9 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nameCtrl;
   late TextEditingController _nameTeCtrl;
+  late TextEditingController _phoneCtrl;
+  late TextEditingController _addressCtrl;
+  late TextEditingController _sortOrderCtrl;
   late TabController _localeTabController;
   late bool _active;
   bool _saving = false;
@@ -487,6 +508,9 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
     final v = widget.vendor;
     _nameCtrl = TextEditingController(text: v?.name ?? widget.initialName ?? '');
     _nameTeCtrl = TextEditingController(text: v?.nameTe ?? '');
+    _phoneCtrl = TextEditingController(text: v?.phone ?? '');
+    _addressCtrl = TextEditingController(text: v?.address ?? '');
+    _sortOrderCtrl = TextEditingController(text: v == null || v.sortOrder == 0 ? '' : '${v.sortOrder}');
     _localeTabController = TabController(length: 2, vsync: this)
       ..addListener(() => setState(() {}));
     _active = v?.active ?? true;
@@ -499,6 +523,9 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
   void dispose() {
     _nameCtrl.dispose();
     _nameTeCtrl.dispose();
+    _phoneCtrl.dispose();
+    _addressCtrl.dispose();
+    _sortOrderCtrl.dispose();
     _localeTabController.dispose();
     super.dispose();
   }
@@ -512,15 +539,39 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
 
     final name = _nameCtrl.text.trim();
     final nameTe = _nameTeCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    final address = _addressCtrl.text.trim();
+    // Blank = no explicit priority (0 on the backend); a positive value
+    // surfaces this vendor's products first on the home page — see
+    // CategoryController.QueryCategoryProductsAsync.
+    final sortOrder = int.tryParse(_sortOrderCtrl.text.trim()) ?? 0;
 
     try {
       final AdminVendor result;
       if (widget.vendor == null) {
-        result = await _api.createVendor(name: name, nameTe: nameTe.isEmpty ? null : nameTe, active: _active);
+        result = await _api.createVendor(
+          name: name,
+          nameTe: nameTe.isEmpty ? null : nameTe,
+          phone: phone.isEmpty ? null : phone,
+          address: address.isEmpty ? null : address,
+          active: _active,
+          sortOrder: sortOrder,
+        );
       } else {
-        result = await _api.updateVendor(widget.vendor!.id, name: name, nameTe: nameTe, active: _active);
+        result = await _api.updateVendor(
+          widget.vendor!.id,
+          name: name,
+          nameTe: nameTe,
+          phone: phone,
+          address: address,
+          active: _active,
+          sortOrder: sortOrder,
+        );
       }
       if (!mounted) return;
+      // sortOrder feeds product ranking on the customer Home page (see the
+      // comment above) — let Home know to refresh next time it's shown.
+      HomeRefreshSignal.markDirty();
       Navigator.pop(context, result);
     } catch (e) {
       if (!mounted) return;
@@ -625,6 +676,34 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
               ),
             ],
             const SizedBox(height: 14),
+            AdminFieldLabel(
+              label: 'Mobile Number',
+              child: TextFormField(
+                controller: _phoneCtrl,
+                enabled: _canWrite,
+                keyboardType: TextInputType.number,
+                maxLength: 10,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: adminInputDecoration('10-digit mobile number').copyWith(counterText: ''),
+                validator: (v) {
+                  final t = v?.trim() ?? '';
+                  if (t.isEmpty) return null;
+                  return t.length == 10 ? null : 'Mobile number must be 10 digits';
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+            AdminFieldLabel(
+              label: 'Address',
+              child: TextFormField(
+                controller: _addressCtrl,
+                enabled: _canWrite,
+                minLines: 2,
+                maxLines: 4,
+                decoration: adminInputDecoration('Enter Complete Shop address'),
+              ),
+            ),
+            const SizedBox(height: 14),
             AdminCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
@@ -634,6 +713,27 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                   Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: !_canWrite ? null : (v) => setState(() => _active = v)),
                 ],
               ),
+            ),
+            const SizedBox(height: 14),
+            AdminFieldLabel(
+              label: 'Products visibility priority',
+              child: TextFormField(
+                controller: _sortOrderCtrl,
+                enabled: _canWrite,
+                keyboardType: TextInputType.number,
+                decoration: adminInputDecoration('Leave blank for no priority'),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return null;
+                  final n = int.tryParse(v.trim());
+                  if (n == null || n < 0) return 'Enter a positive number';
+                  return null;
+                },
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Lower numbers show first. e.g. set to 1 to feature this vendor\'s products at the top of the home page, ahead of everyone else\'s.',
+              style: AdminText.caption,
             ),
           ],
         ),
