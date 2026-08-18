@@ -710,7 +710,7 @@ class _ShippingStep extends StatelessWidget {
                           .read<CheckoutBloc>()
                           .add(CheckoutShippingSelected(m)),
                       title: m.title,
-                      subtitle: m.carrierTitle ?? m.description,
+                      eta: m.etaLabel,
                       trailing: m.displayPrice,
                     );
                   },
@@ -855,22 +855,22 @@ class _ReviewStepState extends State<_ReviewStep> {
 
     setState(() => _gatewayInFlight = true);
     try {
-      // Step 1 — fetch the public key. The backend owns the test↔live toggle;
-      // flipping it is a DB change, not an app release.
+      // Step 1 — fetch the public key. The backend owns the test↔live toggle
+      // and whether online payment is enabled at all; flipping either is a
+      // DB change, not an app release. No local fallback key — if the
+      // backend says online payment isn't usable, we refuse to proceed
+      // rather than silently opening the gateway with a stale test key.
       final config = await _api.getPaymentGatewayConfig();
       final razorpayCfg = config?.razorpay;
-      final keyFromServer = razorpayCfg?.isUsable == true
-          ? razorpayCfg!.keyId
-          : RazorpayService.fallbackTestKey;
       if (razorpayCfg?.isUsable != true) {
-        debugPrint(
-            '[Checkout] Using fallback Razorpay key — backend did not return a usable config.');
+        if (!mounted) return;
+        _showError('Online payment is currently unavailable. Please choose Cash on Delivery.');
+        return;
       }
 
       // Step 2 — let the backend create the Razorpay Order. The order_id it
-      // returns is what makes server-side signature verification possible.
-      // If the endpoint isn't deployed yet we'll open the sheet without an
-      // order_id (dev-mode only; verification step is also skipped below).
+      // returns is what makes server-side signature verification possible —
+      // without it there is no verified payment, so we refuse to proceed.
       RazorpayOrder? serverOrder;
       try {
         serverOrder = await _api.createRazorpayOrder(
@@ -883,12 +883,15 @@ class _ReviewStepState extends State<_ReviewStep> {
         _showError('Could not start payment: ${_clean(e)}');
         return;
       }
+      if (serverOrder == null) {
+        if (!mounted) return;
+        _showError('Online payment is temporarily unavailable — try Cash on Delivery or again shortly.');
+        return;
+      }
 
       // The backend may echo a different keyId in the order response (useful
       // when the key is tied to the account that owns the order). Prefer it.
-      final effectiveKey = (serverOrder?.keyId.isNotEmpty ?? false)
-          ? serverOrder!.keyId
-          : keyFromServer;
+      final effectiveKey = serverOrder.keyId.isNotEmpty ? serverOrder.keyId : razorpayCfg!.keyId;
 
       // Step 3 — pop the gateway.
       final service = RazorpayService();
@@ -896,9 +899,9 @@ class _ReviewStepState extends State<_ReviewStep> {
       try {
         result = await service.pay(
           keyId: effectiveKey,
-          amount: serverOrder?.amountInRupees ?? payableTotal,
-          currency: serverOrder?.currency ?? razorpayCfg?.currency ?? 'INR',
-          razorpayOrderId: serverOrder?.orderId,
+          amount: serverOrder.amountInRupees,
+          currency: serverOrder.currency,
+          razorpayOrderId: serverOrder.orderId,
           orderDescription:
               'Order for ${cart.itemsCount} item${cart.itemsCount == 1 ? '' : 's'}',
           name: state.address?.fullName ?? 'Customer',
@@ -919,25 +922,19 @@ class _ReviewStepState extends State<_ReviewStep> {
 
       final details = RazorpayPaymentDetails(
         paymentId: result.paymentId ?? '',
-        orderId: result.orderId ?? serverOrder?.orderId,
+        orderId: result.orderId ?? serverOrder.orderId,
         signature: result.signature,
       );
 
-      // Step 4 — signature verification. If the backend endpoint is missing
-      // we log and skip; if it's deployed and returns false we refuse to
-      // place the order.
-      if (serverOrder != null) {
-        final verified = await _api.verifyRazorpayPayment(details);
-        if (!mounted) return;
-        if (verified == false) {
-          _showError(
-              'Payment verification failed. Please contact support if you were charged.');
-          return;
-        }
-        if (verified == null) {
-          debugPrint(
-              '[Checkout] Skipping verification — backend endpoint missing. Do NOT ship this way.');
-        }
+      // Step 4 — signature verification. This is a fast-fail UX check only —
+      // CheckoutPlaceOrderRequested below re-verifies the same signature
+      // server-side regardless, so a missing/failed check here must block,
+      // never silently proceed.
+      final verified = await _api.verifyRazorpayPayment(details);
+      if (!mounted) return;
+      if (verified != true) {
+        _showError('Payment verification failed. Please contact support if you were charged.');
+        return;
       }
 
       // Step 5 — place the order with the razorpay ids attached.
@@ -1078,6 +1075,7 @@ class _SelectableTile extends StatelessWidget {
   final VoidCallback onTap;
   final String title;
   final String? subtitle;
+  final String? eta;
   final String? trailing;
 
   const _SelectableTile({
@@ -1085,6 +1083,7 @@ class _SelectableTile extends StatelessWidget {
     required this.onTap,
     required this.title,
     this.subtitle,
+    this.eta,
     this.trailing,
   });
 
@@ -1142,6 +1141,36 @@ class _SelectableTile extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.secondaryTextColor,
+                      ),
+                    ),
+                  ],
+                  if (eta != null && eta!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.successColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.schedule_rounded,
+                            size: 13,
+                            color: AppColors.successColor,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            eta!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.successColor,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

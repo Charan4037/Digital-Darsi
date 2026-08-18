@@ -1293,6 +1293,7 @@ class ApiService {
             formattedPrice
             carrier
             carrierTitle
+            deliveryHours
           }
         }
       ''',

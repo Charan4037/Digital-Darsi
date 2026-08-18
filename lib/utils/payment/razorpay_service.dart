@@ -10,11 +10,6 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 /// in, so the same binary can flip between test and live credentials just by
 /// updating the backend config returned from `/api/shop/payment-gateway-config`.
 class RazorpayService {
-  /// Fallback key used only if the backend config endpoint is unreachable and
-  /// the caller hasn't supplied one. Leave empty in production to force-fail
-  /// fast and surface the misconfig instead of silently charging a test key.
-  static const String fallbackTestKey = 'rzp_test_SfP2Wl7uZPJLNN';
-
   final Razorpay _razorpay = Razorpay();
   Completer<RazorpayResult>? _completer;
 

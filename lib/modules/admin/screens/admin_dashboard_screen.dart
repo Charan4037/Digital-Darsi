@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow;
 import '../models/admin_models.dart';
@@ -7,6 +8,7 @@ import 'admin_banners_screen.dart';
 import 'admin_service_areas_screen.dart';
 import 'admin_extra_charges_screen.dart';
 import 'admin_delivery_types_screen.dart';
+import 'admin_payment_settings_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
@@ -162,8 +164,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       elevation: 0,
       pinned: true,
       toolbarHeight: 68,
-      titleSpacing: AdminSpace.lg,
+      titleSpacing: AdminSpace.sm,
       automaticallyImplyLeading: false,
+      systemOverlayStyle: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      leadingWidth: 44,
+      leading: IconButton(
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        icon: const Icon(Icons.arrow_back_rounded, color: Colors.black, size: 28),
+        onPressed: () => Navigator.of(context).maybePop(),
+      ),
       title: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -335,6 +349,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.receipt_long_rounded, label: 'Extra Charges', color: const Color(0xFF8E5A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminExtraChargesScreen()))),
       if (_canRead('delivery_types'))
         _ActionData(icon: Icons.local_shipping_rounded, label: 'Delivery Charges', color: const Color(0xFF2E8E6A), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminDeliveryTypesScreen()))),
+      if (_canRead('payment_settings'))
+        _ActionData(icon: Icons.payments_rounded, label: 'Payment Methods', color: const Color(0xFF2E6B8E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminPaymentSettingsScreen()))),
       if (_canRead('roles_admins'))
         _ActionData(icon: Icons.admin_panel_settings_rounded, label: 'Roles & Access', color: const Color(0xFF6B3550), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRolesScreen()))),
     ];

@@ -176,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     // their sort order — not on every pop (e.g. returning from Cart), which
     // would otherwise refetch and flicker for no reason.
     if (HomeRefreshSignal.consumeDirty()) {
-      _homePageKey.currentState?.refreshCatalogData();
+      _homePageKey.currentState?.refreshCatalogData(preserveSelection: false);
     }
   }
 
@@ -506,6 +506,10 @@ class _HomePageState extends State<_HomePage> {
 
   List<CategoryModel> _mainCategories = [];
   int _selectedMainCategoryIndex = 0;
+  // Tracks the selected store's identity (not just its index) so a reorder
+  // that changes which store sits at a given index — see _loadMainCategories
+  // — doesn't get mistaken for "still the same store" by _onMainCategorySelected.
+  int? _selectedStoreId;
   bool _loadingCategories = true;
   String? _categoryError;
 
@@ -678,13 +682,18 @@ class _HomePageState extends State<_HomePage> {
     });
   }
 
-  Future<void> _loadMainCategories() async {
+  /// [preserveSelection] keeps whichever store tab is currently selected
+  /// across the reload (matched by slug, since a reorder changes list
+  /// indices) — used for organic refreshes (locale change, manual
+  /// pull-to-refresh) so those don't silently bounce the user away from
+  /// what they're browsing. Admin-triggered refreshes (see
+  /// HomeScreen.didPopNext / HomeRefreshSignal) pass `false` instead, since
+  /// an admin who just moved a store to position 1 expects that store to
+  /// be the one shown, not whatever was previously selected.
+  Future<void> _loadMainCategories({bool preserveSelection = true}) async {
     _api.invalidateMainCategories();
-    // Preserve whichever store tab is currently selected across the reload
-    // (matched by slug, since a reorder changes list indices) — reordering
-    // categories in admin shouldn't silently bounce the user back to the
-    // first store tab.
-    final previousSlug = _mainCategories.isNotEmpty &&
+    final previousSlug = preserveSelection &&
+            _mainCategories.isNotEmpty &&
             _selectedMainCategoryIndex < _mainCategories.length
         ? _mainCategories[_selectedMainCategoryIndex].slug
         : null;
@@ -720,7 +729,17 @@ class _HomePageState extends State<_HomePage> {
   /// for a manual pull-to-refresh. Products are included because vendor
   /// sort-order changes re-rank products within a category (see
   /// CategoryController.QueryCategoryProductsAsync on the backend).
-  Future<void> refreshCatalogData() async {
+  ///
+  /// [preserveSelection] forwards to [_loadMainCategories]. When false (the
+  /// admin-triggered path), the newly-first store becomes selected, and
+  /// _loadMainCategories already fetches that store's banners/products via
+  /// _onMainCategorySelected — so there's nothing left to fetch for the old
+  /// (about to be abandoned) selection.
+  Future<void> refreshCatalogData({bool preserveSelection = true}) async {
+    if (!preserveSelection) {
+      await _loadMainCategories(preserveSelection: false);
+      return;
+    }
     final slug = _mainCategories.isNotEmpty
         ? _mainCategories[_selectedMainCategoryIndex].slug
         : null;
@@ -745,18 +764,36 @@ class _HomePageState extends State<_HomePage> {
     // Always re-run setState so the tile decoration rebuilds even if the
     // user re-taps the already-selected store. Skipping the products
     // reload in that case is the only optimisation we keep.
-    final isSameIndex = index == _selectedMainCategoryIndex;
+    //
+    // Compared by store id, not index: after an admin reorder, the same
+    // index can now point at a different store (see _loadMainCategories),
+    // and comparing raw indices would wrongly treat that as "no change".
+    final newStoreId = _mainCategories[index].id;
+    final isSameStore = newStoreId == _selectedStoreId;
     setState(() {
       _selectedMainCategoryIndex = index;
+      _selectedStoreId = newStoreId;
       _subCategories = _mainCategories[index].children;
       // Switching to a different store resets the category strip to "All".
-      if (!isSameIndex) _selectedCategoryId = null;
+      if (!isSameStore) _selectedCategoryId = null;
     });
-    if (!isSameIndex || _products.isEmpty) {
+    if (!isSameStore) {
+      // Genuine store switch — _selectedCategoryId was just reset to null
+      // above, so load the new store's root/"All" view.
       _loadProducts(_mainCategories[index].id);
+    } else if (_products.isEmpty) {
+      // Same store re-confirmed (e.g. the reselect _loadMainCategories does
+      // after a refresh) — a concurrent caller (see refreshCatalogData) may
+      // already be loading _selectedCategoryId's products and have cleared
+      // _products right before this ran, which used to read as "nothing
+      // loaded, fetch the store root" and race that concurrent call —
+      // sometimes clobbering it with the store's own sub-categories instead
+      // of whichever sub-category tab was actually selected. Load for the
+      // real current selection instead so there's nothing to race.
+      _loadProducts(_selectedCategoryId ?? _mainCategories[index].id);
     }
     // Each store has its own promotional banners — reload them on switch.
-    if (!isSameIndex || _banners.isEmpty) {
+    if (!isSameStore || _banners.isEmpty) {
       _loadBanners(_mainCategories[index].slug);
     }
   }

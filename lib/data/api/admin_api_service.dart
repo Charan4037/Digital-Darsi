@@ -743,6 +743,55 @@ class AdminApiService {
     return _extractMessage(response, 'Refund window updated');
   }
 
+  /// Whether Cash on Delivery / online (Razorpay) payment are currently
+  /// offered at checkout — see AdminPaymentSettingsController on the API
+  /// side. `razorpayKeysConfigured` tells the screen whether it's safe to
+  /// let the admin flip online payment on.
+  Future<({bool codEnabled, bool onlineEnabled, bool razorpayKeysConfigured})> getPaymentMethodSettings() async {
+    final response = await _get('$baseUrl/api/v1/admin/settings/payment/methods');
+    _throwOnError(response, 'Failed to load payment settings');
+    final data = _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
+    return (
+      codEnabled: data['codEnabled'] as bool? ?? true,
+      onlineEnabled: data['onlineEnabled'] as bool? ?? false,
+      razorpayKeysConfigured: data['razorpayKeysConfigured'] as bool? ?? false,
+    );
+  }
+
+  Future<String> setPaymentMethodSettings({required bool codEnabled, required bool onlineEnabled}) async {
+    final response = await _patch('$baseUrl/api/v1/admin/settings/payment/methods', body: {
+      'codEnabled': codEnabled,
+      'onlineEnabled': onlineEnabled,
+    });
+    _throwOnError(response, 'Failed to update payment settings');
+    return _extractMessage(response, 'Payment methods updated');
+  }
+
+  /// Razorpay credential status — the actual secret values are never
+  /// returned by the server, only whether they're set.
+  Future<({String keyId, bool hasSecret, bool hasWebhookSecret})> getRazorpayKeyStatus() async {
+    final response = await _get('$baseUrl/api/v1/admin/settings/payment/razorpay-keys');
+    _throwOnError(response, 'Failed to load Razorpay keys');
+    final data = _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
+    return (
+      keyId: (data['keyId'] as String?) ?? '',
+      hasSecret: data['hasSecret'] as bool? ?? false,
+      hasWebhookSecret: data['hasWebhookSecret'] as bool? ?? false,
+    );
+  }
+
+  /// Blank [keySecret]/[webhookSecret] leave the previously saved value
+  /// untouched — only pass them when the admin actually typed a new value.
+  Future<String> setRazorpayKeys({required String keyId, String? keySecret, String? webhookSecret}) async {
+    final response = await _patch('$baseUrl/api/v1/admin/settings/payment/razorpay-keys', body: {
+      'keyId': keyId,
+      if (keySecret != null && keySecret.isNotEmpty) 'keySecret': keySecret,
+      if (webhookSecret != null && webhookSecret.isNotEmpty) 'webhookSecret': webhookSecret,
+    });
+    _throwOnError(response, 'Failed to update Razorpay keys');
+    return _extractMessage(response, 'Razorpay credentials updated');
+  }
+
   // ===========================================================================
   // GLOBAL CATEGORIES  (deployed at /admin/global-categories, not /admin/categories)
   // ===========================================================================

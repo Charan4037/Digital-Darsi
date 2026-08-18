@@ -66,6 +66,7 @@ class ShippingMethod {
   final double price;
   final String? formattedPrice;
   final String? carrierTitle;
+  final int? deliveryHours;
 
   const ShippingMethod({
     required this.code,
@@ -74,6 +75,7 @@ class ShippingMethod {
     required this.price,
     this.formattedPrice,
     this.carrierTitle,
+    this.deliveryHours,
   });
 
   factory ShippingMethod.fromJson(Map<String, dynamic> json) {
@@ -100,11 +102,20 @@ class ShippingMethod {
           '\u20B9${((json['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
       carrierTitle:
           (json['carrierTitle'] ?? json['carrier_title']) as String?,
+      deliveryHours:
+          (json['deliveryHours'] ?? json['delivery_hours']) as int?,
     );
   }
 
   String get displayPrice =>
       formattedPrice ?? '\u20B9${price.toStringAsFixed(0)}';
+
+  String? get etaLabel =>
+      deliveryHours == null || deliveryHours! <= 0
+          ? null
+          : deliveryHours! >= 24 && deliveryHours! % 24 == 0
+              ? 'Delivers within ${deliveryHours! ~/ 24} day${deliveryHours! ~/ 24 > 1 ? 's' : ''}'
+              : 'Delivers within $deliveryHours hrs';
 }
 
 /// A payment method from the GraphQL `collectionPaymentMethods` query.

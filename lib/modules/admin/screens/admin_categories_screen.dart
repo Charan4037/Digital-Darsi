@@ -919,6 +919,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
     final next = !cat.active;
     try {
       await _api.updateCategoryStatus(cat.id, next);
+      HomeRefreshSignal.markDirty();
       if (!mounted) return;
       setState(() => cat.active = next);
     } catch (e) {
@@ -980,6 +981,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
 
     try {
       await _api.deleteCategory(cat.id);
+      HomeRefreshSignal.markDirty();
       if (!mounted) return;
       _showSnack('Category deleted');
       _load();
@@ -1510,6 +1512,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
           } catch (_) {}
         }
       }
+      HomeRefreshSignal.markDirty();
       if (!mounted) return;
       Navigator.pop(context, true);
     } catch (e) {

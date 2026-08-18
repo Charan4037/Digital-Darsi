@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart'
@@ -22,10 +23,10 @@ class HelpSupportScreen extends StatelessWidget {
   void _whatsapp() => _launch('https://wa.me/91$_phone?text=HELP');
   void _sendEmail() => _launch('mailto:$_email');
   void _facebook() =>
-      _launch('https://www.facebook.com/myvillage.darsi.9');
+      _launch('https://www.facebook.com/profile.php?id=61591974317358');
   void _youtube() =>
-      _launch('https://www.youtube.com/channel/UCsO1Ctlxd8ZWFr893IsSEpw');
-  void _twitter() => _launch('https://twitter.com/MyVillage47');
+      _launch('https://www.youtube.com/@DarsiOnlineStore');
+  void _instagram() => _launch('https://www.instagram.com/darsionlinestore/');
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +107,7 @@ class HelpSupportScreen extends StatelessWidget {
           _sectionLabel('Contact Us'),
           _contactCard(children: [
             _contactRow(
-              icon: Icons.phone_rounded,
+              iconWidget: const Icon(Icons.phone_rounded, color: Color(0xFF10B981), size: 20),
               iconColor: const Color(0xFF10B981),
               title: 'Call Us',
               subtitle: _phone,
@@ -114,7 +115,7 @@ class HelpSupportScreen extends StatelessWidget {
             ),
             _divider(),
             _contactRow(
-              icon: Icons.chat_rounded,
+              iconWidget: const Icon(Icons.chat_rounded, color: Color(0xFF25D366), size: 20),
               iconColor: const Color(0xFF25D366),
               title: 'WhatsApp',
               subtitle: 'Send "HELP" to $_phone',
@@ -122,7 +123,7 @@ class HelpSupportScreen extends StatelessWidget {
             ),
             _divider(),
             _contactRow(
-              icon: Icons.email_rounded,
+              iconWidget: const Icon(Icons.email_rounded, color: Color(0xFFEA4335), size: 20),
               iconColor: const Color(0xFFEA4335),
               title: 'Email Us',
               subtitle: _email,
@@ -136,7 +137,7 @@ class HelpSupportScreen extends StatelessWidget {
           _sectionLabel('Our Location'),
           _contactCard(children: [
             _contactRow(
-              icon: Icons.location_on_rounded,
+              iconWidget: const Icon(Icons.location_on_rounded, color: Color(0xFFFF6B35), size: 20),
               iconColor: const Color(0xFFFF6B35),
               title: 'Store Address',
               subtitle: _address,
@@ -150,27 +151,27 @@ class HelpSupportScreen extends StatelessWidget {
           _sectionLabel('Follow Us'),
           _contactCard(children: [
             _contactRow(
-              icon: Icons.facebook_rounded,
+              iconWidget: const Icon(Icons.facebook_rounded, color: Color(0xFF1877F2), size: 20),
               iconColor: const Color(0xFF1877F2),
               title: 'Facebook',
-              subtitle: 'My Village',
+              subtitle: 'Darsi Online Store',
               onTap: _facebook,
             ),
             _divider(),
             _contactRow(
-              icon: Icons.play_circle_fill_rounded,
+              iconWidget: const FaIcon(FontAwesomeIcons.youtube, color: Color(0xFFFF0000), size: 20),
               iconColor: const Color(0xFFFF0000),
               title: 'YouTube',
-              subtitle: 'My Village',
+              subtitle: 'Darsi Online Store',
               onTap: _youtube,
             ),
             _divider(),
             _contactRow(
-              icon: Icons.alternate_email_rounded,
-              iconColor: const Color(0xFF1DA1F2),
-              title: 'Twitter',
-              subtitle: '@MyVillage47',
-              onTap: _twitter,
+              iconWidget: const FaIcon(FontAwesomeIcons.instagram, color: Color(0xFFE4405F), size: 20),
+              iconColor: const Color(0xFFE4405F),
+              title: 'Instagram',
+              subtitle: '@darsionlinestore',
+              onTap: _instagram,
             ),
           ]),
 
@@ -209,7 +210,7 @@ class HelpSupportScreen extends StatelessWidget {
   Widget _divider() => const Divider(height: 1, color: kCardBorder, indent: 64);
 
   Widget _contactRow({
-    required IconData icon,
+    required Widget iconWidget,
     required Color iconColor,
     required String title,
     required String subtitle,
@@ -230,7 +231,7 @@ class HelpSupportScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               alignment: Alignment.center,
-              child: Icon(icon, color: iconColor, size: 20),
+              child: iconWidget,
             ),
             const SizedBox(width: 14),
             Expanded(
