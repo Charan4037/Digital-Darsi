@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// App-wide locale selection, persisted in SharedPreferences.
-/// Only `en` and `te` are supported. Default is `en`.
+/// Only `en` and `te` are supported. Default is `te`.
 ///
 /// Every API call reads [current] synchronously to set the Accept-Language
 /// header. Screens that should re-fetch when the user switches language
@@ -15,7 +15,7 @@ class LocaleService {
   static const String telugu = 'te';
   static const List<String> supported = [english, telugu];
 
-  static final ValueNotifier<String> notifier = ValueNotifier<String>(english);
+  static final ValueNotifier<String> notifier = ValueNotifier<String>(telugu);
 
   static String get current => notifier.value;
 

@@ -17,4 +17,26 @@ class MediaScanner {
       // Best-effort — the file itself is already saved either way.
     }
   }
+
+  /// Writes [bytes] directly into the public Downloads folder via
+  /// MediaStore — the scoped-storage-compliant way to do this, needing no
+  /// storage permission (unlike MANAGE_EXTERNAL_STORAGE, which is what this
+  /// replaced). Only works on Android 10+ (API 29+); returns null below
+  /// that or on any failure, so the caller can fall back to app-private
+  /// storage + a share sheet.
+  static Future<String?> saveToDownloads({
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'application/pdf',
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>('saveToDownloads', {
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'bytes': bytes,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
 }

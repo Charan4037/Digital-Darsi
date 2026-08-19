@@ -1,11 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'dart:io' show Platform, File, Directory;
+import 'dart:io' show File, Directory;
 import 'dart:convert';
 import 'package:path_provider/path_provider.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
-import 'package:permission_handler/permission_handler.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
@@ -395,57 +395,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       if (!mounted) return;
 
       if (response.statusCode == 200) {
-        // Request permission for public Downloads folder
-        PermissionStatus status = await Permission.manageExternalStorage
-            .request();
-        print('[Invoice Download] Permission status: $status');
-
-        Directory? saveDir;
-        String dirPath = '';
-
-        if (status.isDenied) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  '⚠ Storage permission denied. Cannot save to Downloads.',
-                ),
-                backgroundColor: AppColors.errorColor,
-                duration: Duration(seconds: 5),
-              ),
-            );
-          }
-          return;
-        }
-
-        // Use public Downloads folder
-        if (Platform.isAndroid) {
-          saveDir = await getExternalStorageDirectory();
-          if (saveDir != null) {
-            // Navigate to public Download directory
-            dirPath = saveDir.path.replaceAll(
-              '/Android/data/com.digitaldarsi.digital_darsi_app/files',
-              '/Download',
-            );
-            print('[Invoice Download] Using public Downloads: $dirPath');
-          }
-        } else {
-          saveDir = await getDownloadsDirectory();
-          dirPath = saveDir?.path ?? '';
-          print('[Invoice Download] Using Downloads: $dirPath');
-        }
-
-        if (dirPath.isEmpty) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('⚠ Could not access Downloads folder'),
-                backgroundColor: AppColors.errorColor,
-              ),
-            );
-          }
-          return;
-        }
+        // Saved to the app's own scoped storage — no storage permission
+        // needed on any Android version. This intentionally does NOT use
+        // MANAGE_EXTERNAL_STORAGE ("All files access"): Play Store almost
+        // never approves that permission for a use case this narrow (saving
+        // one PDF), and it previously blocked Play Store submission.
+        final saveDir = await getApplicationDocumentsDirectory();
+        final dirPath = saveDir.path;
+        print('[Invoice Download] Using app documents dir: $dirPath');
 
         final fileName = 'invoice_order_${_order.orderId}.pdf';
         final filePath = '$dirPath/$fileName';
@@ -491,11 +448,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           print(
             '[Invoice Download] File absolute path: ${savedFile.absolute.path}',
           );
-          if (Platform.isAndroid) {
-            // Without this, the PDF sits in Download/ on disk but stays
-            // invisible in the system Downloads app / Files app.
-            await MediaScanner.scanFile(savedFile.absolute.path);
-          }
         } catch (e) {
           print('[Invoice Download] Failed to write file: $e');
           if (mounted) {
@@ -510,23 +462,46 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         }
 
         // System notification carries the tap-to-open action (see
-        // PushNotificationService) — a plain native Toast below is just
-        // fire-and-forget confirmation, so there's no SnackBar auto-dismiss
-        // timer to fight with (Toast is OS-managed and always self-clears).
+        // PushNotificationService) — it always opens the app-private copy
+        // above, which is guaranteed to exist regardless of Android version.
         PushNotificationService.instance.showFileDownloadedNotification(
           title: 'Invoice downloaded',
           body: fileName,
           filePath: filePath,
         );
 
-        Fluttertoast.showToast(
-          msg: '✓ Downloaded: $fileName',
-          toastLength: Toast.LENGTH_LONG,
-          gravity: ToastGravity.BOTTOM,
-          backgroundColor: AppColors.successColor,
-          textColor: Colors.white,
-          fontSize: 14.0,
+        // Also write a copy into the real public Downloads folder via
+        // MediaStore — needs no storage permission on Android 10+ (unlike
+        // MANAGE_EXTERNAL_STORAGE, which is what this replaced), and makes
+        // the file show up in the system Downloads app / Files app like
+        // users expect. Returns null on Android 9 and below (no MediaStore
+        // Downloads collection there), in which case we fall back to the
+        // share sheet so the user can still save it wherever they like.
+        final downloadsUri = await MediaScanner.saveToDownloads(
+          fileName: fileName,
+          bytes: response.bodyBytes,
         );
+
+        if (downloadsUri != null) {
+          Fluttertoast.showToast(
+            msg: '✓ Saved to Downloads: $fileName',
+            toastLength: Toast.LENGTH_LONG,
+            gravity: ToastGravity.BOTTOM,
+            backgroundColor: AppColors.successColor,
+            textColor: Colors.white,
+            fontSize: 14.0,
+          );
+        } else {
+          Fluttertoast.showToast(
+            msg: '✓ Downloaded: $fileName',
+            toastLength: Toast.LENGTH_LONG,
+            gravity: ToastGravity.BOTTOM,
+            backgroundColor: AppColors.successColor,
+            textColor: Colors.white,
+            fontSize: 14.0,
+          );
+          Share.shareXFiles([XFile(filePath)], text: 'Invoice — $fileName');
+        }
       } else {
         String errorMessage = 'Unknown error';
         try {
