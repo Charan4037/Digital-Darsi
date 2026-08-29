@@ -4,6 +4,8 @@
 /// moment the `checkoutOrder` mutation succeeds. When JWT auth is added later,
 /// this store can become a cache layer over the real endpoint.
 
+import '../../utils/core/currency_formatter.dart';
+
 class OrderHistoryEntry {
   final String incrementId;
   final int? orderId;
@@ -45,6 +47,13 @@ class OrderHistoryEntry {
   /// stays available. Backend default is 7 when the admin hasn't set one.
   final int? refundWindowDays;
 
+  /// True when this order required a preorder delivery slot — see
+  /// `Order.IsPreorder` on the API side. [preorderSlotLabel] is a resolved
+  /// snapshot string (e.g. "9 AM - 12 PM"), not a live slot reference.
+  final bool isPreorder;
+  final DateTime? preorderDeliveryDate;
+  final String? preorderSlotLabel;
+
   const OrderHistoryEntry({
     required this.incrementId,
     this.orderId,
@@ -68,6 +77,9 @@ class OrderHistoryEntry {
     this.paymentMethodCode,
     this.deliveredAt,
     this.refundWindowDays,
+    this.isPreorder = false,
+    this.preorderDeliveryDate,
+    this.preorderSlotLabel,
   });
 
   /// Cash-on-delivery collects no money until the order is actually
@@ -111,6 +123,9 @@ class OrderHistoryEntry {
     'paymentMethodCode': paymentMethodCode,
     'deliveredAt': deliveredAt?.toIso8601String(),
     'refundWindowDays': refundWindowDays,
+    'isPreorder': isPreorder,
+    'preorderDeliveryDate': preorderDeliveryDate?.toIso8601String(),
+    'preorderSlotLabel': preorderSlotLabel,
   };
 
   factory OrderHistoryEntry.fromJson(Map<String, dynamic> json) {
@@ -122,11 +137,9 @@ class OrderHistoryEntry {
           DateTime.now(),
       status: json['status'] as String? ?? 'pending',
       grandTotal: (json['grandTotal'] as num?)?.toDouble() ?? 0,
-      formattedGrandTotal:
-          '\u20B9${((json['grandTotal'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+      formattedGrandTotal: formatInr((json['grandTotal'] as num?)?.toDouble() ?? 0),
       subTotal: (json['subTotal'] as num?)?.toDouble() ?? 0,
-      formattedSubTotal:
-          '\u20B9${((json['subTotal'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+      formattedSubTotal: formatInr((json['subTotal'] as num?)?.toDouble() ?? 0),
       taxTotal: (json['taxTotal'] as num?)?.toDouble() ?? 0,
       discountAmount: (json['discountAmount'] as num?)?.toDouble() ?? 0,
       shippingAmount: (json['shippingAmount'] as num?)?.toDouble() ?? 0,
@@ -151,6 +164,9 @@ class OrderHistoryEntry {
       paymentMethodCode: json['paymentMethodCode'] as String?,
       deliveredAt: DateTime.tryParse(json['deliveredAt'] as String? ?? ''),
       refundWindowDays: (json['refundWindowDays'] as num?)?.toInt(),
+      isPreorder: json['isPreorder'] as bool? ?? false,
+      preorderDeliveryDate: DateTime.tryParse(json['preorderDeliveryDate'] as String? ?? ''),
+      preorderSlotLabel: json['preorderSlotLabel'] as String?,
     );
   }
 }
@@ -252,11 +268,9 @@ class OrderHistoryItem {
       name: json['name'] as String? ?? '',
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       price: (json['price'] as num?)?.toDouble() ?? 0,
-      formattedPrice:
-          '\u20B9${((json['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+      formattedPrice: formatInr((json['price'] as num?)?.toDouble() ?? 0),
       total: (json['total'] as num?)?.toDouble() ?? 0,
-      formattedTotal:
-          '\u20B9${((json['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+      formattedTotal: formatInr((json['total'] as num?)?.toDouble() ?? 0),
       imageUrl: json['imageUrl'] as String?,
       qtyCanceled: (json['qtyCanceled'] as num?)?.toInt() ?? 0,
     );

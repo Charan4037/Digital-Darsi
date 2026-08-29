@@ -6,6 +6,8 @@ import '../../../data/home_refresh_signal.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
+import 'admin_categories_screen.dart' show showCategoryPicker;
+import 'admin_preorder_screen.dart' show showProductPicker;
 
 class AdminBannersScreen extends StatefulWidget {
   const AdminBannersScreen({super.key});
@@ -179,7 +181,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.all(AdminSpace.lg),
+                              padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
                               itemCount: list.length,
                               separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
@@ -303,6 +305,14 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
   bool _saving = false;
   String? _saveError;
 
+  late AdminBannerLinkType _linkType;
+  int? _categoryId;
+  String? _categoryName;
+  int? _productId;
+  String? _productName;
+  int? _vendorId;
+  String? _vendorName;
+
   // Fail-closed: every write control stays disabled/hidden until the server
   // confirms write access — same convention used across the admin module.
   bool _canWrite = false;
@@ -315,6 +325,13 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
     _subtitleCtrl = TextEditingController(text: b?.subtitle ?? '');
     _linkCtrl = TextEditingController(text: b?.linkUrl ?? '');
     _siteKey = b?.siteKey ?? widget.siteKey;
+    _linkType = b?.linkType ?? AdminBannerLinkType.none;
+    _categoryId = b?.categoryId;
+    _categoryName = b?.categoryName;
+    _productId = b?.productId;
+    _productName = b?.productName;
+    _vendorId = b?.vendorId;
+    _vendorName = b?.vendorName;
     _api.getMyPermissions().then((p) {
       if (mounted) setState(() => _canWrite = p['banners']?.canWrite ?? false);
     }).catchError((_) {});
@@ -349,6 +366,22 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
       setState(() => _saveError = 'A banner image is required');
       return;
     }
+    if (_linkType == AdminBannerLinkType.url && _linkCtrl.text.trim().isEmpty) {
+      setState(() => _saveError = 'Enter a URL, or change the link type');
+      return;
+    }
+    if (_linkType == AdminBannerLinkType.category && _categoryId == null) {
+      setState(() => _saveError = 'Choose a category');
+      return;
+    }
+    if (_linkType == AdminBannerLinkType.product && _productId == null) {
+      setState(() => _saveError = 'Choose a product');
+      return;
+    }
+    if (_linkType == AdminBannerLinkType.vendor && _vendorId == null) {
+      setState(() => _saveError = 'Choose a vendor');
+      return;
+    }
     setState(() {
       _saving = true;
       _saveError = null;
@@ -356,7 +389,10 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
 
     final title = _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim();
     final subtitle = _subtitleCtrl.text.trim().isEmpty ? null : _subtitleCtrl.text.trim();
-    final linkUrl = _linkCtrl.text.trim().isEmpty ? null : _linkCtrl.text.trim();
+    final linkUrl = _linkType == AdminBannerLinkType.url ? _linkCtrl.text.trim() : null;
+    final categoryId = _linkType == AdminBannerLinkType.category ? _categoryId : null;
+    final productId = _linkType == AdminBannerLinkType.product ? _productId : null;
+    final vendorId = _linkType == AdminBannerLinkType.vendor ? _vendorId : null;
 
     try {
       if (isEdit) {
@@ -366,7 +402,11 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
           imageFile: _pickedImage,
           title: title ?? '',
           subtitle: subtitle ?? '',
-          linkUrl: linkUrl ?? '',
+          linkType: _linkType,
+          linkUrl: linkUrl,
+          categoryId: categoryId,
+          productId: productId,
+          vendorId: vendorId,
         );
       } else {
         await _api.createBanner(
@@ -374,7 +414,11 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
           imageFile: _pickedImage!,
           title: title,
           subtitle: subtitle,
+          linkType: _linkType,
           linkUrl: linkUrl,
+          categoryId: categoryId,
+          productId: productId,
+          vendorId: vendorId,
           sortOrder: widget.nextSortOrder,
         );
       }
@@ -387,6 +431,73 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
         _saveError = e.toString().replaceFirst('Exception: ', '');
       });
     }
+  }
+
+  /// Reuses the same drill-down parent/child tree + logo thumbnails as the
+  /// Categories admin screen ([showCategoryPicker]) instead of a flat
+  /// search list, so picking a banner's target category feels like every
+  /// other category picker in the admin app.
+  Future<void> _pickCategory() async {
+    List<AdminCategory>? categories;
+    try {
+      categories = await _api.getCategories();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
+      return;
+    }
+    if (!mounted || categories.isEmpty) return;
+
+    final result = await showCategoryPicker(
+      context,
+      categories: categories,
+      title: 'Choose a Category',
+      selectedId: _categoryId,
+    );
+    if (result == null || result.id == null || !mounted) return;
+    setState(() {
+      _categoryId = result.id;
+      _categoryName = result.name;
+    });
+  }
+
+  /// Reuses the same searchable, thumbnailed product picker the Preorder
+  /// admin screen uses ([showProductPicker]) instead of a bespoke list.
+  Future<void> _pickProduct() async {
+    final result = await showProductPicker(context);
+    if (result == null || !mounted) return;
+    setState(() {
+      _productId = result.id;
+      _productName = result.name;
+    });
+  }
+
+  Future<void> _pickVendor() async {
+    List<AdminVendorOption>? vendors;
+    try {
+      vendors = await _api.getVendorOptions();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
+      return;
+    }
+    if (!mounted || vendors.isEmpty) return;
+
+    final selected = await showModalBottomSheet<AdminVendorOption>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => _VendorPickerSheet(
+        title: 'Choose a vendor',
+        items: vendors!,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _vendorId = selected.id;
+      _vendorName = selected.name;
+    });
   }
 
   @override
@@ -406,7 +517,8 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
             ),
         ],
       ),
-      body: Form(
+      body: SafeArea(
+        child: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AdminSpace.lg),
@@ -495,15 +607,167 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
               decoration: adminInputDecoration('e.g. Delivered in 30 minutes'),
             )),
             const SizedBox(height: AdminSpace.md),
-            AdminFieldLabel(label: 'Link URL', child: TextFormField(
-              controller: _linkCtrl,
-              enabled: _canWrite,
-              decoration: adminInputDecoration('Opened when the banner is tapped (optional)'),
-            )),
+            AdminFieldLabel(
+              label: 'Tap Action',
+              child: DropdownButtonFormField<AdminBannerLinkType>(
+                initialValue: _linkType,
+                isExpanded: true,
+                decoration: adminInputDecoration('What happens when tapped'),
+                items: AdminBannerLinkType.values
+                    .map((t) => DropdownMenuItem(value: t, child: Text(t.label)))
+                    .toList(),
+                onChanged: !_canWrite ? null : (v) => setState(() => _linkType = v ?? _linkType),
+              ),
+            ),
+            const SizedBox(height: AdminSpace.md),
+            if (_linkType == AdminBannerLinkType.url)
+              AdminFieldLabel(label: 'Link URL', child: TextFormField(
+                controller: _linkCtrl,
+                enabled: _canWrite,
+                decoration: adminInputDecoration('Opened when the banner is tapped'),
+              ))
+            else if (_linkType == AdminBannerLinkType.category)
+              AdminFieldLabel(
+                label: 'Category',
+                child: InkWell(
+                  onTap: !_canWrite ? null : _pickCategory,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InputDecorator(
+                    decoration: adminInputDecoration('Tap to choose a category'),
+                    child: Text(
+                      _categoryName ?? 'Tap to choose a category',
+                      style: TextStyle(
+                        color: _categoryName != null ? Colors.black87 : kEyebrow,
+                        fontWeight: _categoryName != null ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (_linkType == AdminBannerLinkType.product)
+              AdminFieldLabel(
+                label: 'Product',
+                child: InkWell(
+                  onTap: !_canWrite ? null : _pickProduct,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InputDecorator(
+                    decoration: adminInputDecoration('Tap to choose a product'),
+                    child: Text(
+                      _productName ?? 'Tap to choose a product',
+                      style: TextStyle(
+                        color: _productName != null ? Colors.black87 : kEyebrow,
+                        fontWeight: _productName != null ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (_linkType == AdminBannerLinkType.vendor)
+              AdminFieldLabel(
+                label: 'Vendor',
+                child: InkWell(
+                  onTap: !_canWrite ? null : _pickVendor,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InputDecorator(
+                    decoration: adminInputDecoration('Tap to choose a vendor'),
+                    child: Text(
+                      _vendorName ?? 'Tap to choose a vendor',
+                      style: TextStyle(
+                        color: _vendorName != null ? Colors.black87 : kEyebrow,
+                        fontWeight: _vendorName != null ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: AdminSpace.xl),
             if (_canWrite)
               AdminFilledButton(label: 'Save Banner', loading: _saving, onPressed: _saving ? null : _save),
           ],
+        ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A bottom-sheet picker with a search box that filters an in-memory list —
+/// used for the vendor link picker. Category and product pickers reuse the
+/// richer [showCategoryPicker]/[showProductPicker] from their own admin
+/// screens instead (drill-down tree and paginated server search
+/// respectively don't fit this simple client-side-filter shape).
+class _VendorPickerSheet extends StatefulWidget {
+  final String title;
+  final List<AdminVendorOption> items;
+  const _VendorPickerSheet({required this.title, required this.items});
+
+  @override
+  State<_VendorPickerSheet> createState() => _VendorPickerSheetState();
+}
+
+class _VendorPickerSheetState extends State<_VendorPickerSheet> {
+  final _searchCtrl = TextEditingController();
+  late List<AdminVendorOption> _results = widget.items;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String query) {
+    final lower = query.toLowerCase();
+    setState(() {
+      _results = widget.items.where((v) => v.name.toLowerCase().contains(lower)).toList();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            children: [
+              const SizedBox(height: 12),
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: kEyebrow.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(2))),
+              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AdminSpace.lg),
+                child: Text(widget.title, style: AdminText.title),
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AdminSpace.lg),
+                child: TextField(
+                  controller: _searchCtrl,
+                  decoration: adminInputDecoration('Search…').copyWith(prefixIcon: const Icon(Icons.search, size: 20)),
+                  onChanged: _onQueryChanged,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: _results.isEmpty
+                    ? Center(child: Text('No results', style: AdminText.caption))
+                    : ListView.separated(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _results.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (ctx, i) {
+                          final v = _results[i];
+                          return ListTile(
+                            leading: AdminInitialsAvatar(name: v.name, size: 36),
+                            title: Text(v.name),
+                            subtitle: v.active ? null : const Text('Inactive'),
+                            onTap: () => Navigator.pop(context, v),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

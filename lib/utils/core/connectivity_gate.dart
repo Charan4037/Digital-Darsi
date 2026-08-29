@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../constants/string_constants.dart';
 import '../theme/app_colors.dart';
 
 /// Wraps the whole app (via `MaterialApp.builder`) and shows a blocking
@@ -122,71 +123,125 @@ class _NoInternetScreen extends StatelessWidget {
         child: Material(
           color: AppColors.backgroundColor,
           child: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 110,
-                      height: 110,
-                      decoration: BoxDecoration(
-                        color: AppColors.accentColor.withValues(alpha: 0.08),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.wifi_off_rounded,
-                        size: 52,
-                        color: AppColors.accentColor,
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    const Text(
-                      'No Internet Connection',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textColor,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Please check your Wi-Fi or mobile data and try again.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        color: AppColors.secondaryTextColor,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    ElevatedButton.icon(
-                      onPressed: checking ? null : onRetry,
-                      icon: checking
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+            child: Stack(
+              children: [
+                // App branding, pinned near the top — logo card + app name
+                // side by side, same treatment as the logo on
+                // login_screen.dart just scaled down, so this blocking
+                // overlay still reads as part of the app rather than a
+                // generic system error page. Kept separate from the centered
+                // content below (only this row was asked to move to the top).
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 48),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          height: 84,
+                          width: 84,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.accentColor.withValues(alpha: 0.15),
+                                blurRadius: 16,
+                                offset: const Offset(0, 8),
                               ),
-                            )
-                          : const Icon(Icons.refresh_rounded, size: 18),
-                      label: Text(checking ? 'Checking...' : 'Retry'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.textColor,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        minimumSize: const Size(140, 46),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                            ],
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(9.0),
+                            child: Image.asset(
+                              'assets/images/app_logo.png',
+                              fit: BoxFit.contain,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 14),
+                        const Text(
+                          StringConstants.appName,
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textColor,
+                            letterSpacing: -0.7,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 110,
+                          height: 110,
+                          decoration: BoxDecoration(
+                            color: AppColors.accentColor.withValues(alpha: 0.08),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.wifi_off_rounded,
+                            size: 52,
+                            color: AppColors.accentColor,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        const Text(
+                          'No Internet Connection',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textColor,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Please check your Wi-Fi or mobile data and try again.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: AppColors.secondaryTextColor,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        ElevatedButton.icon(
+                          onPressed: checking ? null : onRetry,
+                          icon: checking
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(checking ? 'Checking...' : 'Retry'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.textColor,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            minimumSize: const Size(140, 46),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

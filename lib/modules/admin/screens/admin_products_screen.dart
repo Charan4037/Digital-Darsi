@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -384,9 +385,9 @@ class _ProductCard extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('₹${product.effectivePrice.toStringAsFixed(0)}', style: AdminText.price),
+                    Text(formatInr(product.effectivePrice), style: AdminText.price),
                     if (discount > 0) ...[
-                      Text('₹${product.price.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11.5, color: kEyebrow, decoration: TextDecoration.lineThrough)),
+                      Text(formatInr(product.price), style: const TextStyle(fontSize: 11.5, color: kEyebrow, decoration: TextDecoration.lineThrough)),
                       StatusPill(label: '$discount% off', color: kSuccess, dense: true),
                     ],
                     StatusPill(label: product.inStock ? 'In stock' : 'Out of stock', color: product.inStock ? kSuccess : kDanger, dense: true),

@@ -168,9 +168,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _logout() async {
     final confirmed = await CoreUtils.showConfirmationDialog(
       context,
-      'Logout',
-      'Are you sure you want to logout?',
-      confirmLabel: 'Logout',
+      Loc.get('logout'),
+      Loc.get('logout_confirm_message'),
+      confirmLabel: Loc.get('logout'),
       danger: true,
     );
     if (confirmed) {
@@ -195,17 +195,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
         (route) => false,
       );
       if (!mounted) return;
-      CoreUtils.showSnackBar(context, 'Logged out successfully', backgroundColor: AppColors.successColor);
+      CoreUtils.showSnackBar(context, Loc.get('logged_out_success'), backgroundColor: AppColors.successColor);
     }
   }
 
   Future<void> _deleteAccount() async {
     final confirmed = await CoreUtils.showConfirmationDialog(
       context,
-      'Delete account',
-      'This will permanently delete your account and all your data, and you will be logged '
-          'out. Continue?',
-      confirmLabel: 'Delete',
+      Loc.get('delete_account_title'),
+      Loc.get('delete_account_message'),
+      confirmLabel: Loc.get('delete_label'),
       danger: true,
     );
     if (!confirmed || _profile == null) return;
@@ -245,7 +244,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (!mounted) return;
     CoreUtils.showSnackBar(
-        context, 'Your account has been deleted.',
+        context, Loc.get('account_deleted_success'),
         backgroundColor: AppColors.successColor);
   }
 
@@ -582,7 +581,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         const Divider(height: 1, color: kCardBorder),
                         _buildStandardRow(
-                          title: 'Delete My Account',
+                          title: Loc.get('delete_my_account'),
                           icon: Icons.delete_outline_rounded,
                           onTap: _deleteAccount,
                         ),
@@ -888,9 +887,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: const Icon(Icons.admin_panel_settings_rounded, size: 16, color: Colors.white),
                 ),
                 const SizedBox(width: 12),
-                const Text(
-                  'Admin Dashboard',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk),
+                Text(
+                  Loc.get('admin_dashboard'),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk),
                 ),
               ],
             ),

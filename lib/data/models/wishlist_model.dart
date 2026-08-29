@@ -25,9 +25,12 @@ class WishlistItem {
     final finalPriceMap = prices['final'] as Map<String, dynamic>? ?? {};
 
     final regularPrice = double.tryParse(regular['price']?.toString() ?? '');
-    final finalPrice = double.tryParse(finalPriceMap['price']?.toString() ?? '');
+    final finalPrice = double.tryParse(
+      finalPriceMap['price']?.toString() ?? '',
+    );
 
-    final double? specialPrice = (finalPrice != null &&
+    final double? specialPrice =
+        (finalPrice != null &&
             regularPrice != null &&
             finalPrice < regularPrice)
         ? finalPrice
@@ -70,6 +73,7 @@ class WishlistItem {
       'baseImage': baseImage,
       'images': images,
       'inStock': (p['is_saleable'] as num?)?.toInt() == 1,
+      'is_preorder': p['is_preorder'],
     });
   }
 }

@@ -191,7 +191,7 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
                           : Builder(builder: (context) {
                               final groups = _groups;
                               return ListView.separated(
-                                padding: const EdgeInsets.all(AdminSpace.lg),
+                                padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
                                 itemCount: groups.length,
                                 separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                                 itemBuilder: (ctx, i) {
@@ -292,25 +292,17 @@ class _ExtraChargeCard extends StatelessWidget {
                       : 'Fixed amount',
                   style: AdminText.subtitle,
                 ),
-                if (charge.isCategoryScoped) ...[
+                if (charge.isCategoryScoped || charge.hasCartValueRange) ...[
                   const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: kAdminPrimarySoft,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
-                        const SizedBox(width: 4),
-                        Text(
-                          charge.categoryName ?? 'Category #${charge.categoryId}',
-                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
-                        ),
-                      ],
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (charge.isCategoryScoped)
+                        _ChargeTag(icon: Icons.category_outlined, label: charge.categoryName ?? 'Category #${charge.categoryId}'),
+                      if (charge.hasCartValueRange)
+                        _ChargeTag(icon: Icons.price_change_outlined, label: charge.cartValueRangeLabel!),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 6),
@@ -338,6 +330,35 @@ class _ExtraChargeCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small pill used for a charge card's category/cart-value-range badges.
+class _ChargeTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _ChargeTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
           ),
         ],
       ),
@@ -420,21 +441,11 @@ class _GroupedExtraChargeCardState extends State<_GroupedExtraChargeCard> {
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(999)),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${widget.charges.length} categories',
-                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
-                                ),
-                              ],
-                            ),
-                          ),
+                          _ChargeTag(icon: Icons.category_outlined, label: '${widget.charges.length} categories'),
+                          if (_first.hasCartValueRange) ...[
+                            const SizedBox(width: 6),
+                            _ChargeTag(icon: Icons.price_change_outlined, label: _first.cartValueRangeLabel!),
+                          ],
                           const SizedBox(width: 6),
                           Text(
                             '$activeCount active',
@@ -524,6 +535,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
   late TextEditingController _nameCtrl;
   late TextEditingController _amountCtrl;
   late TextEditingController _sortOrderCtrl;
+  late TextEditingController _minCartValueCtrl;
+  late TextEditingController _maxCartValueCtrl;
   late String _chargeType;
   late bool _active;
   int? _categoryId;
@@ -549,6 +562,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
     _amountCtrl = TextEditingController(
         text: c != null ? (c.amount == c.amount.truncateToDouble() ? c.amount.toStringAsFixed(0) : c.amount.toString()) : '');
     _sortOrderCtrl = TextEditingController(text: '${c?.sortOrder ?? 0}');
+    _minCartValueCtrl = TextEditingController(text: c?.minCartValue == null ? '' : _formatAmount(c!.minCartValue!));
+    _maxCartValueCtrl = TextEditingController(text: c?.maxCartValue == null ? '' : _formatAmount(c!.maxCartValue!));
     _chargeType = c?.chargeType ?? 'fixed';
     _active = c?.active ?? true;
     _categoryId = c?.categoryId;
@@ -563,11 +578,15 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
     });
   }
 
+  static String _formatAmount(double v) => v == v.truncateToDouble() ? v.toStringAsFixed(0) : v.toString();
+
   @override
   void dispose() {
     _nameCtrl.dispose();
     _amountCtrl.dispose();
     _sortOrderCtrl.dispose();
+    _minCartValueCtrl.dispose();
+    _maxCartValueCtrl.dispose();
     super.dispose();
   }
 
@@ -581,6 +600,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
     final name = _nameCtrl.text.trim();
     final amount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     final sortOrder = int.tryParse(_sortOrderCtrl.text.trim()) ?? 0;
+    final minCartValue = _minCartValueCtrl.text.trim().isEmpty ? null : double.tryParse(_minCartValueCtrl.text.trim());
+    final maxCartValue = _maxCartValueCtrl.text.trim().isEmpty ? null : double.tryParse(_maxCartValueCtrl.text.trim());
 
     try {
       if (widget.charge != null) {
@@ -590,6 +611,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryId: _categoryId,
+          minCartValue: minCartValue,
+          maxCartValue: maxCartValue,
           sortOrder: sortOrder,
           active: _active,
         );
@@ -599,6 +622,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryIds: _selectedCategories.map((c) => c.id!).toList(),
+          minCartValue: minCartValue,
+          maxCartValue: maxCartValue,
           sortOrder: sortOrder,
           active: _active,
         );
@@ -608,6 +633,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryId: _categoryId,
+          minCartValue: minCartValue,
+          maxCartValue: maxCartValue,
           sortOrder: sortOrder,
           active: _active,
         );
@@ -641,7 +668,8 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
             ),
         ],
       ),
-      body: Form(
+      body: SafeArea(
+        child: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AdminSpace.lg),
@@ -868,6 +896,56 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
             ),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(
+              label: 'Cart Value Range (optional)',
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _minCartValueCtrl,
+                      enabled: _canWrite,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                      decoration: adminInputDecoration('Min ₹ (e.g. 1000)'),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        final n = double.tryParse(v.trim());
+                        if (n == null) return 'Invalid';
+                        if (n < 0) return 'Cannot be negative';
+                        final max = double.tryParse(_maxCartValueCtrl.text.trim());
+                        if (max != null && n > max) return 'Must be ≤ max';
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: AdminSpace.md),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _maxCartValueCtrl,
+                      enabled: _canWrite,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                      decoration: adminInputDecoration('Max ₹ (e.g. 1000)'),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        final n = double.tryParse(v.trim());
+                        if (n == null) return 'Invalid';
+                        if (n < 0) return 'Cannot be negative';
+                        final min = double.tryParse(_minCartValueCtrl.text.trim());
+                        if (min != null && n < min) return 'Must be ≥ min';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Leave both blank to apply regardless of cart value. Set only Min to apply above that amount, only Max to apply below it, or both for a range — e.g. Min 1000 charges only carts of ₹1000 or more.',
+              style: TextStyle(fontSize: 11.5, color: kEyebrow),
+            ),
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(
               label: 'Sort Order',
               child: TextFormField(
                 controller: _sortOrderCtrl,
@@ -893,6 +971,7 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
             if (_canWrite)
               AdminFilledButton(label: 'Save Charge', loading: _saving, onPressed: _saving ? null : _save),
           ],
+        ),
         ),
       ),
     );

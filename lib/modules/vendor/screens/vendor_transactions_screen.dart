@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/vendor_models.dart';
@@ -85,7 +86,7 @@ class VendorTransactionsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '₹${_totalSettled.toStringAsFixed(0)}',
+            formatInr(_totalSettled),
             style: const TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.w900,
@@ -100,7 +101,7 @@ class VendorTransactionsScreen extends StatelessWidget {
               Expanded(
                 child: _SummaryMini(
                   label: 'Pending Settlement',
-                  value: '₹${_totalPending.toStringAsFixed(0)}',
+                  value: formatInr(_totalPending),
                   icon: Icons.hourglass_empty_rounded,
                   color: Colors.amber,
                 ),
@@ -109,7 +110,7 @@ class VendorTransactionsScreen extends StatelessWidget {
               Expanded(
                 child: _SummaryMini(
                   label: 'Total Refunds',
-                  value: '₹${_totalDebit.toStringAsFixed(0)}',
+                  value: formatInr(_totalDebit),
                   icon: Icons.arrow_downward_rounded,
                   color: const Color(0xFFFF7A5C),
                 ),
@@ -203,7 +204,7 @@ class _TransactionCard extends StatelessWidget {
                     ),
                     const Spacer(),
                     Text(
-                      '${isCredit ? '+' : '-'}₹${transaction.amount.toStringAsFixed(0)}',
+                      '${isCredit ? '+' : '-'}${formatInr(transaction.amount)}',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: amountColor),
                     ),
                   ],

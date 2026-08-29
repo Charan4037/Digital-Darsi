@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -7,34 +8,15 @@ import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/product_details_model.dart';
 import '../../../data/models/product_model.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/core/state_views.dart';
+import '../../../utils/core/variant_quantity.dart';
 import '../../../utils/theme/app_colors.dart';
-import 'home_screen.dart' show kPageBg, kEmerald;
+import 'home_screen.dart' show kPageBg, kEmerald, kEmeraldDark, kEmeraldLight;
 import 'vendor_store_screen.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
 import '../../cart/bloc/cart_state.dart';
-
-// Matches a trailing quantity/weight token a product's own name may carry
-// as plain text (e.g. "Anjeer Dates Delight 150 grms", "Honey Dates Special
-// 210g", "Dabur Amla hair oil-550ml") rather than as a real backend variant
-// attribute. The separator before the number varies in scraped data — a
-// space, comma, or a hyphen glued directly onto the last word — so all three
-// are accepted.
-final RegExp _trailingQtyPattern = RegExp(
-  r'^(.*?)[\s,\-]+(\(?\d+(?:\.\d+)?\s?(?:kilograms?|kgs?|grams?|grms?|gms?|g|liters?|litres?|ltrs?|mls?|ml|l|pieces?|pcs?|packs?|pack|nos?|ozs?|oz|lbs?)\)?\.?)$',
-  caseSensitive: false,
-);
-
-({String base, String? qty}) _splitTrailingQty(String name) {
-  final trimmed = name.trim();
-  final match = _trailingQtyPattern.firstMatch(trimmed);
-  if (match == null) return (base: trimmed, qty: null);
-  final base = (match.group(1) ?? '').trim();
-  final qty = (match.group(2) ?? '').trim();
-  if (base.isEmpty || qty.isEmpty) return (base: trimmed, qty: null);
-  return (base: base, qty: qty);
-}
 
 /// Product detail page. Fed by `GET /api/v1/products/{urlKey}` — we hit that
 /// endpoint on first build and cache the result in state. The list row already
@@ -73,45 +55,60 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<CartBloc, CartState>(
-      listenWhen: (p, c) => p.errorMessage != c.errorMessage && c.errorMessage != null,
-      listener: (context, state) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(state.errorMessage ?? 'Something went wrong'),
-              backgroundColor: AppColors.errorColor,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-      },
-      child: Scaffold(
-        backgroundColor: kPageBg,
-        body: SafeArea(
-          child: FutureBuilder<ProductDetailsModel>(
-            future: _future,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return _LoadingView(preview: widget.preview);
-              }
-              if (snapshot.hasError) {
-                return Column(
-                  children: [
-                    _BackBar(title: widget.preview?.name ?? 'Product'),
-                    Expanded(
-                      child: ErrorStateView(
-                        message: 'We couldn\'t load this product.',
-                        onRetry: _reload,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: BlocListener<CartBloc, CartState>(
+        listenWhen: (p, c) =>
+            p.errorMessage != c.errorMessage && c.errorMessage != null,
+        listener: (context, state) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(state.errorMessage ?? 'Something went wrong'),
+                backgroundColor: AppColors.errorColor,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        },
+        child: Scaffold(
+          backgroundColor: kPageBg,
+          body: SafeArea(
+            child: FutureBuilder<ProductDetailsModel>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return _LoadingView(preview: widget.preview);
+                }
+                if (snapshot.hasError) {
+                  return Column(
+                    children: [
+                      _BackBar(title: widget.preview?.name ?? 'Product'),
+                      Expanded(
+                        child: ErrorStateView(
+                          message: 'We couldn\'t load this product.',
+                          onRetry: _reload,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  );
+                }
+                final product = snapshot.data!;
+                final resolvedColor =
+                    widget.themeColor ??
+                    CategoryTheme.forUrl(
+                      widget.preview?.baseImage ?? product.baseImage,
+                    ).primary;
+                return _DetailsView(
+                  product: product,
+                  themeColor: resolvedColor,
                 );
-              }
-              final product = snapshot.data!;
-              final resolvedColor = widget.themeColor ?? CategoryTheme.forUrl(widget.preview?.baseImage ?? product.baseImage).primary;
-              return _DetailsView(product: product, themeColor: resolvedColor);
-            },
+              },
+            ),
           ),
         ),
       ),
@@ -143,38 +140,18 @@ class _DetailsViewState extends State<_DetailsView> {
     super.initState();
     _pageController = PageController();
 
-    // Build variations list: if product has variants, prepend parent product as first option
-    final product = widget.product;
-    final variations = product.variations;
+    // The backend's `variations` array already lists every purchasable
+    // option (each with its own productId/price) — no need to synthesize a
+    // separate "parent" chip, which used to just duplicate whichever real
+    // variation matched the parent's own seeded name/price. Reorder so the
+    // smallest quantity (e.g. 500g) shows first, ahead of 1kg, regardless of
+    // the order the backend returned them in.
+    _allVariations = sortedBySmallestFirst(widget.product.variations);
 
-    if (variations.isNotEmpty) {
-      // Create a synthetic parent variant representing the parent product
-      // itself. It has no real distinguishing attribute value the way a
-      // true variant does (e.g. "2pcs") — it IS the named product. If the
-      // parent's own name carries a trailing quantity/weight as plain text
-      // (e.g. "... 150g"), use that as the chip value so it reads like a
-      // real variant instead of a meaningless "Default" placeholder; if the
-      // name has no such suffix, fall back to the product name itself.
-      final parentVariant = ProductVariation(
-        label: product.name,
-        value: _splitTrailingQty(product.name).qty ?? '',
-        productId: product.id,
-        price: product.price,
-        specialPrice: product.specialPrice,
-        formattedPrice: product.formattedPrice,
-        inStock: product.inStock,
-        minQty: product.minQty,
-        maxQty: product.maxQty,
-      );
-      // Prepend parent to variants list so it's the first option
-      _allVariations = [parentVariant, ...variations];
-
-      // Pre-select the first in-stock option (parent or first available variant)
-      final firstAvailable = _allVariations.indexWhere((v) => v.inStock);
-      _selectedVariationIndex = firstAvailable >= 0 ? firstAvailable : 0;
-    } else {
-      // No variants: just use empty list, no selection needed
-      _allVariations = [];
+    if (_allVariations.isNotEmpty) {
+      // Pre-select the smallest in-stock option (e.g. 500g over 1kg) rather
+      // than whatever order the backend happens to list them in.
+      _selectedVariationIndex = defaultVariantIndex(_allVariations);
     }
   }
 
@@ -215,8 +192,7 @@ class _DetailsViewState extends State<_DetailsView> {
   void _shareProduct() {
     final product = widget.product;
     final urlKey = product.urlKey ?? '';
-    final price =
-        '₹${_displayPrice % 1 == 0 ? _displayPrice.toStringAsFixed(0) : _displayPrice.toStringAsFixed(2)}';
+    final price = formatInr(_displayPrice);
     final text = StringBuffer();
     text.write('Check out *${product.name}* on DarsiOnlineStore!\n');
     text.write('Price: $price\n');
@@ -239,7 +215,9 @@ class _DetailsViewState extends State<_DetailsView> {
     // always the parent product's own discount.
     final variant = _selectedVariation;
     final usingVariantPricing = variant != null && variant.price != null;
-    final displayDiscountPercent = usingVariantPricing ? variant.discountPercent : product.discountPercent;
+    final displayDiscountPercent = usingVariantPricing
+        ? variant.discountPercent
+        : product.discountPercent;
     final hasDiscount = displayDiscountPercent > 0;
 
     return Column(
@@ -256,8 +234,7 @@ class _DetailsViewState extends State<_DetailsView> {
                   controller: _pageController,
                   currentIndex: _currentImage,
                   onPageChanged: (i) => setState(() => _currentImage = i),
-                  discountPercent:
-                      hasDiscount ? displayDiscountPercent : null,
+                  discountPercent: hasDiscount ? displayDiscountPercent : null,
                   inStock: product.inStock,
                   themeColor: widget.themeColor,
                 ),
@@ -275,21 +252,24 @@ class _DetailsViewState extends State<_DetailsView> {
                         InkWell(
                           onTap: product.vendorId != null
                               ? () => Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => VendorStoreScreen(
-                                        vendorId: product.vendorId!,
-                                        vendorName: product.vendorName!,
-                                        accentColor: widget.themeColor ?? kEmerald,
-                                      ),
+                                  MaterialPageRoute(
+                                    builder: (_) => VendorStoreScreen(
+                                      vendorId: product.vendorId!,
+                                      vendorName: product.vendorName!,
+                                      accentColor:
+                                          widget.themeColor ?? kEmerald,
                                     ),
-                                  )
+                                  ),
+                                )
                               : null,
                           borderRadius: BorderRadius.circular(6),
                           child: Row(
                             children: [
-                              const Icon(Icons.storefront_outlined,
-                                  size: 14,
-                                  color: AppColors.secondaryTextColor),
+                              const Icon(
+                                Icons.storefront_outlined,
+                                size: 14,
+                                color: AppColors.secondaryTextColor,
+                              ),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
@@ -298,8 +278,11 @@ class _DetailsViewState extends State<_DetailsView> {
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.secondaryTextColor,
-                                    decoration: product.vendorId != null ? TextDecoration.underline : null,
-                                    decorationColor: AppColors.secondaryTextColor,
+                                    decoration: product.vendorId != null
+                                        ? TextDecoration.underline
+                                        : null,
+                                    decorationColor:
+                                        AppColors.secondaryTextColor,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -353,6 +336,10 @@ class _DetailsViewState extends State<_DetailsView> {
                         enabled: _addToCartEnabled,
                         selectedVariation: _selectedVariation,
                       ),
+                      if (product.isPreorder) ...[
+                        const SizedBox(height: 14),
+                        _PreorderInfoBanner(product: product),
+                      ],
                       const SizedBox(height: 20),
                       _SectionDivider(),
                       if ((product.description ?? '').isNotEmpty) ...[
@@ -402,9 +389,9 @@ class _DetailsViewState extends State<_DetailsView> {
                         const SizedBox(height: 18),
                         _ReviewsSectionHeader(product: product),
                         const SizedBox(height: 12),
-                        ...product.reviews.take(5).map(
-                              (r) => _ReviewTile(review: r),
-                            ),
+                        ...product.reviews
+                            .take(5)
+                            .map((r) => _ReviewTile(review: r)),
                       ],
                       if (product.relatedProducts.isNotEmpty) ...[
                         const SizedBox(height: 22),
@@ -422,7 +409,8 @@ class _DetailsViewState extends State<_DetailsView> {
                         const SizedBox(height: 12),
                         _RelatedList(items: product.relatedProducts),
                       ],
-                      if (product.vendorId != null && (product.vendorName ?? '').isNotEmpty) ...[
+                      if (product.vendorId != null &&
+                          (product.vendorName ?? '').isNotEmpty) ...[
                         const SizedBox(height: 22),
                         _SectionDivider(),
                         const SizedBox(height: 18),
@@ -461,13 +449,11 @@ class _VariationsPicker extends StatelessWidget {
   /// off the brackets/price so the chip just shows the option ("500g") and
   /// the price floats out into a small caption below.
   ({String value, String? embeddedPrice}) _splitValue(String raw) {
-    final match =
-        RegExp(r'^\[\s*(.+?)\s*-\s*(.+?)\s*\]$').firstMatch(raw.trim());
+    final match = RegExp(
+      r'^\[\s*(.+?)\s*-\s*(.+?)\s*\]$',
+    ).firstMatch(raw.trim());
     if (match != null) {
-      return (
-        value: match.group(1) ?? raw,
-        embeddedPrice: match.group(2),
-      );
+      return (value: match.group(1) ?? raw, embeddedPrice: match.group(2));
     }
     return (value: raw, embeddedPrice: null);
   }
@@ -495,21 +481,22 @@ class _VariationsPicker extends StatelessWidget {
             final selected = i == selectedIndex;
             final disabled = !v.inStock;
             final parts = _splitValue(v.value);
-            final priceLabel = v.formattedPrice ??
+            final priceLabel =
+                v.formattedPrice ??
                 (v.effectivePrice != null
-                    ? '₹${v.effectivePrice!.toStringAsFixed(0)}'
+                    ? formatInr(v.effectivePrice!)
                     : parts.embeddedPrice);
 
             final bgColor = selected
                 ? AppColors.textColor
                 : disabled
-                    ? AppColors.surfaceMuted
-                    : AppColors.surfaceColor;
+                ? AppColors.surfaceMuted
+                : AppColors.surfaceColor;
             final fgColor = selected
                 ? Colors.white
                 : disabled
-                    ? AppColors.tertiaryTextColor
-                    : AppColors.textColor;
+                ? AppColors.tertiaryTextColor
+                : AppColors.textColor;
             final borderColor = selected
                 ? AppColors.textColor
                 : AppColors.dividerColor;
@@ -522,7 +509,9 @@ class _VariationsPicker extends StatelessWidget {
                 onTap: disabled ? null : () => onSelected(i),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 10),
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     border: Border.all(color: borderColor, width: 1),
                     borderRadius: BorderRadius.circular(10),
@@ -586,7 +575,9 @@ List<InlineSpan> _htmlToSpans(String html, TextStyle baseStyle) {
   var text = html
       .replaceAll(RegExp(r'<li[^>]*>', caseSensitive: false), '\n• ')
       .replaceAll(
-          RegExp(r'</(p|div|li|ul|ol|h[1-6])>', caseSensitive: false), '\n')
+        RegExp(r'</(p|div|li|ul|ol|h[1-6])>', caseSensitive: false),
+        '\n',
+      )
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
 
   final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
@@ -647,7 +638,8 @@ String _stripHtml(String input) {
 class _BackBar extends StatelessWidget {
   final String title;
   final VoidCallback? onShare;
-  const _BackBar({Key? key, required this.title, this.onShare}) : super(key: key);
+  const _BackBar({Key? key, required this.title, this.onShare})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -657,8 +649,10 @@ class _BackBar extends StatelessWidget {
         children: [
           IconButton(
             onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.arrow_back_rounded,
-                color: AppColors.textColor),
+            icon: const Icon(
+              Icons.arrow_back_rounded,
+              color: AppColors.textColor,
+            ),
             style: IconButton.styleFrom(
               backgroundColor: AppColors.surfaceColor,
               shape: const CircleBorder(),
@@ -682,7 +676,10 @@ class _BackBar extends StatelessWidget {
             const SizedBox(width: 6),
             IconButton(
               onPressed: onShare,
-              icon: const Icon(Icons.share_outlined, color: AppColors.textColor),
+              icon: const Icon(
+                Icons.share_outlined,
+                color: AppColors.textColor,
+              ),
               style: IconButton.styleFrom(
                 backgroundColor: AppColors.surfaceColor,
                 shape: const CircleBorder(),
@@ -730,8 +727,11 @@ class _Gallery extends StatelessWidget {
           children: [
             if (gallery.isEmpty)
               const Center(
-                child: Icon(Icons.image_outlined,
-                    size: 48, color: AppColors.tertiaryTextColor),
+                child: Icon(
+                  Icons.image_outlined,
+                  size: 48,
+                  color: AppColors.tertiaryTextColor,
+                ),
               )
             else
               PageView.builder(
@@ -767,7 +767,9 @@ class _Gallery extends StatelessWidget {
                 left: 14,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 5),
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: themeColor,
                     borderRadius: BorderRadius.circular(10),
@@ -790,7 +792,9 @@ class _Gallery extends StatelessWidget {
                   alignment: Alignment.center,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.textColor,
                       borderRadius: BorderRadius.circular(10),
@@ -824,7 +828,9 @@ class _Gallery extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: active
                             ? AppColors.textColor
-                            : AppColors.tertiaryTextColor.withValues(alpha: 0.6),
+                            : AppColors.tertiaryTextColor.withValues(
+                                alpha: 0.6,
+                              ),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     );
@@ -862,8 +868,11 @@ class _RatingChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.star_rounded,
-                    size: 13, color: AppColors.successColor),
+                const Icon(
+                  Icons.star_rounded,
+                  size: 13,
+                  color: AppColors.successColor,
+                ),
                 const SizedBox(width: 3),
                 Text(
                   rating.toStringAsFixed(1),
@@ -893,6 +902,79 @@ class _RatingChip extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Explains what "preorder" means for this specific product, shown right
+/// under the PREORDER button — the button alone tells a customer what to
+/// tap, not why the label is different from every other product's "Add to
+/// Cart", so this fills that gap with the actual window/notice/slot count
+/// this item's rule carries instead of generic copy.
+class _PreorderInfoBanner extends StatelessWidget {
+  final ProductDetailsModel product;
+  const _PreorderInfoBanner({required this.product});
+
+  @override
+  Widget build(BuildContext context) {
+    final windowDays = product.preorderWindowDays;
+    final minLeadHours = product.preorderMinLeadHours;
+    final slotsCount = product.preorderSlotsCount;
+
+    final parts = <String>[
+      'This item ships on a preorder schedule — it isn\'t delivered '
+          'immediately like a regular order.',
+      'After you add it to your cart, you\'ll pick a delivery date '
+          '(within the next $windowDays day${windowDays == 1 ? '' : 's'})'
+          '${slotsCount > 0 ? ' and a delivery time slot' : ''} before checkout.',
+      if (minLeadHours > 0)
+        'Slots need at least $minLeadHours hour${minLeadHours == 1 ? '' : 's'} '
+            'notice, so very last-minute times may not be available.',
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kEmeraldLight.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.event_available_rounded,
+            size: 18,
+            color: kEmeraldDark,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Preorder item',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: kEmeraldDark,
+                    letterSpacing: 0.1,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  parts.join(' '),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.secondaryTextColor,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -931,12 +1013,12 @@ class _PriceAndCartRow extends StatelessWidget {
       }
     }
     context.read<CartBloc>().add(
-          CartItemAdded(
-            productId: addToCartProductId,
-            quantity: v?.minQty ?? product.minQty,
-            selectedOptions: selected,
-          ),
-        );
+      CartItemAdded(
+        productId: addToCartProductId,
+        quantity: v?.minQty ?? product.minQty,
+        selectedOptions: selected,
+      ),
+    );
   }
 
   @override
@@ -950,7 +1032,9 @@ class _PriceAndCartRow extends StatelessWidget {
     final variant = selectedVariation;
     final usingVariantPricing = variant != null && variant.price != null;
     final oldPrice = usingVariantPricing ? variant.oldPrice : product.oldPrice;
-    final discountPercent = usingVariantPricing ? variant.discountPercent : product.discountPercent;
+    final discountPercent = usingVariantPricing
+        ? variant.discountPercent
+        : product.discountPercent;
     final showDiscount = oldPrice != null;
 
     return Row(
@@ -964,7 +1048,10 @@ class _PriceAndCartRow extends StatelessWidget {
             children: [
               if (showDiscount) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: themeColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
@@ -986,7 +1073,7 @@ class _PriceAndCartRow extends StatelessWidget {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Text(
-                    '₹${displayPrice.toStringAsFixed(0)}',
+                    formatInr(displayPrice),
                     style: const TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
@@ -997,7 +1084,7 @@ class _PriceAndCartRow extends StatelessWidget {
                   if (showDiscount) ...[
                     const SizedBox(width: 8),
                     Text(
-                      '₹${oldPrice.toStringAsFixed(0)}',
+                      formatInr(oldPrice),
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.tertiaryTextColor,
@@ -1034,10 +1121,17 @@ class _PriceAndCartRow extends StatelessWidget {
                 return _BottomQuantityStepper(item: item);
               }
               final disabled = !enabled || isAdding;
+              // Preorder gates the whole product (all its variants), same as
+              // the storefront grid — reflects ProductDetailsModel.isPreorder
+              // resolved once for this product on the details API call.
+              final isPreorder = product.isPreorder;
+              final buttonColor = disabled
+                  ? AppColors.surfaceMuted
+                  : (isPreorder ? kEmerald : AppColors.textColor);
               return SizedBox(
                 height: 52,
                 child: Material(
-                  color: disabled ? AppColors.surfaceMuted : AppColors.textColor,
+                  color: buttonColor,
                   borderRadius: BorderRadius.circular(14),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
@@ -1056,7 +1150,9 @@ class _PriceAndCartRow extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.add_shopping_cart_rounded,
+                                  isPreorder
+                                      ? Icons.event_available_rounded
+                                      : Icons.add_shopping_cart_rounded,
                                   size: 16,
                                   color: disabled
                                       ? AppColors.tertiaryTextColor
@@ -1066,11 +1162,13 @@ class _PriceAndCartRow extends StatelessWidget {
                                 Text(
                                   !enabled
                                       ? 'Unavailable'
+                                      : isPreorder
+                                      ? 'Preorder'
                                       : (selectedVariation?.minQty ??
-                                                  product.minQty) >
-                                              1
-                                          ? 'Add ${selectedVariation?.minQty ?? product.minQty}'
-                                          : 'Add to Cart',
+                                                product.minQty) >
+                                            1
+                                      ? 'Add ${selectedVariation?.minQty ?? product.minQty}'
+                                      : 'Add to Cart',
                                   style: TextStyle(
                                     color: disabled
                                         ? AppColors.tertiaryTextColor
@@ -1155,7 +1253,11 @@ class _VendorStoreBanner extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.storefront_rounded, size: 18, color: themeColor),
+                child: Icon(
+                  Icons.storefront_rounded,
+                  size: 18,
+                  color: themeColor,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1237,7 +1339,8 @@ class _SpecsTable extends StatelessWidget {
 
 class _ReviewsSectionHeader extends StatelessWidget {
   final ProductDetailsModel product;
-  const _ReviewsSectionHeader({Key? key, required this.product}) : super(key: key);
+  const _ReviewsSectionHeader({Key? key, required this.product})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -1321,8 +1424,11 @@ class _ReviewsSectionHeader extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    const Icon(Icons.star_rounded,
-                        size: 11, color: Color(0xFFF59E0B)),
+                    const Icon(
+                      Icons.star_rounded,
+                      size: 11,
+                      color: Color(0xFFF59E0B),
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: ClipRRect(
@@ -1366,8 +1472,18 @@ class _ReviewTile extends StatelessWidget {
 
   String _fmtDate(DateTime d) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[d.month - 1]} ${d.day}, ${d.year}';
   }
@@ -1416,15 +1532,18 @@ class _ReviewTile extends StatelessWidget {
               ),
               // Star row
               Row(
-                children: List.generate(5, (i) => Icon(
-                  i < starCount
-                      ? Icons.star_rounded
-                      : Icons.star_outline_rounded,
-                  size: 14,
-                  color: i < starCount
-                      ? const Color(0xFFF59E0B)
-                      : AppColors.tertiaryTextColor,
-                )),
+                children: List.generate(
+                  5,
+                  (i) => Icon(
+                    i < starCount
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    size: 14,
+                    color: i < starCount
+                        ? const Color(0xFFF59E0B)
+                        : AppColors.tertiaryTextColor,
+                  ),
+                ),
               ),
             ],
           ),
@@ -1492,11 +1611,14 @@ class _RelatedList extends StatelessWidget {
                             imageUrl: r.baseImage!,
                             fit: BoxFit.contain,
                             errorWidget: (_, __, ___) => const Icon(
-                                Icons.broken_image_outlined,
-                                color: AppColors.tertiaryTextColor),
+                              Icons.broken_image_outlined,
+                              color: AppColors.tertiaryTextColor,
+                            ),
                           )
-                        : const Icon(Icons.image_outlined,
-                            color: AppColors.tertiaryTextColor),
+                        : const Icon(
+                            Icons.image_outlined,
+                            color: AppColors.tertiaryTextColor,
+                          ),
                   ),
                 ),
                 Padding(
@@ -1550,7 +1672,7 @@ class _RelatedList extends StatelessWidget {
                       if (r.price != null) ...[
                         const SizedBox(height: 4),
                         Text(
-                          '₹${r.price!.toStringAsFixed(0)}',
+                          formatInr(r.price!),
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -1574,7 +1696,7 @@ class _RelatedList extends StatelessWidget {
 class _BottomQuantityStepper extends StatelessWidget {
   final CartItemModel item;
   const _BottomQuantityStepper({Key? key, required this.item})
-      : super(key: key);
+    : super(key: key);
 
   bool get _isAtMaxQty => item.maxQty != null && item.quantity >= item.maxQty!;
 
@@ -1586,7 +1708,10 @@ class _BottomQuantityStepper extends StatelessWidget {
     // Stays reachable even at the floor/cap (see build()) so tapping it
     // still surfaces the "why" toast instead of doing nothing.
     if (delta > 0 && item.maxQty != null && next > item.maxQty!) {
-      _showLimitToast(context, 'You can add this item up to ${item.maxQty} only');
+      _showLimitToast(
+        context,
+        'You can add this item up to ${item.maxQty} only',
+      );
       return;
     }
 
@@ -1599,9 +1724,9 @@ class _BottomQuantityStepper extends StatelessWidget {
       return;
     }
 
-    context
-        .read<CartBloc>()
-        .add(CartItemQuantityChanged(cartItemId: item.id, quantity: next));
+    context.read<CartBloc>().add(
+      CartItemQuantityChanged(cartItemId: item.id, quantity: next),
+    );
   }
 
   void _showLimitToast(BuildContext context, String message) {
@@ -1728,9 +1853,11 @@ class _LoadingView extends StatelessWidget {
                             ),
                           )
                         : const Center(
-                            child: Icon(Icons.image_outlined,
-                                size: 48,
-                                color: AppColors.tertiaryTextColor),
+                            child: Icon(
+                              Icons.image_outlined,
+                              size: 48,
+                              color: AppColors.tertiaryTextColor,
+                            ),
                           ),
                   ),
                 ),

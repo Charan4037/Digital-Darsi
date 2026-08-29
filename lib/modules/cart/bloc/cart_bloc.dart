@@ -35,6 +35,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     on<CartItemRemoved>(
         (event, emit) => _serialized(() => _onRemoved(event, emit)));
     on<CartCleared>((event, emit) => _serialized(() => _onCleared(event, emit)));
+    on<CartPreorderSlotSelected>(
+        (event, emit) => _serialized(() => _onPreorderSlotSelected(event, emit)));
   }
 
   Future<void> _onLoad(CartLoadRequested event, Emitter<CartState> emit) async {
@@ -222,6 +224,28 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         isMutating: false,
         errorMessage: _cleanError(e),
       ));
+    }
+  }
+
+  Future<void> _onPreorderSlotSelected(
+    CartPreorderSlotSelected event,
+    Emitter<CartState> emit,
+  ) async {
+    emit(state.copyWith(isMutating: true, clearError: true));
+    try {
+      final result = await _api.savePreorderSelection(
+        ruleId: event.ruleId,
+        deliveryDate: event.deliveryDate,
+        slotId: event.slotId,
+      );
+      emit(state.copyWith(
+        status: CartStatus.success,
+        cart: result.cart ?? state.cart,
+        isMutating: false,
+        lastActionMessage: result.message,
+      ));
+    } catch (e) {
+      emit(state.copyWith(isMutating: false, errorMessage: _cleanError(e)));
     }
   }
 

@@ -50,3 +50,15 @@ class CartItemRemoved extends CartEvent {
 class CartCleared extends CartEvent {
   const CartCleared();
 }
+
+/// Saves the customer's chosen preorder delivery date + time slot for one
+/// distinct preorder group (rule) — see ApiService.savePreorderSelection /
+/// CheckoutService.SavePreorderSelectionAsync on the API side. A cart can
+/// have several groups, each needing its own selection, so [ruleId] scopes
+/// this to one of them.
+class CartPreorderSlotSelected extends CartEvent {
+  final int ruleId;
+  final DateTime deliveryDate;
+  final int slotId;
+  const CartPreorderSlotSelected({required this.ruleId, required this.deliveryDate, required this.slotId});
+}

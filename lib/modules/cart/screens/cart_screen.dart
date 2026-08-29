@@ -4,21 +4,100 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../auth/screens/profile_completion_screen.dart';
 import '../../auth/widgets/login_bottom_sheet.dart';
 import '../../checkout/screens/checkout_screen.dart';
 import '../../home/screens/home_screen.dart'
-    show kEmerald, kEmeraldDark, kPageBg, kInk, kCardBorder, kEyebrow,
-        kMuted, kPillBg, kBlueAccent;
+    show
+        kEmerald,
+        kEmeraldDark,
+        kPageBg,
+        kInk,
+        kCardBorder,
+        kEyebrow,
+        kMuted,
+        kPillBg,
+        kBlueAccent;
 import '../bloc/cart_bloc.dart';
 import '../bloc/cart_event.dart';
 import '../bloc/cart_state.dart';
+import '../widgets/preorder_slot_sheet.dart';
 
 /// Fallback shown above items the backend doesn't tag with a vendor — keeps
 /// the grouped layout visually consistent regardless of payload completeness.
 const String _kUnknownStoreLabel = 'DarsiOnlineStore';
+
+const _kWeekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _kMonthShort = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// "Today · Afternoon · 1 PM - 3 PM"-style summary of one group's chosen
+/// preorder slot — shown inline under each item in that group. A bare
+/// "26/8" for the date was ambiguous (day/month order isn't universal) and
+/// gave no weekday context; this spells it out ("Wed, 26 Aug") the same way
+/// the checkout Review step does, with "Today"/"Tomorrow" shortcuts for the
+/// two dates a customer picks most often. Empty string if nothing's chosen
+/// yet (callers only use this when [PreorderGroup.hasSelection] is true).
+String _formatPreorderSummary(PreorderGroup group) {
+  final date = group.selectedDate;
+  final slot = group.selectedSlot;
+  if (date == null || slot == null) return '';
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final tomorrow = today.add(const Duration(days: 1));
+  final String dayLabel;
+  if (date.year == today.year &&
+      date.month == today.month &&
+      date.day == today.day) {
+    dayLabel = 'Today';
+  } else if (date.year == tomorrow.year &&
+      date.month == tomorrow.month &&
+      date.day == tomorrow.day) {
+    dayLabel = 'Tomorrow';
+  } else {
+    dayLabel =
+        '${_kWeekdayShort[date.weekday - 1]}, ${date.day} ${_kMonthShort[date.month - 1]}';
+  }
+  return '$dayLabel · ${PreorderSlotSheet.fullSlotLabel(slot)}';
+}
+
+/// Finds the [PreorderGroup] a preorder cart item belongs to, matched by
+/// [CartItemModel.preorderRuleId]. Null for a regular item.
+PreorderGroup? _preorderGroupForItem(CartModel cart, CartItemModel item) {
+  if (item.preorderRuleId == null) return null;
+  for (final g in cart.preorderGroups) {
+    if (g.ruleId == item.preorderRuleId) return g;
+  }
+  return null;
+}
+
+/// The group's chosen delivery slot as one sortable [DateTime] (its date +
+/// the slot's start time) — used to order preorder groups earliest-first in
+/// the cart. Null if the group hasn't got a selection yet.
+DateTime? _groupSlotDateTime(PreorderGroup? group) {
+  final date = group?.selectedDate;
+  final slot = group?.selectedSlot;
+  if (date == null || slot == null) return null;
+  final parts = slot.startTime.split(':');
+  final hour = int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 0;
+  final minute = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0;
+  return DateTime(date.year, date.month, date.day, hour, minute);
+}
 
 class CartScreen extends StatefulWidget {
   const CartScreen({Key? key}) : super(key: key);
@@ -30,10 +109,46 @@ class CartScreen extends StatefulWidget {
 class _CartScreenState extends State<CartScreen> {
   CheckoutSettings _settings = CheckoutSettings.zero;
 
+  // The bottom-bar banner is easy to miss (small text, below the fold on a
+  // long cart) — a cart that needs preorder shows this dialog once when the
+  // screen opens so the customer can't miss it. Guarded so it only ever
+  // fires once per visit to this screen, not on every cart-state update
+  // (e.g. quantity changes) while already here.
+  bool _preorderDialogShown = false;
+
   @override
   void initState() {
     super.initState();
     _fetchSettings();
+    // BlocListener only reacts to state CHANGES emitted after it's built —
+    // if the cart was already loaded (e.g. from adding items on an earlier
+    // screen, via a CartBloc that outlives this screen) before this screen
+    // even mounted, no new emission ever happens and the listener below
+    // never fires, so the dialog silently never shows. Checking the
+    // bloc's CURRENT state once, right after the first frame, covers that
+    // case; the listener still covers a cart that loads/changes later.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _maybeShowPreorderDialog(context.read<CartBloc>().state);
+    });
+  }
+
+  void _maybeShowPreorderDialog(CartState state) {
+    if (_preorderDialogShown) return;
+    final cart = state.cart;
+    if (cart == null || !cart.requiresPreorder) return;
+    // Still show when a slot hasn't been picked yet (the customer needs to
+    // act), or when the cart mixes preorder + regular items (the "these
+    // become 2 separate orders" heads-up matters even once slots are
+    // already chosen — it used to live only in easy-to-miss bottom-bar
+    // text, now it's this dialog instead).
+    final needsAction =
+        !cart.hasAllPreorderSelections || _isMixedPreorderCart(cart);
+    if (!needsAction) return;
+    _preorderDialogShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showPreorderInfoDialog(context, cart);
+    });
   }
 
   Future<void> _fetchSettings() async {
@@ -47,28 +162,42 @@ class _CartScreenState extends State<CartScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kPageBg,
-      body: BlocConsumer<CartBloc, CartState>(
-        listenWhen: (prev, curr) =>
-            prev.errorMessage != curr.errorMessage && curr.errorMessage != null,
-        listener: (context, state) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(
-              content: Text(state.errorMessage ?? 'Something went wrong'),
-              backgroundColor: AppColors.errorColor,
-              behavior: SnackBarBehavior.floating,
-            ));
-        },
-        builder: (context, state) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(context, state),
-              Expanded(child: _buildBody(context, state)),
-              if (!state.isEmpty) _buildBottomBar(context, state.cart!),
-            ],
-          );
-        },
+      body: MultiBlocListener(
+        listeners: [
+          BlocListener<CartBloc, CartState>(
+            listenWhen: (prev, curr) =>
+                prev.errorMessage != curr.errorMessage &&
+                curr.errorMessage != null,
+            listener: (context, state) {
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text(state.errorMessage ?? 'Something went wrong'),
+                    backgroundColor: AppColors.errorColor,
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+            },
+          ),
+          BlocListener<CartBloc, CartState>(
+            listenWhen: (prev, curr) =>
+                !_preorderDialogShown && curr.cart != null,
+            listener: (context, state) => _maybeShowPreorderDialog(state),
+          ),
+        ],
+        child: BlocBuilder<CartBloc, CartState>(
+          builder: (context, state) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(context, state),
+                Expanded(child: _buildBody(context, state)),
+                if (!state.isEmpty) _buildBottomBar(context, state.cart!),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -112,9 +241,7 @@ class _CartScreenState extends State<CartScreen> {
               if (!state.isEmpty)
                 _HeaderIconButton(
                   icon: Icons.delete_sweep_outlined,
-                  onTap: state.isMutating
-                      ? null
-                      : () => _confirmClear(context),
+                  onTap: state.isMutating ? null : () => _confirmClear(context),
                 )
               else
                 const SizedBox(width: 42, height: 42),
@@ -136,8 +263,7 @@ class _CartScreenState extends State<CartScreen> {
     if (state.status == CartStatus.failure && state.cart == null) {
       return ErrorStateView(
         message: state.errorMessage ?? 'Something went wrong',
-        onRetry: () =>
-            context.read<CartBloc>().add(const CartLoadRequested()),
+        onRetry: () => context.read<CartBloc>().add(const CartLoadRequested()),
       );
     }
     if (state.isEmpty) {
@@ -162,40 +288,12 @@ class _CartScreenState extends State<CartScreen> {
                 groups[i].storeName != _kUnknownStoreLabel) ...[
               if (i > 0) const SizedBox(height: 6),
               _StoreHeading(
-                  name: groups[i].storeName, count: groups[i].items.length),
+                name: groups[i].storeName,
+                count: groups[i].items.length,
+              ),
               const SizedBox(height: 12),
             ],
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: kCardBorder, width: 0.8),
-                boxShadow: [
-                  BoxShadow(
-                    color: kInk.withValues(alpha: 0.04),
-                    blurRadius: 16,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  for (var j = 0; j < groups[i].items.length; j++) ...[
-                    if (j > 0)
-                      const Divider(
-                        height: 1,
-                        color: Color(0xFFF1F5F9),
-                        indent: 14,
-                        endIndent: 14,
-                      ),
-                    _BagItemRow(
-                      item: groups[i].items[j],
-                      isBusy: state.mutatingItemId == groups[i].items[j].id,
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            ..._buildStoreItemCards(context, state, groups[i].items),
           ],
           const SizedBox(height: 4),
           _SavingsStrip(cart: state.cart!),
@@ -205,6 +303,118 @@ class _CartScreenState extends State<CartScreen> {
         ],
       ),
     );
+  }
+
+  /// Renders one store's items as one card per delivery group — preorder
+  /// groups FIRST, sorted earliest-slot-first (so "PREORDER DELIVERY 1" is
+  /// whichever group actually delivers soonest, not just whichever rule id
+  /// happens to sort first), then a "STANDARD DELIVERY" card for regular
+  /// items last. Several items can legitimately share ONE preorder rule
+  /// (e.g. a category-wide admin rule) and a single delivery slot rather
+  /// than each getting its own, and a cart's natural (add-to-cart) item
+  /// order doesn't reflect that grouping or which slot comes first — so
+  /// items are re-bucketed by rule here rather than rendered in-place.
+  List<Widget> _buildStoreItemCards(
+    BuildContext context,
+    CartState state,
+    List<CartItemModel> storeItems,
+  ) {
+    final cart = state.cart!;
+    final showHeaders = cart.requiresPreorder;
+
+    final byRule = <int, List<CartItemModel>>{};
+    final regularItems = <CartItemModel>[];
+    for (final item in storeItems) {
+      final ruleId = item.preorderRuleId;
+      if (ruleId == null) {
+        regularItems.add(item);
+      } else {
+        (byRule[ruleId] ??= []).add(item);
+      }
+    }
+
+    final ruleIds = byRule.keys.toList()
+      ..sort((a, b) {
+        final dateA = _groupSlotDateTime(
+          _preorderGroupForItem(cart, byRule[a]!.first),
+        );
+        final dateB = _groupSlotDateTime(
+          _preorderGroupForItem(cart, byRule[b]!.first),
+        );
+        if (dateA == null && dateB == null) return a.compareTo(b);
+        if (dateA == null) return 1;
+        if (dateB == null) return -1;
+        return dateA.compareTo(dateB);
+      });
+
+    final cards = <Widget>[];
+    for (var idx = 0; idx < ruleIds.length; idx++) {
+      final ruleId = ruleIds[idx];
+      final runItems = byRule[ruleId]!;
+      final group = _preorderGroupForItem(cart, runItems.first);
+      if (cards.isNotEmpty) cards.add(const SizedBox(height: 12));
+      cards.add(
+        _DeliveryGroupCard(
+          // Deliberately NOT tinted green — a whole-card wash left too
+          // little contrast for the slot indicator's own light-green
+          // background to stand out against, making it read as invisible.
+          // The numbered header + left border are enough to mark the card
+          // as a preorder group; white keeps the indicator legible.
+          borderColor: kEmerald.withValues(alpha: 0.35),
+          header: _DeliveryGroupHeader.preorder(idx + 1),
+          child: Column(
+            children: [
+              for (var k = 0; k < runItems.length; k++) ...[
+                if (k > 0)
+                  Divider(
+                    height: 1,
+                    color: kEmerald.withValues(alpha: 0.12),
+                    indent: 14,
+                    endIndent: 14,
+                  ),
+                _BagItemRow(
+                  item: runItems[k],
+                  isBusy: state.mutatingItemId == runItems[k].id,
+                  preorderGroup: k == runItems.length - 1 ? group : null,
+                  preorderGroupItemCount: cart.items
+                      .where((it) => it.preorderRuleId == ruleId)
+                      .length,
+                  onTapPreorderSlot: (g) => _openPreorderSheet(context, g),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (regularItems.isNotEmpty) {
+      if (cards.isNotEmpty) cards.add(const SizedBox(height: 12));
+      cards.add(
+        _DeliveryGroupCard(
+          header: showHeaders ? _DeliveryGroupHeader.standard() : null,
+          child: Column(
+            children: [
+              for (var k = 0; k < regularItems.length; k++) ...[
+                if (k > 0)
+                  const Divider(
+                    height: 1,
+                    color: Color(0xFFF1F5F9),
+                    indent: 14,
+                    endIndent: 14,
+                  ),
+                _BagItemRow(
+                  item: regularItems[k],
+                  isBusy: state.mutatingItemId == regularItems[k].id,
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return cards;
   }
 
   List<_CartGroup> _groupByStore(List<CartItemModel> items) {
@@ -226,15 +436,16 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Widget _buildBottomBar(BuildContext context, CartModel cart) {
-    final grandTotal =
-        cart.formattedGrandTotal ?? '₹${cart.grandTotal.toStringAsFixed(0)}';
+    final grandTotal = cart.formattedGrandTotal ?? formatInr(cart.grandTotal);
     // Minimum-order eligibility is based on item subtotal only (not extra
     // charges/shipping) — must match the same basis the backend checkout
     // guard uses, or a cart that clears the bar here can get rejected there.
     final belowMin = _settings.isBelowMinimum(cart.subTotal);
     final shortfall = _settings.shortfall(cart.subTotal);
     final progress =
-        (_settings.hasMinimum ? cart.subTotal / _settings.minimumOrderValue : 1.0)
+        (_settings.hasMinimum
+                ? cart.subTotal / _settings.minimumOrderValue
+                : 1.0)
             .clamp(0.0, 1.0);
 
     return Container(
@@ -254,6 +465,11 @@ class _CartScreenState extends State<CartScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Per-group delivery-slot selection lives inline, right under
+            // each preorder item in the list above (_InlinePreorderSlotIndicator).
+            // The split-checkout heads-up (mixed cart → 2 separate orders) is
+            // surfaced via _showPreorderInfoDialog when the cart screen opens,
+            // rather than as easy-to-miss text down here.
             // Minimum order progress row — integrated inside the white panel.
             if (belowMin) ...[
               Padding(
@@ -276,7 +492,7 @@ class _CartScreenState extends State<CartScreen> {
                         Expanded(
                           child: Text(
                             belowMin
-                                ? 'Add ₹${shortfall.toStringAsFixed(0)} more · Min. order ₹${_settings.minimumOrderValue.toStringAsFixed(0)}'
+                                ? 'Add ${formatInr(shortfall)} more · Min. order ${formatInr(_settings.minimumOrderValue)}'
                                 : 'Minimum order value met!',
                             style: TextStyle(
                               fontSize: 11.5,
@@ -377,9 +593,7 @@ class _CartScreenState extends State<CartScreen> {
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
-                            color: (belowMin
-                                    ? Colors.grey
-                                    : kEmerald)
+                            color: (belowMin ? Colors.grey : kEmerald)
                                 .withValues(alpha: 0.20),
                             blurRadius: 14,
                             offset: const Offset(0, 5),
@@ -397,11 +611,14 @@ class _CartScreenState extends State<CartScreen> {
                                 ? Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.add_shopping_cart_rounded,
-                                          size: 15, color: Colors.white),
+                                      const Icon(
+                                        Icons.add_shopping_cart_rounded,
+                                        size: 15,
+                                        color: Colors.white,
+                                      ),
                                       const SizedBox(width: 6),
                                       Text(
-                                        'ADD ₹${shortfall.toStringAsFixed(0)} MORE',
+                                        'ADD ${formatInr(shortfall)} MORE',
                                         style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w900,
@@ -424,8 +641,11 @@ class _CartScreenState extends State<CartScreen> {
                                         ),
                                       ),
                                       SizedBox(width: 8),
-                                      Icon(Icons.arrow_forward_rounded,
-                                          size: 17, color: Colors.white),
+                                      Icon(
+                                        Icons.arrow_forward_rounded,
+                                        size: 17,
+                                        color: Colors.white,
+                                      ),
                                     ],
                                   ),
                           ),
@@ -442,39 +662,215 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
+  /// Whether this cart mixes regular and preorder items — checkout will
+  /// place these as 2 separate orders since they can't share one delivery
+  /// date, which is worth surfacing to the customer as early as the cart
+  /// screen, not just buried at the final Review step.
+  bool _isMixedPreorderCart(CartModel cart) =>
+      cart.items.any((i) => i.isPreorder) &&
+      cart.items.any((i) => !i.isPreorder);
+
+  /// Explains preorder up front, as soon as the cart opens with a
+  /// preorder-requiring, no-slot-yet cart — the bottom-bar banner alone is
+  /// small text easy to miss below a long item list, and by the time the
+  /// customer notices it (usually at checkout) it reads as a surprise
+  /// rather than something they were told about. Shown at most once per
+  /// visit to this screen (see [_preorderDialogShown]).
+  Future<void> _showPreorderInfoDialog(
+    BuildContext context,
+    CartModel cart,
+  ) async {
+    final mixed = _isMixedPreorderCart(cart);
+    final allSelected = cart.hasAllPreorderSelections;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: kEmerald.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  mixed && allSelected
+                      ? Icons.call_split_rounded
+                      : Icons.event_available_rounded,
+                  color: kEmeraldDark,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                mixed && allSelected
+                    ? 'Your order will be split'
+                    : 'Preorder item in your cart',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: kInk,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                !allSelected
+                    ? (mixed
+                          ? 'Some items in your cart are available on preorder, with delivery on a date you choose. Since your cart also has regular items that ship right away, they can\'t share one delivery — this will be placed as 2 separate orders.\n\nSelect a delivery slot for the preorder item to continue.'
+                          : 'The item(s) in your cart are available on preorder — delivery happens on a date and time slot you choose, not right away.\n\nSelect a delivery slot to continue.')
+                    : 'Some items in your cart are on preorder with delivery on your chosen date, while the rest are regular items that ship right away. Since they can\'t share one delivery, you\'ll place these as 2 separate orders — preorder items first (paid online), then your regular items.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: kInk.withValues(alpha: 0.72),
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop();
+                    // Already fully selected (mixed-cart heads-up only) —
+                    // nothing left to pick, just dismiss.
+                    if (allSelected || cart.preorderGroups.isEmpty) return;
+                    final unselected = cart.preorderGroups.where(
+                      (g) => !g.hasSelection,
+                    );
+                    final target = unselected.isNotEmpty
+                        ? unselected.first
+                        : cart.preorderGroups.first;
+                    if (context.mounted) _openPreorderSheet(context, target);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kEmerald,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    allSelected ? 'Got it' : 'Select Delivery Slot',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              if (!allSelected) ...[
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text(
+                    'Maybe later',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: kEyebrow,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Opens the delivery-slot picker for one preorder group and, if the user
+  /// confirms a choice, dispatches it to the bloc. Returns true once a
+  /// selection was made (so the checkout gate below knows it can proceed),
+  /// false if the user dismissed the sheet without picking anything.
+  Future<bool> _openPreorderSheet(
+    BuildContext context,
+    PreorderGroup group,
+  ) async {
+    // With 2+ preorder groups in the cart, this same sheet opens repeatedly
+    // for different groups — with no item context shown, there was no way
+    // to tell which one a slot pick actually applied to.
+    final cartItems = context.read<CartBloc>().state.cart?.items ?? const [];
+    final groupItemNames = cartItems
+        .where((it) => group.productIds.contains(it.productId))
+        .map((it) => it.name)
+        .toList();
+    final itemsLabel = groupItemNames.isEmpty
+        ? null
+        : groupItemNames.length == 1
+        ? groupItemNames.first
+        : '${groupItemNames.first} +${groupItemNames.length - 1} more';
+
+    final result = await PreorderSlotSheet.show(
+      context,
+      windowDays: group.windowDays,
+      minLeadHours: group.minLeadHours,
+      slots: group.slots,
+      initialDate: group.selectedDate,
+      initialSlotId: group.selectedSlotId,
+      itemsLabel: itemsLabel,
+    );
+    if (result == null || !context.mounted) return false;
+    context.read<CartBloc>().add(
+      CartPreorderSlotSelected(
+        ruleId: group.ruleId,
+        deliveryDate: result.date,
+        slotId: result.slotId,
+      ),
+    );
+    return true;
+  }
+
   Future<void> _openCheckout(BuildContext context) async {
     // Check minimum order value before proceeding.
     if (!context.mounted) return;
-    final cartTotal =
-        context.read<CartBloc>().state.cart?.subTotal ?? 0.0;
+    final cartTotal = context.read<CartBloc>().state.cart?.subTotal ?? 0.0;
     if (_settings.isBelowMinimum(cartTotal)) {
       final shortfall = _settings.shortfall(cartTotal);
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16)),
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Row(
             children: [
-              Icon(Icons.shopping_cart_outlined,
-                  color: Color(0xFFE65100), size: 22),
+              Icon(
+                Icons.shopping_cart_outlined,
+                color: Color(0xFFE65100),
+                size: 22,
+              ),
               SizedBox(width: 10),
-              Text('Minimum Order Required',
-                  style: TextStyle(fontSize: 16,
-                      fontWeight: FontWeight.w800)),
+              Text(
+                'Minimum Order Required',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
             ],
           ),
           content: Text(
             'The minimum order value is '
-            '₹${_settings.minimumOrderValue.toStringAsFixed(0)}.\n\n'
-            'Please add ₹${shortfall.toStringAsFixed(0)} more to proceed.',
+            '${formatInr(_settings.minimumOrderValue)}.\n\n'
+            'Please add ${formatInr(shortfall)} more to proceed.',
             style: const TextStyle(fontSize: 14, height: 1.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('GOT IT',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
+              child: const Text(
+                'GOT IT',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
             ),
           ],
         ),
@@ -532,12 +928,34 @@ class _CartScreenState extends State<CartScreen> {
     }
 
     if (!context.mounted) return;
+
+    // Preorder gate — mirrors the minimum-order check above: block entry to
+    // checkout until EVERY preorder group has a chosen delivery slot, same
+    // shape as the authoritative re-check PlacePreorderOrdersAsync does on
+    // the API side. Multiple groups are prompted one after another.
+    final cartForGate = context.read<CartBloc>().state.cart;
+    if (cartForGate != null && cartForGate.requiresPreorder) {
+      for (final group in cartForGate.preorderGroups) {
+        if (group.hasSelection) continue;
+        if (!context.mounted) return;
+        final picked = await _openPreorderSheet(context, group);
+        if (!picked || !context.mounted) return;
+      }
+    }
+
+    if (!context.mounted) return;
     final cartBloc = context.read<CartBloc>();
+    final requiresPreorder =
+        context.read<CartBloc>().state.cart?.requiresPreorder ?? false;
     Navigator.of(context).push(
       MaterialPageRoute(
+        // A cart with preorder items always starts with the preorder-only
+        // phase (online payment, no COD choice) — CheckoutScreen itself
+        // chains into the regular-items phase afterward if anything's left
+        // (see checkout_screen.dart's placed-state handling).
         builder: (_) => BlocProvider.value(
           value: cartBloc,
-          child: const CheckoutScreen(),
+          child: CheckoutScreen(preorderMode: requiresPreorder),
         ),
       ),
     );
@@ -548,8 +966,7 @@ class _CartScreenState extends State<CartScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Clear bag?'),
         content: const Text('All items will be removed from your bag.'),
         actions: [
@@ -628,8 +1045,11 @@ class _StoreHeading extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             alignment: Alignment.center,
-            child: const Icon(Icons.storefront_rounded,
-                size: 15, color: Colors.white),
+            child: const Icon(
+              Icons.storefront_rounded,
+              size: 15,
+              color: Colors.white,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -646,8 +1066,7 @@ class _StoreHeading extends StatelessWidget {
             ),
           ),
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(
               color: kPillBg,
               borderRadius: BorderRadius.circular(6),
@@ -668,192 +1087,373 @@ class _StoreHeading extends StatelessWidget {
   }
 }
 
+/// One standalone card for a delivery group — its own white background,
+/// border, rounded corners and shadow, fully separate from any other
+/// group's card, with an optional [header] and spacing before [child]. A
+/// colored [borderColor] (rather than a background tint) marks a preorder
+/// group without diluting the contrast its own slot indicator needs to
+/// stand out against the card. See [_CartScreenState._buildStoreItemCards].
+class _DeliveryGroupCard extends StatelessWidget {
+  final Widget? header;
+  final Widget child;
+  final Color? borderColor;
+
+  const _DeliveryGroupCard({
+    this.header,
+    required this.child,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor ?? kCardBorder, width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: kInk.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Column(children: [?header, child]),
+      ),
+    );
+  }
+}
+
+/// Section heading at the top of each delivery-group card — "PREORDER
+/// DELIVERY {n}" for a preorder group (named that way, not just "DELIVERY
+/// {n}", so it's clear WHY this group is separate — it isn't an ordinary
+/// shipment, it's a preorder with its own chosen slot), or "STANDARD
+/// DELIVERY" for the regular-item card. Shown only once the cart has at
+/// least one preorder group (see [_CartScreenState._buildStoreItemCards]),
+/// so it's unmistakable which items ship together on which schedule, and
+/// that a second (or third) preorder group with a different slot is
+/// genuinely a separate delivery, not a variant of the first. A filled
+/// background band (not just bold small text) makes it read as an actual
+/// section heading rather than a caption easy to skim past.
+class _DeliveryGroupHeader extends StatelessWidget {
+  final String label;
+  final Widget leading;
+  final Color color;
+  final Color background;
+
+  const _DeliveryGroupHeader._({
+    required this.label,
+    required this.leading,
+    required this.color,
+    required this.background,
+  });
+
+  factory _DeliveryGroupHeader.preorder(int number) => _DeliveryGroupHeader._(
+    label: 'PREORDER DELIVERY $number',
+    color: kEmeraldDark,
+    background: kEmerald.withValues(alpha: 0.10),
+    leading: Container(
+      width: 20,
+      height: 20,
+      decoration: const BoxDecoration(color: kEmerald, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Text(
+        '$number',
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+          color: Colors.white,
+        ),
+      ),
+    ),
+  );
+
+  factory _DeliveryGroupHeader.standard() => _DeliveryGroupHeader._(
+    label: 'STANDARD DELIVERY',
+    color: kEyebrow,
+    // kPageBg is barely distinguishable from the card's own white
+    // background (2% lightness apart) — kPillBg gives this header an
+    // actually-visible highlight, same as the item-count pill elsewhere.
+    background: kPillBg,
+    leading: const Icon(
+      Icons.local_shipping_outlined,
+      size: 16,
+      color: kEyebrow,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(color: background),
+      child: Row(
+        children: [
+          leading,
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.4,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _BagItemRow extends StatelessWidget {
   final CartItemModel item;
   final bool isBusy;
 
-  const _BagItemRow({required this.item, required this.isBusy});
+  /// The preorder group this item belongs to, when [CartItemModel.isPreorder]
+  /// — null for a regular item. Shown as a delivery-slot indicator right
+  /// below this item, rather than aggregated elsewhere, so it's obvious
+  /// which items the slot applies to.
+  final PreorderGroup? preorderGroup;
+
+  /// How many cart items share [preorderGroup]'s rule — shown on the
+  /// indicator so it's clear a shared slot applies to more than just this
+  /// one item. 0/1 when not applicable or the group has only this item.
+  final int preorderGroupItemCount;
+  final void Function(PreorderGroup group)? onTapPreorderSlot;
+
+  const _BagItemRow({
+    required this.item,
+    required this.isBusy,
+    this.preorderGroup,
+    this.preorderGroupItemCount = 0,
+    this.onTapPreorderSlot,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final priceText =
-        item.formattedPrice ?? '₹${item.price.toStringAsFixed(0)}';
-    final lineTotalText =
-        item.formattedTotal ?? '₹${item.total.toStringAsFixed(0)}';
+    final priceText = item.formattedPrice ?? formatInr(item.price);
+    final lineTotalText = item.formattedTotal ?? formatInr(item.total);
     final mrpText = item.formattedOriginalPrice;
     final hasMrp = mrpText != null && (item.originalPrice ?? 0) > item.price;
-    final double savings =
-        hasMrp ? (item.originalPrice! - item.price) * item.quantity : 0;
+    final double savings = hasMrp
+        ? (item.originalPrice! - item.price) * item.quantity
+        : 0;
 
     return Padding(
       padding: const EdgeInsets.all(14),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildThumb(),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildThumb(),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: kInk,
-                          letterSpacing: -0.2,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (isBusy)
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: kMuted,
-                        ),
-                      )
-                    else
-                      GestureDetector(
-                        onTap: () async {
-                          final confirmed = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20)),
-                              title: const Text('Remove item?'),
-                              content: Text(
-                                  'Remove "${item.name}" from your bag?'),
-                              actions: [
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.pop(ctx, false),
-                                  child: const Text('Cancel'),
-                                ),
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.pop(ctx, true),
-                                  style: TextButton.styleFrom(
-                                      foregroundColor:
-                                          AppColors.errorColor),
-                                  child: const Text('Remove'),
-                                ),
-                              ],
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: kInk,
+                              letterSpacing: -0.2,
+                              height: 1.3,
                             ),
-                          );
-                          if (confirmed == true && context.mounted) {
-                            context
-                                .read<CartBloc>()
-                                .add(CartItemRemoved(item.id));
-                          }
-                        },
-                        child: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 20,
-                          color: Colors.redAccent,
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-                if (item.sku != null && item.sku!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'SKU: ${item.sku}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: kEyebrow,
-                      fontWeight: FontWeight.w600,
+                        const SizedBox(width: 8),
+                        if (isBusy)
+                          const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: kMuted,
+                            ),
+                          )
+                        else
+                          GestureDetector(
+                            onTap: () async {
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  title: const Text('Remove item?'),
+                                  content: Text(
+                                    'Remove "${item.name}" from your bag?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(ctx, false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx, true),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppColors.errorColor,
+                                      ),
+                                      child: const Text('Remove'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true && context.mounted) {
+                                context.read<CartBloc>().add(
+                                  CartItemRemoved(item.id),
+                                );
+                              }
+                            },
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: Colors.redAccent,
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ],
-                if (item.selectedOptions.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: item.selectedOptions
-                        .map((opt) => _VariantChip(option: opt))
-                        .toList(),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      priceText,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                        color: kInk,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    if (hasMrp)
-                      Text(
-                        mrpText,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: kEyebrow,
-                          fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.lineThrough,
-                          decorationColor: kEyebrow,
-                        ),
-                      ),
-                    if (savings > 0)
+                    if (item.isPreorder) ...[
+                      const SizedBox(height: 5),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: kEmerald.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(6),
+                          horizontal: 6,
+                          vertical: 2.5,
                         ),
-                        child: Text(
-                          '−₹${savings.toStringAsFixed(0)}',
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: kEmeraldDark,
+                        decoration: BoxDecoration(
+                          color: kEmerald,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'PREORDER',
+                          style: TextStyle(
+                            fontSize: 8.5,
                             fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: 0.5,
                           ),
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    if (item.quantity > 1)
+                    ],
+                    if (item.sku != null && item.sku!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
                       Text(
-                        'Total  $lineTotalText',
+                        'SKU: ${item.sku}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: kEyebrow,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
+                          fontWeight: FontWeight.w600,
                         ),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    _QuantityStepper(item: item, disabled: isBusy),
+                      ),
+                    ],
+                    if (item.selectedOptions.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: item.selectedOptions
+                            .map((opt) => _VariantChip(option: opt))
+                            .toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          priceText,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                            color: kInk,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        if (hasMrp)
+                          Text(
+                            mrpText,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: kEyebrow,
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.lineThrough,
+                              decorationColor: kEyebrow,
+                            ),
+                          ),
+                        if (savings > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: kEmerald.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '−${formatInr(savings)}',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                color: kEmeraldDark,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        if (item.quantity > 1)
+                          Text(
+                            'Total  $lineTotalText',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: kEyebrow,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        _QuantityStepper(item: item, disabled: isBusy),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+          if (item.isPreorder && preorderGroup != null) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: _InlinePreorderSlotIndicator(
+                group: preorderGroup!,
+                itemCount: preorderGroupItemCount,
+                onTap: () => onTapPreorderSlot?.call(preorderGroup!),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -880,16 +1480,137 @@ class _BagItemRow extends StatelessWidget {
                 errorWidget: (_, __, ___) => Container(
                   color: kPillBg,
                   alignment: Alignment.center,
-                  child: const Icon(Icons.image_not_supported_outlined,
-                      color: Color(0xFFCBD5E1), size: 24),
+                  child: const Icon(
+                    Icons.image_not_supported_outlined,
+                    color: Color(0xFFCBD5E1),
+                    size: 24,
+                  ),
                 ),
               )
             : Container(
                 color: kPillBg,
                 alignment: Alignment.center,
-                child: const Icon(Icons.shopping_bag_outlined,
-                    color: Color(0xFFCBD5E1), size: 24),
+                child: const Icon(
+                  Icons.shopping_bag_outlined,
+                  color: Color(0xFFCBD5E1),
+                  size: 24,
+                ),
               ),
+      ),
+    );
+  }
+}
+
+/// Delivery-slot indicator shown directly under a preorder item, so it's
+/// obvious at a glance which items a chosen slot applies to — rather than
+/// one aggregated block elsewhere in the cart that doesn't visually connect
+/// back to any particular item.
+class _InlinePreorderSlotIndicator extends StatelessWidget {
+  final PreorderGroup group;
+
+  /// How many cart items share this group's rule — when > 1, the eyebrow
+  /// label says so, since this one slot selection applies to all of them
+  /// together, not just the item it's rendered under.
+  final int itemCount;
+  final VoidCallback onTap;
+
+  const _InlinePreorderSlotIndicator({
+    required this.group,
+    required this.itemCount,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSelection = group.hasSelection;
+    // Deliberately no maxLines/ellipsis on the detail line — a truncated
+    // delivery date/time is actively misleading, so it wraps instead. The
+    // eyebrow label + detail + pill-button layout gives the date/time its
+    // own full-width line instead of competing with the action button.
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: kEmerald.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: kEmerald.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: kEmerald.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                hasSelection
+                    ? Icons.event_available_rounded
+                    : Icons.event_busy_rounded,
+                size: 15,
+                color: kEmeraldDark,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    itemCount > 1
+                        ? 'PREORDER DELIVERY · $itemCount ITEMS'
+                        : 'PREORDER DELIVERY',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.6,
+                      color: kEmeraldDark.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    hasSelection
+                        ? _formatPreorderSummary(group)
+                        : 'Choose a delivery date & time',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: kInk,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: hasSelection ? Colors.white : kEmerald,
+                borderRadius: BorderRadius.circular(8),
+                border: hasSelection
+                    ? Border.all(color: kEmerald.withValues(alpha: 0.4))
+                    : null,
+              ),
+              child: Text(
+                hasSelection ? 'CHANGE' : 'SELECT',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.4,
+                  color: hasSelection ? kEmeraldDark : Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -919,10 +1640,7 @@ class _VariantChip extends StatelessWidget {
             TextSpan(text: '${option.label.toUpperCase()} · '),
             TextSpan(
               text: option.value.toUpperCase(),
-              style: const TextStyle(
-                color: kInk,
-                fontWeight: FontWeight.w900,
-              ),
+              style: const TextStyle(color: kInk, fontWeight: FontWeight.w900),
             ),
           ],
         ),
@@ -945,7 +1663,10 @@ class _QuantityStepper extends StatelessWidget {
     // a silently-disabled button gives the user no explanation for why
     // nothing happened, so we show a toast instead.
     if (delta > 0 && item.maxQty != null && next > item.maxQty!) {
-      _showLimitToast(context, 'You can add this item up to ${item.maxQty} only');
+      _showLimitToast(
+        context,
+        'You can add this item up to ${item.maxQty} only',
+      );
       return;
     }
 
@@ -958,9 +1679,9 @@ class _QuantityStepper extends StatelessWidget {
       return;
     }
 
-    context
-        .read<CartBloc>()
-        .add(CartItemQuantityChanged(cartItemId: item.id, quantity: next));
+    context.read<CartBloc>().add(
+      CartItemQuantityChanged(cartItemId: item.id, quantity: next),
+    );
   }
 
   void _showLimitToast(BuildContext context, String message) {
@@ -1076,8 +1797,7 @@ class _SavingsStrip extends StatelessWidget {
           end: Alignment.centerRight,
         ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-            color: kEmerald.withValues(alpha: 0.30), width: 0.8),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.30), width: 0.8),
       ),
       child: Row(
         children: [
@@ -1093,8 +1813,11 @@ class _SavingsStrip extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: const Icon(Icons.local_offer_rounded,
-                color: Colors.white, size: 17),
+            child: const Icon(
+              Icons.local_offer_rounded,
+              color: Colors.white,
+              size: 17,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1113,7 +1836,7 @@ class _SavingsStrip extends StatelessWidget {
                 ),
                 const SizedBox(height: 1),
                 Text(
-                  '₹${totalSavings.toStringAsFixed(0)} on this order',
+                  '${formatInr(totalSavings)} on this order',
                   style: const TextStyle(
                     fontSize: 14,
                     color: kEmeraldDark,
@@ -1137,10 +1860,8 @@ class _BillSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final subTotal =
-        cart.formattedSubTotal ?? '₹${cart.subTotal.toStringAsFixed(0)}';
-    final grandTotal =
-        cart.formattedGrandTotal ?? '₹${cart.grandTotal.toStringAsFixed(0)}';
+    final subTotal = cart.formattedSubTotal ?? formatInr(cart.subTotal);
+    final grandTotal = cart.formattedGrandTotal ?? formatInr(cart.grandTotal);
     final hasTax = cart.taxTotal > 0;
     final hasDiscount = cart.discountAmount > 0;
 
@@ -1202,7 +1923,7 @@ class _BillSummaryCard extends StatelessWidget {
             const SizedBox(height: 12),
             _BillRow(
               label: 'Item discount',
-              value: '− ₹${itemDiscount.toStringAsFixed(0)}',
+              value: '− ${formatInr(itemDiscount)}',
               valueColor: kEmeraldDark,
             ),
           ],
@@ -1213,7 +1934,7 @@ class _BillSummaryCard extends StatelessWidget {
                   ? 'Coupon (${cart.couponCode})'
                   : 'Coupon discount',
               value:
-                  '− ${cart.formattedDiscountAmount ?? '₹${cart.discountAmount.toStringAsFixed(0)}'}',
+                  '− ${cart.formattedDiscountAmount ?? formatInr(cart.discountAmount)}',
               valueColor: kEmeraldDark,
             ),
           ],
@@ -1221,16 +1942,12 @@ class _BillSummaryCard extends StatelessWidget {
             const SizedBox(height: 12),
             _BillRow(
               label: 'Taxes & charges',
-              value: cart.formattedTaxTotal ??
-                  '₹${cart.taxTotal.toStringAsFixed(0)}',
+              value: cart.formattedTaxTotal ?? formatInr(cart.taxTotal),
             ),
           ],
           for (final charge in cart.extraCharges) ...[
             const SizedBox(height: 12),
-            _BillRow(
-              label: charge.name,
-              value: '₹${charge.amount.toStringAsFixed(0)}',
-            ),
+            _BillRow(label: charge.name, value: formatInr(charge.amount)),
           ],
           const SizedBox(height: 12),
           const _BillRow(
@@ -1274,8 +1991,10 @@ class _BillSummaryCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFFD1FAE5), Color(0xFFECFDF5)],
@@ -1284,10 +2003,12 @@ class _BillSummaryCard extends StatelessWidget {
                   ),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                      color: kEmerald.withValues(alpha: 0.25), width: 0.8),
+                    color: kEmerald.withValues(alpha: 0.25),
+                    width: 0.8,
+                  ),
                 ),
                 child: Text(
-                  'YOU SAVE ₹${(itemDiscount + cart.discountAmount).toStringAsFixed(0)}',
+                  'YOU SAVE ${formatInr(itemDiscount + cart.discountAmount)}',
                   style: const TextStyle(
                     fontSize: 10.5,
                     color: kEmeraldDark,
@@ -1309,11 +2030,7 @@ class _BillRow extends StatelessWidget {
   final String value;
   final Color? valueColor;
 
-  const _BillRow({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+  const _BillRow({required this.label, required this.value, this.valueColor});
 
   @override
   Widget build(BuildContext context) {
@@ -1399,7 +2116,9 @@ class _EmptyCartView extends StatelessWidget {
                 ),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                    color: kEmerald.withValues(alpha: 0.15), width: 1),
+                  color: kEmerald.withValues(alpha: 0.15),
+                  width: 1,
+                ),
               ),
               child: const Icon(
                 Icons.shopping_bag_outlined,
@@ -1459,8 +2178,11 @@ class _EmptyCartView extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.storefront_rounded,
-                              size: 17, color: Colors.white),
+                          Icon(
+                            Icons.storefront_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
                           SizedBox(width: 8),
                           Text(
                             'CONTINUE SHOPPING',
@@ -1484,4 +2206,3 @@ class _EmptyCartView extends StatelessWidget {
     );
   }
 }
-

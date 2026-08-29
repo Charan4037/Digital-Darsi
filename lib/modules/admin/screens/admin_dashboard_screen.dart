@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -9,6 +10,8 @@ import 'admin_service_areas_screen.dart';
 import 'admin_extra_charges_screen.dart';
 import 'admin_delivery_types_screen.dart';
 import 'admin_payment_settings_screen.dart';
+import 'admin_preorder_screen.dart';
+import 'admin_min_order_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
@@ -351,6 +354,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.local_shipping_rounded, label: 'Delivery Charges', color: const Color(0xFF2E8E6A), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminDeliveryTypesScreen()))),
       if (_canRead('payment_settings'))
         _ActionData(icon: Icons.payments_rounded, label: 'Payment Methods', color: const Color(0xFF2E6B8E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminPaymentSettingsScreen()))),
+      if (_canRead('preorder'))
+        _ActionData(icon: Icons.event_available_rounded, label: 'Preorder', color: const Color(0xFF7A4FC9), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminPreorderScreen()))),
+      if (_canRead('min_order'))
+        _ActionData(icon: Icons.shopping_cart_checkout_rounded, label: 'Minimum Order', color: const Color(0xFF2E8E8E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminMinOrderScreen()))),
       if (_canRead('roles_admins'))
         _ActionData(icon: Icons.admin_panel_settings_rounded, label: 'Roles & Access', color: const Color(0xFF6B3550), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRolesScreen()))),
     ];
@@ -446,7 +453,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('₹${o.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+                      Text(formatInr(o.grandTotal), style: AdminText.price),
                       const SizedBox(height: 2),
                       const Icon(Icons.chevron_right_rounded, size: 19, color: kEyebrow),
                     ],

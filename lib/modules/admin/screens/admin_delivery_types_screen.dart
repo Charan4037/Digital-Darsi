@@ -144,7 +144,7 @@ class _AdminDeliveryTypesScreenState extends State<AdminDeliveryTypesScreen> {
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.all(AdminSpace.lg),
+                              padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
                               itemCount: _all.length,
                               separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
@@ -409,7 +409,8 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
             ),
         ],
       ),
-      body: Form(
+      body: SafeArea(
+        child: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AdminSpace.lg),
@@ -537,6 +538,7 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
             if (_canWrite)
               AdminFilledButton(label: 'Save Delivery Option', loading: _saving, onPressed: _saving ? null : _save),
           ],
+        ),
         ),
       ),
     );
@@ -1139,7 +1141,8 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
             ),
         ],
       ),
-      body: Form(
+      body: SafeArea(
+        child: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AdminSpace.lg),
@@ -1276,6 +1279,7 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
             if (widget.canWrite)
               AdminFilledButton(label: 'Save Category Price', loading: _saving, onPressed: _saving ? null : _save),
           ],
+        ),
         ),
       ),
     );

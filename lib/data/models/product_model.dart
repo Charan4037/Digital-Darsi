@@ -1,4 +1,5 @@
 import '../api/api_service.dart';
+import '../../utils/core/currency_formatter.dart';
 
 /// A single variation/variant option of a configurable product (e.g. "50g",
 /// "100g"). Most fields are optional because the backend doesn't always
@@ -64,7 +65,10 @@ class ProductVariation {
 
   /// Percentage off this variant's own price, or 0 when it isn't discounted.
   int get discountPercent {
-    if (price == null || price == 0 || specialPrice == null || specialPrice == 0) {
+    if (price == null ||
+        price == 0 ||
+        specialPrice == null ||
+        specialPrice == 0) {
       return 0;
     }
     return (((price! - specialPrice!) / price!) * 100).round();
@@ -74,23 +78,28 @@ class ProductVariation {
     // Server payload shape varies between Bagisto's REST and GraphQL surfaces;
     // accept the common alternates so we don't drop data when the backend is
     // upgraded.
-    final productId = (json['productId'] as num?)?.toInt() ??
+    final productId =
+        (json['productId'] as num?)?.toInt() ??
         (json['product_id'] as num?)?.toInt() ??
         (json['id'] as num?)?.toInt();
     final price = (json['price'] as num?)?.toDouble();
-    final specialPrice = (json['specialPrice'] as num?)?.toDouble() ??
+    final specialPrice =
+        (json['specialPrice'] as num?)?.toDouble() ??
         (json['special_price'] as num?)?.toDouble();
-    final minQty = (json['minQty'] as num?)?.toInt() ??
-        (json['min_qty'] as num?)?.toInt() ?? 1;
-    final maxQty = (json['maxQty'] as num?)?.toInt() ??
-        (json['max_qty'] as num?)?.toInt();
+    final minQty =
+        (json['minQty'] as num?)?.toInt() ??
+        (json['min_qty'] as num?)?.toInt() ??
+        1;
+    final maxQty =
+        (json['maxQty'] as num?)?.toInt() ?? (json['max_qty'] as num?)?.toInt();
     return ProductVariation(
       label: json['label']?.toString() ?? '',
       value: json['value']?.toString() ?? '',
       productId: productId,
       price: price,
       specialPrice: specialPrice,
-      formattedPrice: json['formattedPrice']?.toString() ??
+      formattedPrice:
+          json['formattedPrice']?.toString() ??
           json['formatted_price']?.toString(),
       inStock: json['inStock'] as bool? ?? json['in_stock'] as bool? ?? true,
       minQty: minQty,
@@ -127,6 +136,12 @@ class ProductModel {
   /// Maximum quantity that can be added to cart per order (null = unlimited).
   final int? maxQty;
 
+  /// True when a preorder rule matches this product — the storefront shows a
+  /// "PREORDER" button instead of "ADD" wherever this is true, though the
+  /// underlying add-to-cart action is unchanged (slot selection happens later
+  /// in the cart).
+  final bool isPreorder;
+
   ProductModel({
     required this.id,
     required this.sku,
@@ -146,6 +161,7 @@ class ProductModel {
     this.reviewsCount = 0,
     this.minQty = 1,
     this.maxQty,
+    this.isPreorder = false,
   });
 
   double get effectivePrice => (specialPrice != null && specialPrice! > 0)
@@ -156,7 +172,10 @@ class ProductModel {
       (specialPrice != null && specialPrice! > 0) ? price : null;
 
   int get discountPercent {
-    if (price == null || price == 0 || specialPrice == null || specialPrice == 0)
+    if (price == null ||
+        price == 0 ||
+        specialPrice == null ||
+        specialPrice == 0)
       return 0;
     return (((price! - specialPrice!) / price!) * 100).round();
   }
@@ -170,32 +189,46 @@ class ProductModel {
       price: (json['price'] as num?)?.toDouble(),
       specialPrice: (json['specialPrice'] as num?)?.toDouble(),
       formattedPrice: (json['price'] as num?) != null
-          ? '\u20B9${((json['specialPrice'] as num?) != null && (json['specialPrice'] as num) > 0 ? (json['specialPrice'] as num) : (json['price'] as num)).toStringAsFixed(0)}'
+          ? formatInr(
+              (json['specialPrice'] as num?) != null &&
+                      (json['specialPrice'] as num) > 0
+                  ? (json['specialPrice'] as num)
+                  : (json['price'] as num),
+            )
           : null,
       urlKey: json['urlKey'] as String?,
       baseImage: ApiService.resolveImageUrl(json['baseImage'] as String?),
-      images: (json['images'] as List<dynamic>?)
+      images:
+          (json['images'] as List<dynamic>?)
               ?.map((e) => ApiService.resolveImageUrl(e.toString()) ?? '')
               .where((e) => e.isNotEmpty)
               .toList() ??
           [],
       inStock: json['inStock'] as bool? ?? true,
       vendorName: json['vendorName'] as String?,
-      variations: (json['variations'] as List<dynamic>?)
+      variations:
+          (json['variations'] as List<dynamic>?)
               ?.whereType<Map<String, dynamic>>()
               .map(ProductVariation.fromJson)
               .toList() ??
           const [],
       // Server sends explicit hasVariants for the cheap list endpoints; for
       // older payloads we infer from the type ("configurable" → variants).
-      hasVariants: json['hasVariants'] as bool? ??
+      hasVariants:
+          json['hasVariants'] as bool? ??
           (json['type']?.toString() == 'configurable'),
       averageRating: (json['averageRating'] as num?)?.toDouble() ?? 0,
       reviewsCount: (json['reviewsCount'] as num?)?.toInt() ?? 0,
-      minQty: (json['minQty'] as num?)?.toInt() ??
-          (json['min_qty'] as num?)?.toInt() ?? 1,
-      maxQty: (json['maxQty'] as num?)?.toInt() ??
+      minQty:
+          (json['minQty'] as num?)?.toInt() ??
+          (json['min_qty'] as num?)?.toInt() ??
+          1,
+      maxQty:
+          (json['maxQty'] as num?)?.toInt() ??
           (json['max_qty'] as num?)?.toInt(),
+      isPreorder:
+          json['isPreorder'] as bool? ??
+          (json['is_preorder'] == 1 || json['is_preorder'] == true),
     );
   }
 }
@@ -216,7 +249,8 @@ class ProductListResponse {
   factory ProductListResponse.fromJson(Map<String, dynamic> json) {
     final meta = json['meta'] as Map<String, dynamic>? ?? {};
     return ProductListResponse(
-      products: (json['data'] as List<dynamic>?)
+      products:
+          (json['data'] as List<dynamic>?)
               ?.map((e) => ProductModel.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],

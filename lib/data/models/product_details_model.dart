@@ -29,6 +29,23 @@ class ProductDetailsModel {
   /// the source site. Empty when the product has no specs.
   final List<ProductSpec> specs;
 
+  /// True when a preorder rule matches this product — see [ProductModel.isPreorder].
+  final bool isPreorder;
+
+  /// How many days ahead delivery can be scheduled for this preorder item —
+  /// only meaningful when [isPreorder] is true. Defaults to the backend's
+  /// own fallback (6) when the matching rule doesn't override it.
+  final int preorderWindowDays;
+
+  /// Minimum notice (in hours) a delivery slot needs before its start time —
+  /// only meaningful when [isPreorder] is true. Defaults to the backend's
+  /// own fallback (12).
+  final int preorderMinLeadHours;
+
+  /// How many active delivery time slots this preorder item offers — only
+  /// meaningful when [isPreorder] is true.
+  final int preorderSlotsCount;
+
   ProductDetailsModel({
     required this.id,
     required this.sku,
@@ -53,16 +70,24 @@ class ProductDetailsModel {
     this.maxQty,
     this.variations = const [],
     this.specs = const [],
+    this.isPreorder = false,
+    this.preorderWindowDays = 6,
+    this.preorderMinLeadHours = 12,
+    this.preorderSlotsCount = 0,
   });
 
-  double get effectivePrice =>
-      (specialPrice != null && specialPrice! > 0) ? specialPrice! : (price ?? 0);
+  double get effectivePrice => (specialPrice != null && specialPrice! > 0)
+      ? specialPrice!
+      : (price ?? 0);
 
   double? get oldPrice =>
       (specialPrice != null && specialPrice! > 0) ? price : null;
 
   int get discountPercent {
-    if (price == null || price == 0 || specialPrice == null || specialPrice == 0) {
+    if (price == null ||
+        price == 0 ||
+        specialPrice == null ||
+        specialPrice == 0) {
       return 0;
     }
     return (((price! - specialPrice!) / price!) * 100).round();
@@ -97,12 +122,15 @@ class ProductDetailsModel {
     final rawImages = data['images'];
     final List<String> parsedImages;
     if (rawImages is List) {
-      parsedImages = rawImages.map((e) {
-        if (e is Map<String, dynamic>) {
-          return ApiService.resolveImageUrl(e['url']?.toString()) ?? '';
-        }
-        return ApiService.resolveImageUrl(e?.toString()) ?? '';
-      }).where((e) => e.isNotEmpty).toList();
+      parsedImages = rawImages
+          .map((e) {
+            if (e is Map<String, dynamic>) {
+              return ApiService.resolveImageUrl(e['url']?.toString()) ?? '';
+            }
+            return ApiService.resolveImageUrl(e?.toString()) ?? '';
+          })
+          .where((e) => e.isNotEmpty)
+          .toList();
     } else {
       parsedImages = const [];
     }
@@ -164,11 +192,19 @@ class ProductDetailsModel {
       maxQty: (data['maxQty'] as num?)?.toInt(),
       // Try to parse variants array first (has full pricing), fall back to variations array
       variations: _parseVariations(data),
-      specs: (data['specs'] as List<dynamic>?)
+      specs:
+          (data['specs'] as List<dynamic>?)
               ?.whereType<Map<String, dynamic>>()
               .map(ProductSpec.fromJson)
               .toList() ??
           const [],
+      isPreorder:
+          data['isPreorder'] as bool? ??
+          (data['is_preorder'] == 1 || data['is_preorder'] == true),
+      preorderWindowDays: (data['preorderWindowDays'] as num?)?.toInt() ?? 6,
+      preorderMinLeadHours:
+          (data['preorderMinLeadHours'] as num?)?.toInt() ?? 12,
+      preorderSlotsCount: (data['preorderSlotsCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

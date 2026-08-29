@@ -129,7 +129,7 @@ class _AdminServiceAreasScreenState extends State<AdminServiceAreasScreen> {
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.all(AdminSpace.lg),
+                              padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
                               itemCount: _all.length,
                               separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
@@ -347,7 +347,8 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
             ),
         ],
       ),
-      body: Form(
+      body: SafeArea(
+        child: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AdminSpace.lg),
@@ -437,6 +438,7 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
             if (_canWrite)
               AdminFilledButton(label: 'Save Pincode', loading: _saving, onPressed: _saving ? null : _save),
           ],
+        ),
         ),
       ),
     );

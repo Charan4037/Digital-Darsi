@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../home/screens/home_screen.dart' show kInk, kMuted, kEyebrow, kCardBorder;
+import '../../../utils/core/currency_formatter.dart';
 import '../models/admin_models.dart' show kAdminPrimary;
 
 /// Shared visual language for the admin panel.
@@ -711,7 +712,7 @@ Future<bool?> showRefundPaymentConfirmDialog(
             const Text('Approve Refund', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: kInk, letterSpacing: -0.2)),
             const SizedBox(height: 8),
             Text(
-              'Has the ₹${amount.toStringAsFixed(0)} refund for order $orderLabel already been sent to the customer?',
+              'Has the ${formatInr(amount)} refund for order $orderLabel already been sent to the customer?',
               style: AdminText.body.copyWith(color: kEyebrow),
             ),
             const SizedBox(height: 20),

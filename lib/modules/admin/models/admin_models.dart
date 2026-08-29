@@ -7,27 +7,44 @@ const Color kAdminPrimary = Color(0xFF7A2E3D);
 const Color kAdminSecondary = Color(0xFF9C6B3F);
 
 enum AdminOrderStatus {
-  pending, processing, shipped, completed, cancelled, closed;
+  pending,
+  processing,
+  shipped,
+  completed,
+  cancelled,
+  closed;
 
   String get label {
     switch (this) {
-      case AdminOrderStatus.pending:    return 'Pending';
-      case AdminOrderStatus.processing: return 'Processing';
-      case AdminOrderStatus.shipped:    return 'Shipped';
-      case AdminOrderStatus.completed:  return 'Completed';
-      case AdminOrderStatus.cancelled:  return 'Cancelled';
-      case AdminOrderStatus.closed:     return 'Refunded';
+      case AdminOrderStatus.pending:
+        return 'Pending';
+      case AdminOrderStatus.processing:
+        return 'Processing';
+      case AdminOrderStatus.shipped:
+        return 'Shipped';
+      case AdminOrderStatus.completed:
+        return 'Completed';
+      case AdminOrderStatus.cancelled:
+        return 'Cancelled';
+      case AdminOrderStatus.closed:
+        return 'Refunded';
     }
   }
 
   Color get color {
     switch (this) {
-      case AdminOrderStatus.pending:    return const Color(0xFFF59E0B);
-      case AdminOrderStatus.processing: return const Color(0xFF9C6B3F);
-      case AdminOrderStatus.shipped:    return const Color(0xFF0EA5E9);
-      case AdminOrderStatus.completed:  return const Color(0xFF10B981);
-      case AdminOrderStatus.cancelled:  return const Color(0xFFE85C4B);
-      case AdminOrderStatus.closed:     return const Color(0xFF6B3550);
+      case AdminOrderStatus.pending:
+        return const Color(0xFFF59E0B);
+      case AdminOrderStatus.processing:
+        return const Color(0xFF9C6B3F);
+      case AdminOrderStatus.shipped:
+        return const Color(0xFF0EA5E9);
+      case AdminOrderStatus.completed:
+        return const Color(0xFF10B981);
+      case AdminOrderStatus.cancelled:
+        return const Color(0xFFE85C4B);
+      case AdminOrderStatus.closed:
+        return const Color(0xFF6B3550);
     }
   }
 
@@ -38,14 +55,20 @@ enum AdminOrderStatus {
   /// than throwing, so an unexpected string never crashes a screen.
   static AdminOrderStatus fromApi(String? raw) {
     switch ((raw ?? '').toLowerCase()) {
-      case 'processing': return AdminOrderStatus.processing;
-      case 'shipped':    return AdminOrderStatus.shipped;
-      case 'completed':  return AdminOrderStatus.completed;
+      case 'processing':
+        return AdminOrderStatus.processing;
+      case 'shipped':
+        return AdminOrderStatus.shipped;
+      case 'completed':
+        return AdminOrderStatus.completed;
       case 'cancelled':
-      case 'canceled':   return AdminOrderStatus.cancelled;
+      case 'canceled':
+        return AdminOrderStatus.cancelled;
       case 'closed':
-      case 'refunded':   return AdminOrderStatus.closed;
-      default:           return AdminOrderStatus.pending;
+      case 'refunded':
+        return AdminOrderStatus.closed;
+      default:
+        return AdminOrderStatus.pending;
     }
   }
 
@@ -55,7 +78,8 @@ enum AdminOrderStatus {
 double _numToDouble(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
 int _numToInt(dynamic v) => (v as num?)?.toInt() ?? 0;
 DateTime _parseDate(dynamic v) =>
-    DateTime.tryParse(v as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+    DateTime.tryParse(v as String? ?? '') ??
+    DateTime.fromMillisecondsSinceEpoch(0);
 
 /// Pagination envelope every list endpoint returns as `meta`.
 class AdminPageMeta {
@@ -75,13 +99,18 @@ class AdminPageMeta {
   /// the refunds endpoint sends the shorter `{total, page, limit, pages}` —
   /// fall back to those keys so both shapes parse without a second class.
   factory AdminPageMeta.fromJson(Map<String, dynamic> json) => AdminPageMeta(
-        total: _numToInt(json['total']),
-        currentPage: _numToInt(json['currentPage'] ?? json['page']),
-        lastPage: _numToInt(json['lastPage'] ?? json['pages']),
-        perPage: _numToInt(json['perPage'] ?? json['limit']),
-      );
+    total: _numToInt(json['total']),
+    currentPage: _numToInt(json['currentPage'] ?? json['page']),
+    lastPage: _numToInt(json['lastPage'] ?? json['pages']),
+    perPage: _numToInt(json['perPage'] ?? json['limit']),
+  );
 
-  static const empty = AdminPageMeta(total: 0, currentPage: 1, lastPage: 1, perPage: 20);
+  static const empty = AdminPageMeta(
+    total: 0,
+    currentPage: 1,
+    lastPage: 1,
+    perPage: 20,
+  );
 
   bool get hasMore => currentPage < lastPage;
 }
@@ -119,15 +148,15 @@ class AdminStats {
   );
 
   factory AdminStats.fromJson(Map<String, dynamic> json) => AdminStats(
-        totalVendors: _numToInt(json['totalVendors']),
-        activeVendors: _numToInt(json['activeVendors']),
-        totalProducts: _numToInt(json['totalProducts']),
-        totalOrders: _numToInt(json['totalOrders']),
-        totalCustomers: _numToInt(json['totalCustomers']),
-        totalRevenue: _numToDouble(json['totalRevenue']),
-        monthRevenue: _numToDouble(json['monthRevenue']),
-        pendingOrders: _numToInt(json['pendingOrders']),
-      );
+    totalVendors: _numToInt(json['totalVendors']),
+    activeVendors: _numToInt(json['activeVendors']),
+    totalProducts: _numToInt(json['totalProducts']),
+    totalOrders: _numToInt(json['totalOrders']),
+    totalCustomers: _numToInt(json['totalCustomers']),
+    totalRevenue: _numToDouble(json['totalRevenue']),
+    monthRevenue: _numToDouble(json['monthRevenue']),
+    pendingOrders: _numToInt(json['pendingOrders']),
+  );
 }
 
 /// Lean vendor summary used in the Dashboard's "Recent Vendors" list
@@ -149,7 +178,8 @@ class AdminRecentVendor {
     required this.active,
   });
 
-  factory AdminRecentVendor.fromJson(Map<String, dynamic> json) => AdminRecentVendor(
+  factory AdminRecentVendor.fromJson(Map<String, dynamic> json) =>
+      AdminRecentVendor(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         products: _numToInt(json['products']),
@@ -179,7 +209,8 @@ class AdminRecentOrder {
     required this.vendorName,
   });
 
-  factory AdminRecentOrder.fromJson(Map<String, dynamic> json) => AdminRecentOrder(
+  factory AdminRecentOrder.fromJson(Map<String, dynamic> json) =>
+      AdminRecentOrder(
         id: _numToInt(json['id']),
         incrementId: json['incrementId'] as String? ?? '',
         status: AdminOrderStatus.fromApi(json['status'] as String?),
@@ -200,8 +231,11 @@ class AdminDashboardData {
     required this.recentOrders,
   });
 
-  factory AdminDashboardData.fromJson(Map<String, dynamic> json) => AdminDashboardData(
-        stats: AdminStats.fromJson(json['stats'] as Map<String, dynamic>? ?? const {}),
+  factory AdminDashboardData.fromJson(Map<String, dynamic> json) =>
+      AdminDashboardData(
+        stats: AdminStats.fromJson(
+          json['stats'] as Map<String, dynamic>? ?? const {},
+        ),
         recentVendors: (json['recentVendors'] as List<dynamic>? ?? const [])
             .map((e) => AdminRecentVendor.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -249,21 +283,63 @@ class AdminVendor {
   });
 
   factory AdminVendor.fromJson(Map<String, dynamic> json) => AdminVendor(
-        id: _numToInt(json['id']),
-        name: json['name'] as String? ?? '',
-        nameTe: json['nameTe'] as String?,
-        email: json['email'] as String? ?? '',
-        phone: json['phone'] as String? ?? '',
-        address: json['address'] as String?,
-        city: json['city'] as String? ?? '',
-        products: _numToInt(json['products']),
-        orders: _numToInt(json['orders']),
-        revenue: _numToDouble(json['revenue']),
-        rating: _numToDouble(json['rating']),
-        active: json['active'] as bool? ?? false,
-        sortOrder: _numToInt(json['sortOrder']),
-        joinedAt: _parseDate(json['joinedAt']),
-      );
+    id: _numToInt(json['id']),
+    name: json['name'] as String? ?? '',
+    nameTe: json['nameTe'] as String?,
+    email: json['email'] as String? ?? '',
+    phone: json['phone'] as String? ?? '',
+    address: json['address'] as String?,
+    city: json['city'] as String? ?? '',
+    products: _numToInt(json['products']),
+    orders: _numToInt(json['orders']),
+    revenue: _numToDouble(json['revenue']),
+    rating: _numToDouble(json['rating']),
+    active: json['active'] as bool? ?? false,
+    sortOrder: _numToInt(json['sortOrder']),
+    joinedAt: _parseDate(json['joinedAt']),
+  );
+}
+
+/// A per-category override of a vendor's home-page priority — backend
+/// `VendorCategorySortOrder` via
+/// `/api/v1/admin/vendors/{vendorId}/category-priority`. When a row exists
+/// for the category being browsed, it replaces (not adds to)
+/// [AdminVendor.sortOrder] for that listing only — lets Vendor A rank first
+/// in one category while Vendor B ranks first in another. See
+/// CategoryController.QueryCategoryProductsAsync on the backend.
+class AdminVendorCategorySortOrder {
+  final int id;
+  final int vendorId;
+  int categoryId;
+  String? categoryName;
+  int sortOrder;
+  bool active;
+
+  /// Null for a normal single add. Shared by every row created together via
+  /// the "scope to several categories at once" bulk-add — purely a display
+  /// grouping key (see backend `VendorCategorySortOrder.GroupId`); each row
+  /// is still fully independent once created.
+  final String? groupId;
+
+  AdminVendorCategorySortOrder({
+    required this.id,
+    required this.vendorId,
+    required this.categoryId,
+    this.categoryName,
+    required this.sortOrder,
+    required this.active,
+    this.groupId,
+  });
+
+  factory AdminVendorCategorySortOrder.fromJson(Map<String, dynamic> json) => AdminVendorCategorySortOrder(
+    id: _numToInt(json['id']),
+    vendorId: _numToInt(json['vendorId']),
+    categoryId: _numToInt(json['categoryId']),
+    categoryName: json['categoryName'] as String?,
+    sortOrder: _numToInt(json['sortOrder']),
+    active: json['isActive'] as bool? ?? true,
+    groupId: json['groupId'] as String?,
+  );
 }
 
 /// Lean vendor entry for the product form's vendor picker — just enough to
@@ -275,9 +351,15 @@ class AdminVendorOption {
   final String? nameTe;
   final bool active;
 
-  const AdminVendorOption({required this.id, required this.name, this.nameTe, required this.active});
+  const AdminVendorOption({
+    required this.id,
+    required this.name,
+    this.nameTe,
+    required this.active,
+  });
 
-  factory AdminVendorOption.fromJson(Map<String, dynamic> json) => AdminVendorOption(
+  factory AdminVendorOption.fromJson(Map<String, dynamic> json) =>
+      AdminVendorOption(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         nameTe: json['nameTe'] as String?,
@@ -302,7 +384,8 @@ class AdminVendorStats {
     required this.completedOrders,
   });
 
-  factory AdminVendorStats.fromJson(Map<String, dynamic> json) => AdminVendorStats(
+  factory AdminVendorStats.fromJson(Map<String, dynamic> json) =>
+      AdminVendorStats(
         totalProducts: _numToInt(json['totalProducts']),
         inStockProducts: _numToInt(json['inStockProducts']),
         totalOrders: _numToInt(json['totalOrders']),
@@ -331,11 +414,14 @@ class AdminRecentProduct {
     required this.inStock,
   });
 
-  factory AdminRecentProduct.fromJson(Map<String, dynamic> json) => AdminRecentProduct(
+  factory AdminRecentProduct.fromJson(Map<String, dynamic> json) =>
+      AdminRecentProduct(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         price: _numToDouble(json['price']),
-        specialPrice: json['specialPrice'] == null ? null : _numToDouble(json['specialPrice']),
+        specialPrice: json['specialPrice'] == null
+            ? null
+            : _numToDouble(json['specialPrice']),
         categoryName: json['categoryName'] as String? ?? '',
         inStock: json['inStock'] as bool? ?? false,
       );
@@ -372,7 +458,8 @@ class AdminVendorDetail {
     required this.recentOrders,
   });
 
-  factory AdminVendorDetail.fromJson(Map<String, dynamic> json) => AdminVendorDetail(
+  factory AdminVendorDetail.fromJson(Map<String, dynamic> json) =>
+      AdminVendorDetail(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         nameTe: json['nameTe'] as String?,
@@ -383,7 +470,9 @@ class AdminVendorDetail {
         rating: _numToDouble(json['rating']),
         active: json['active'] as bool? ?? false,
         joinedAt: _parseDate(json['joinedAt']),
-        stats: AdminVendorStats.fromJson(json['stats'] as Map<String, dynamic>? ?? const {}),
+        stats: AdminVendorStats.fromJson(
+          json['stats'] as Map<String, dynamic>? ?? const {},
+        ),
         recentProducts: (json['recentProducts'] as List<dynamic>? ?? const [])
             .map((e) => AdminRecentProduct.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -417,6 +506,17 @@ class AdminProduct {
   final String? descriptionTe;
   final int minQty;
   final int? maxQty;
+  // Display order among this product's own vendor's other products (see
+  // AdminVendorsController.ReorderProducts on the backend). 0 = no explicit
+  // order. Mutable so the vendor products screen can update it in place
+  // after a reorder, same convention as AdminCategory.position.
+  int vendorSortOrder;
+  // Top-level (main) category this product rolls up to — one of the ~4
+  // home-tab categories. Only populated when the vendor products list
+  // isn't scoped to one category (see AdminVendorsController.GetVendorProducts);
+  // used to render section headers on the vendor products screen.
+  final int? mainCategoryId;
+  final String? mainCategoryName;
 
   AdminProduct({
     required this.id,
@@ -442,38 +542,51 @@ class AdminProduct {
     this.descriptionTe,
     this.minQty = 1,
     this.maxQty,
+    this.vendorSortOrder = 0,
+    this.mainCategoryId,
+    this.mainCategoryName,
   });
 
   double get effectivePrice => specialPrice ?? price;
-  int get discountPercent => specialPrice != null && specialPrice! > 0 && price > 0
+  int get discountPercent =>
+      specialPrice != null && specialPrice! > 0 && price > 0
       ? ((price - specialPrice!) / price * 100).round()
       : 0;
 
   factory AdminProduct.fromJson(Map<String, dynamic> json) => AdminProduct(
-        id: _numToInt(json['id']),
-        sku: json['sku'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        price: _numToDouble(json['price']),
-        specialPrice: json['specialPrice'] == null ? null : _numToDouble(json['specialPrice']),
-        categoryName: json['categoryName'] as String? ?? '',
-        categoryId: json['categoryId'] == null ? null : _numToInt(json['categoryId']),
-        vendorName: json['vendorName'] as String? ?? '',
-        inStock: json['inStock'] as bool? ?? false,
-        stockQty: _numToInt(json['stockQty']),
-        avgRating: _numToDouble(json['avgRating']),
-        reviewsCount: _numToInt(json['reviewsCount']),
-        active: json['active'] as bool? ?? false,
-        imageId: json['imageId'] == null ? null : _numToInt(json['imageId']),
-        imageUrl: json['imageUrl'] as String?,
-        variantCount: _numToInt(json['variantCount']),
-        shortDescription: json['shortDescription'] as String?,
-        description: json['description'] as String?,
-        nameTe: json['nameTe'] as String?,
-        shortDescriptionTe: json['shortDescriptionTe'] as String?,
-        descriptionTe: json['descriptionTe'] as String?,
-        minQty: _numToInt(json['minQty']) ?? 1,
-        maxQty: json['maxQty'] == null ? null : _numToInt(json['maxQty']),
-      );
+    id: _numToInt(json['id']),
+    sku: json['sku'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    price: _numToDouble(json['price']),
+    specialPrice: json['specialPrice'] == null
+        ? null
+        : _numToDouble(json['specialPrice']),
+    categoryName: json['categoryName'] as String? ?? '',
+    categoryId: json['categoryId'] == null
+        ? null
+        : _numToInt(json['categoryId']),
+    vendorName: json['vendorName'] as String? ?? '',
+    inStock: json['inStock'] as bool? ?? false,
+    stockQty: _numToInt(json['stockQty']),
+    avgRating: _numToDouble(json['avgRating']),
+    reviewsCount: _numToInt(json['reviewsCount']),
+    active: json['active'] as bool? ?? false,
+    imageId: json['imageId'] == null ? null : _numToInt(json['imageId']),
+    imageUrl: json['imageUrl'] as String?,
+    variantCount: _numToInt(json['variantCount']),
+    shortDescription: json['shortDescription'] as String?,
+    description: json['description'] as String?,
+    nameTe: json['nameTe'] as String?,
+    shortDescriptionTe: json['shortDescriptionTe'] as String?,
+    descriptionTe: json['descriptionTe'] as String?,
+    minQty: _numToInt(json['minQty']) ?? 1,
+    maxQty: json['maxQty'] == null ? null : _numToInt(json['maxQty']),
+    vendorSortOrder: _numToInt(json['vendorSortOrder']),
+    mainCategoryId: json['mainCategoryId'] == null
+        ? null
+        : _numToInt(json['mainCategoryId']),
+    mainCategoryName: json['mainCategoryName'] as String?,
+  );
 }
 
 /// One photo in a product's gallery (backend `AdminProductImageDto`).
@@ -486,7 +599,8 @@ class AdminProductImage {
 
   const AdminProductImage({required this.id, this.url, required this.position});
 
-  factory AdminProductImage.fromJson(Map<String, dynamic> json) => AdminProductImage(
+  factory AdminProductImage.fromJson(Map<String, dynamic> json) =>
+      AdminProductImage(
         id: _numToInt(json['id']),
         url: json['url'] as String?,
         position: _numToInt(json['position']),
@@ -522,12 +636,15 @@ class AdminProductVariant {
 
   double get effectivePrice => specialPrice ?? price;
 
-  factory AdminProductVariant.fromJson(Map<String, dynamic> json) => AdminProductVariant(
+  factory AdminProductVariant.fromJson(Map<String, dynamic> json) =>
+      AdminProductVariant(
         id: _numToInt(json['id']),
         value: json['value'] as String? ?? '',
         label: json['label'] as String? ?? '',
         price: _numToDouble(json['price']),
-        specialPrice: json['specialPrice'] == null ? null : _numToDouble(json['specialPrice']),
+        specialPrice: json['specialPrice'] == null
+            ? null
+            : _numToDouble(json['specialPrice']),
         stockQty: _numToInt(json['stockQty']),
         inStock: json['inStock'] as bool? ?? false,
         active: json['active'] as bool? ?? false,
@@ -543,18 +660,24 @@ class AdminOrderItem {
   final int qtyCanceled;
   final double price;
 
-  const AdminOrderItem({this.id, required this.name, required this.qty, this.qtyCanceled = 0, required this.price});
+  const AdminOrderItem({
+    this.id,
+    required this.name,
+    required this.qty,
+    this.qtyCanceled = 0,
+    required this.price,
+  });
 
   int get remainingQty => qty - qtyCanceled;
   bool get isFullyCanceled => remainingQty <= 0;
 
   factory AdminOrderItem.fromJson(Map<String, dynamic> json) => AdminOrderItem(
-        id: json['id'] == null ? null : _numToInt(json['id']),
-        name: json['name'] as String? ?? '',
-        qty: _numToInt(json['qty']),
-        qtyCanceled: _numToInt(json['qtyCanceled']),
-        price: _numToDouble(json['price']),
-      );
+    id: json['id'] == null ? null : _numToInt(json['id']),
+    name: json['name'] as String? ?? '',
+    qty: _numToInt(json['qty']),
+    qtyCanceled: _numToInt(json['qtyCanceled']),
+    price: _numToDouble(json['price']),
+  );
 }
 
 class AdminOrder {
@@ -633,50 +756,52 @@ class AdminOrder {
 
   /// From the list endpoints (`OrderListDto`) — no `items`.
   factory AdminOrder.fromListJson(Map<String, dynamic> json) => AdminOrder(
-        id: _numToInt(json['id']),
-        incrementId: json['incrementId'] as String? ?? '',
-        placedAt: _parseDate(json['placedAt']),
-        status: AdminOrderStatus.fromApi(json['status'] as String?),
-        grandTotal: _numToDouble(json['grandTotal']),
-        itemsCount: _numToInt(json['itemsCount']),
-        customerName: json['customerName'] as String? ?? '',
-        customerPhone: json['customerPhone'] as String? ?? '',
-        vendorName: json['vendorName'] as String? ?? '',
-        paymentMethod: json['paymentMethod'] as String? ?? '',
-        isCod: json['isCod'] as bool? ?? false,
-        deliveryAddress: json['deliveryAddress'] as String? ?? '',
-        items: const [],
-      );
+    id: _numToInt(json['id']),
+    incrementId: json['incrementId'] as String? ?? '',
+    placedAt: _parseDate(json['placedAt']),
+    status: AdminOrderStatus.fromApi(json['status'] as String?),
+    grandTotal: _numToDouble(json['grandTotal']),
+    itemsCount: _numToInt(json['itemsCount']),
+    customerName: json['customerName'] as String? ?? '',
+    customerPhone: json['customerPhone'] as String? ?? '',
+    vendorName: json['vendorName'] as String? ?? '',
+    paymentMethod: json['paymentMethod'] as String? ?? '',
+    isCod: json['isCod'] as bool? ?? false,
+    deliveryAddress: json['deliveryAddress'] as String? ?? '',
+    items: const [],
+  );
 
   /// From the detail endpoint (`OrderDetailDto`) — has `items`, no
   /// `customerPhone`/`deliveryAddress` gaps (all present).
   factory AdminOrder.fromDetailJson(Map<String, dynamic> json) => AdminOrder(
-        id: _numToInt(json['id']),
-        incrementId: json['incrementId'] as String? ?? '',
-        placedAt: _parseDate(json['placedAt']),
-        status: AdminOrderStatus.fromApi(json['status'] as String?),
-        grandTotal: _numToDouble(json['grandTotal']),
-        itemsCount: _numToInt(json['itemsCount']),
-        customerName: json['customerName'] as String? ?? '',
-        customerPhone: json['customerPhone'] as String? ?? '',
-        vendorName: json['vendorName'] as String? ?? '',
-        paymentMethod: json['paymentMethod'] as String? ?? '',
-        isCod: json['isCod'] as bool? ?? false,
-        deliveredAt: json['deliveredAt'] == null ? null : _parseDate(json['deliveredAt']),
-        refundWindowDays: (json['refundWindowDays'] as num?)?.toInt(),
-        deliveryAddress: json['deliveryAddress'] as String? ?? '',
-        subTotal: _numToDouble(json['subTotal']),
-        taxAmount: _numToDouble(json['taxAmount']),
-        shippingAmount: _numToDouble(json['shippingAmount']),
-        discountAmount: _numToDouble(json['discountAmount']),
-        extraChargesTotal: _numToDouble(json['extraChargesTotal']),
-        extraCharges: (json['extraCharges'] as List<dynamic>? ?? const [])
-            .map((e) => AdminOrderExtraCharge.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        items: (json['items'] as List<dynamic>? ?? const [])
-            .map((e) => AdminOrderItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
+    id: _numToInt(json['id']),
+    incrementId: json['incrementId'] as String? ?? '',
+    placedAt: _parseDate(json['placedAt']),
+    status: AdminOrderStatus.fromApi(json['status'] as String?),
+    grandTotal: _numToDouble(json['grandTotal']),
+    itemsCount: _numToInt(json['itemsCount']),
+    customerName: json['customerName'] as String? ?? '',
+    customerPhone: json['customerPhone'] as String? ?? '',
+    vendorName: json['vendorName'] as String? ?? '',
+    paymentMethod: json['paymentMethod'] as String? ?? '',
+    isCod: json['isCod'] as bool? ?? false,
+    deliveredAt: json['deliveredAt'] == null
+        ? null
+        : _parseDate(json['deliveredAt']),
+    refundWindowDays: (json['refundWindowDays'] as num?)?.toInt(),
+    deliveryAddress: json['deliveryAddress'] as String? ?? '',
+    subTotal: _numToDouble(json['subTotal']),
+    taxAmount: _numToDouble(json['taxAmount']),
+    shippingAmount: _numToDouble(json['shippingAmount']),
+    discountAmount: _numToDouble(json['discountAmount']),
+    extraChargesTotal: _numToDouble(json['extraChargesTotal']),
+    extraCharges: (json['extraCharges'] as List<dynamic>? ?? const [])
+        .map((e) => AdminOrderExtraCharge.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    items: (json['items'] as List<dynamic>? ?? const [])
+        .map((e) => AdminOrderItem.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 /// One itemized extra-charge line applied to the order at placement time —
@@ -696,7 +821,8 @@ class AdminOrderExtraCharge {
     required this.amount,
   });
 
-  factory AdminOrderExtraCharge.fromJson(Map<String, dynamic> json) => AdminOrderExtraCharge(
+  factory AdminOrderExtraCharge.fromJson(Map<String, dynamic> json) =>
+      AdminOrderExtraCharge(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         chargeType: json['chargeType'] as String? ?? 'fixed',
@@ -727,14 +853,17 @@ class AdminRefundItem {
     this.orderItemId,
   });
 
-  factory AdminRefundItem.fromJson(Map<String, dynamic> json) => AdminRefundItem(
+  factory AdminRefundItem.fromJson(Map<String, dynamic> json) =>
+      AdminRefundItem(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         sku: json['sku'] as String?,
         qty: _numToInt(json['qty']),
         price: _numToDouble(json['price']),
         total: _numToDouble(json['total']),
-        orderItemId: json['order_item_id'] == null ? null : _numToInt(json['order_item_id']),
+        orderItemId: json['order_item_id'] == null
+            ? null
+            : _numToInt(json['order_item_id']),
       );
 }
 
@@ -777,28 +906,29 @@ class AdminRefund {
   });
 
   bool get isPending => state == 'pending';
+
   /// Admin approved the claim but hasn't confirmed sending the money yet —
   /// see `mark-paid` on the API side.
   bool get isApprovedAwaitingPayment => state == 'approved';
 
   factory AdminRefund.fromJson(Map<String, dynamic> json) => AdminRefund(
-        id: _numToInt(json['id']),
-        orderId: _numToInt(json['order_id']),
-        state: json['state'] as String? ?? 'pending',
-        grandTotal: _numToDouble(json['grand_total']),
-        subTotal: _numToDouble(json['sub_total']),
-        reason: json['reason'] as String?,
-        rejectionReason: json['rejection_reason'] as String?,
-        orderIncrementId: json['order_increment_id'] as String?,
-        orderStatus: json['order_status'] as String?,
-        customerName: json['customer_name'] as String?,
-        customerEmail: json['customer_email'] as String?,
-        items: (json['items'] as List<dynamic>? ?? const [])
-            .map((e) => AdminRefundItem.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        createdAt: _parseDate(json['created_at']),
-        updatedAt: _parseDate(json['updated_at']),
-      );
+    id: _numToInt(json['id']),
+    orderId: _numToInt(json['order_id']),
+    state: json['state'] as String? ?? 'pending',
+    grandTotal: _numToDouble(json['grand_total']),
+    subTotal: _numToDouble(json['sub_total']),
+    reason: json['reason'] as String?,
+    rejectionReason: json['rejection_reason'] as String?,
+    orderIncrementId: json['order_increment_id'] as String?,
+    orderStatus: json['order_status'] as String?,
+    customerName: json['customer_name'] as String?,
+    customerEmail: json['customer_email'] as String?,
+    items: (json['items'] as List<dynamic>? ?? const [])
+        .map((e) => AdminRefundItem.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    createdAt: _parseDate(json['created_at']),
+    updatedAt: _parseDate(json['updated_at']),
+  );
 }
 
 class AdminCustomer {
@@ -825,16 +955,16 @@ class AdminCustomer {
   });
 
   factory AdminCustomer.fromJson(Map<String, dynamic> json) => AdminCustomer(
-        id: _numToInt(json['id']),
-        name: json['name'] as String? ?? '',
-        email: json['email'] as String? ?? '',
-        phone: json['phone'] as String? ?? '',
-        city: json['city'] as String? ?? '',
-        orders: _numToInt(json['orders']),
-        totalSpent: _numToDouble(json['totalSpent']),
-        joinedAt: _parseDate(json['joinedAt']),
-        active: json['active'] as bool? ?? false,
-      );
+    id: _numToInt(json['id']),
+    name: json['name'] as String? ?? '',
+    email: json['email'] as String? ?? '',
+    phone: json['phone'] as String? ?? '',
+    city: json['city'] as String? ?? '',
+    orders: _numToInt(json['orders']),
+    totalSpent: _numToDouble(json['totalSpent']),
+    joinedAt: _parseDate(json['joinedAt']),
+    active: json['active'] as bool? ?? false,
+  );
 }
 
 /// Global admin transaction row (backend `TransactionDto` —
@@ -861,7 +991,8 @@ class AdminTransaction {
     required this.paymentMethod,
   });
 
-  factory AdminTransaction.fromJson(Map<String, dynamic> json) => AdminTransaction(
+  factory AdminTransaction.fromJson(Map<String, dynamic> json) =>
+      AdminTransaction(
         id: _numToInt(json['id']),
         orderId: json['orderId'] as String? ?? '',
         vendorName: json['vendorName'] as String? ?? '',
@@ -900,7 +1031,8 @@ class AdminVendorTransaction {
 
   bool get isCredit => type == 'credit';
 
-  factory AdminVendorTransaction.fromJson(Map<String, dynamic> json) => AdminVendorTransaction(
+  factory AdminVendorTransaction.fromJson(Map<String, dynamic> json) =>
+      AdminVendorTransaction(
         id: _numToInt(json['id']),
         orderId: json['orderId'] as String? ?? '',
         date: _parseDate(json['date']),
@@ -923,9 +1055,14 @@ class AdminVendorTransactionSummary {
     required this.totalRefunds,
   });
 
-  static const zero = AdminVendorTransactionSummary(totalSettled: 0, totalPending: 0, totalRefunds: 0);
+  static const zero = AdminVendorTransactionSummary(
+    totalSettled: 0,
+    totalPending: 0,
+    totalRefunds: 0,
+  );
 
-  factory AdminVendorTransactionSummary.fromJson(Map<String, dynamic> json) => AdminVendorTransactionSummary(
+  factory AdminVendorTransactionSummary.fromJson(Map<String, dynamic> json) =>
+      AdminVendorTransactionSummary(
         totalSettled: _numToDouble(json['totalSettled']),
         totalPending: _numToDouble(json['totalPending']),
         totalRefunds: _numToDouble(json['totalRefunds']),
@@ -943,9 +1080,14 @@ class AdminTransactionSummary {
     required this.totalRefunded,
   });
 
-  static const zero = AdminTransactionSummary(totalSettled: 0, totalPending: 0, totalRefunded: 0);
+  static const zero = AdminTransactionSummary(
+    totalSettled: 0,
+    totalPending: 0,
+    totalRefunded: 0,
+  );
 
-  factory AdminTransactionSummary.fromJson(Map<String, dynamic> json) => AdminTransactionSummary(
+  factory AdminTransactionSummary.fromJson(Map<String, dynamic> json) =>
+      AdminTransactionSummary(
         totalSettled: _numToDouble(json['totalSettled']),
         totalPending: _numToDouble(json['totalPending']),
         totalRefunded: _numToDouble(json['totalRefunded']),
@@ -955,13 +1097,63 @@ class AdminTransactionSummary {
 /// Homepage promotional banner (backend `ScrapedBanner` via
 /// `/api/v1/admin/banners`). `siteKey` is one of foodstore/buildstore/store/services
 /// — the four top-level store home screens each carousel appears on.
+/// What tapping a banner does — mirrors `BannerLinkType` on the customer app
+/// side (lib/data/models/banner_model.dart) and `AdminBannerController`'s
+/// `ValidLinkTypes` on the API side.
+enum AdminBannerLinkType {
+  none,
+  url,
+  category,
+  product,
+  vendor;
+
+  String get apiValue => name;
+
+  String get label {
+    switch (this) {
+      case AdminBannerLinkType.none:
+        return 'None';
+      case AdminBannerLinkType.url:
+        return 'URL';
+      case AdminBannerLinkType.category:
+        return 'Category';
+      case AdminBannerLinkType.product:
+        return 'Product';
+      case AdminBannerLinkType.vendor:
+        return 'Vendor';
+    }
+  }
+
+  static AdminBannerLinkType fromApi(String? raw) {
+    switch ((raw ?? '').toLowerCase()) {
+      case 'url':
+        return AdminBannerLinkType.url;
+      case 'category':
+        return AdminBannerLinkType.category;
+      case 'product':
+        return AdminBannerLinkType.product;
+      case 'vendor':
+        return AdminBannerLinkType.vendor;
+      default:
+        return AdminBannerLinkType.none;
+    }
+  }
+}
+
 class AdminBanner {
   final int id;
   String siteKey;
   String? imageUrl;
   String? title;
   String? subtitle;
+  AdminBannerLinkType linkType;
   String? linkUrl;
+  int? categoryId;
+  String? categoryName;
+  int? productId;
+  String? productName;
+  int? vendorId;
+  String? vendorName;
   int sortOrder;
 
   AdminBanner({
@@ -970,19 +1162,35 @@ class AdminBanner {
     this.imageUrl,
     this.title,
     this.subtitle,
+    this.linkType = AdminBannerLinkType.none,
     this.linkUrl,
+    this.categoryId,
+    this.categoryName,
+    this.productId,
+    this.productName,
+    this.vendorId,
+    this.vendorName,
     required this.sortOrder,
   });
 
   factory AdminBanner.fromJson(Map<String, dynamic> json) => AdminBanner(
-        id: _numToInt(json['id']),
-        siteKey: json['siteKey'] as String? ?? '',
-        imageUrl: json['imageUrl'] as String?,
-        title: json['title'] as String?,
-        subtitle: json['subtitle'] as String?,
-        linkUrl: json['linkUrl'] as String?,
-        sortOrder: _numToInt(json['sortOrder']),
-      );
+    id: _numToInt(json['id']),
+    siteKey: json['siteKey'] as String? ?? '',
+    imageUrl: json['imageUrl'] as String?,
+    title: json['title'] as String?,
+    subtitle: json['subtitle'] as String?,
+    linkType: AdminBannerLinkType.fromApi(json['linkType'] as String?),
+    linkUrl: json['linkUrl'] as String?,
+    categoryId: json['categoryId'] == null
+        ? null
+        : _numToInt(json['categoryId']),
+    categoryName: json['categoryName'] as String?,
+    productId: json['productId'] == null ? null : _numToInt(json['productId']),
+    productName: json['productName'] as String?,
+    vendorId: json['vendorId'] == null ? null : _numToInt(json['vendorId']),
+    vendorName: json['vendorName'] as String?,
+    sortOrder: _numToInt(json['sortOrder']),
+  );
 }
 
 const Map<String, String> kBannerSiteKeys = {
@@ -1012,7 +1220,8 @@ class AdminServiceablePincode {
     required this.active,
   });
 
-  factory AdminServiceablePincode.fromJson(Map<String, dynamic> json) => AdminServiceablePincode(
+  factory AdminServiceablePincode.fromJson(Map<String, dynamic> json) =>
+      AdminServiceablePincode(
         id: _numToInt(json['id']),
         pincode: json['pincode'] as String? ?? '',
         town: json['town'] as String? ?? '',
@@ -1045,6 +1254,16 @@ class AdminExtraCharge {
   /// fully independent once created.
   final String? groupId;
 
+  /// Null = no lower bound. Set = this charge only applies when the cart
+  /// subtotal is at least this amount (e.g. a surcharge that only kicks in
+  /// above ₹1000). See [maxCartValue] for the opposite bound; the two can
+  /// be combined to scope a charge to a value range.
+  double? minCartValue;
+
+  /// Null = no upper bound. Set = this charge only applies when the cart
+  /// subtotal is at most this amount (e.g. a small-order fee below ₹1000).
+  double? maxCartValue;
+
   AdminExtraCharge({
     required this.id,
     required this.name,
@@ -1055,21 +1274,48 @@ class AdminExtraCharge {
     this.categoryId,
     this.categoryName,
     this.groupId,
+    this.minCartValue,
+    this.maxCartValue,
   });
 
   bool get isPercentage => chargeType == 'percentage';
   bool get isCategoryScoped => categoryId != null;
+  bool get hasCartValueRange => minCartValue != null || maxCartValue != null;
 
-  factory AdminExtraCharge.fromJson(Map<String, dynamic> json) => AdminExtraCharge(
+  /// Human-readable summary of the threshold, e.g. "Above ₹1000",
+  /// "Below ₹500", or "₹500 – ₹1000". Null when unbounded.
+  String? get cartValueRangeLabel {
+    String fmt(double v) =>
+        v == v.truncateToDouble() ? v.toStringAsFixed(0) : v.toString();
+    if (minCartValue != null && maxCartValue != null) {
+      return 'Cart ₹${fmt(minCartValue!)} – ₹${fmt(maxCartValue!)}';
+    } else if (minCartValue != null) {
+      return 'Cart above ₹${fmt(minCartValue!)}';
+    } else if (maxCartValue != null) {
+      return 'Cart below ₹${fmt(maxCartValue!)}';
+    }
+    return null;
+  }
+
+  factory AdminExtraCharge.fromJson(Map<String, dynamic> json) =>
+      AdminExtraCharge(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         chargeType: json['chargeType'] as String? ?? 'fixed',
         amount: _numToDouble(json['amount']),
         sortOrder: _numToInt(json['sortOrder']),
         active: json['isActive'] as bool? ?? true,
-        categoryId: json['categoryId'] == null ? null : _numToInt(json['categoryId']),
+        categoryId: json['categoryId'] == null
+            ? null
+            : _numToInt(json['categoryId']),
         categoryName: json['categoryName'] as String?,
         groupId: json['groupId'] as String?,
+        minCartValue: json['minCartValue'] == null
+            ? null
+            : _numToDouble(json['minCartValue']),
+        maxCartValue: json['maxCartValue'] == null
+            ? null
+            : _numToDouble(json['maxCartValue']),
       );
 }
 
@@ -1101,7 +1347,8 @@ class AdminDeliveryTypeCategoryPrice {
     this.groupId,
   });
 
-  factory AdminDeliveryTypeCategoryPrice.fromJson(Map<String, dynamic> json) => AdminDeliveryTypeCategoryPrice(
+  factory AdminDeliveryTypeCategoryPrice.fromJson(Map<String, dynamic> json) =>
+      AdminDeliveryTypeCategoryPrice(
         id: _numToInt(json['id']),
         deliveryTypeId: _numToInt(json['deliveryTypeId']),
         categoryId: _numToInt(json['categoryId']),
@@ -1142,7 +1389,8 @@ class AdminDeliveryType {
 
   bool get hasCategoryPrices => categoryPrices.isNotEmpty;
 
-  factory AdminDeliveryType.fromJson(Map<String, dynamic> json) => AdminDeliveryType(
+  factory AdminDeliveryType.fromJson(Map<String, dynamic> json) =>
+      AdminDeliveryType(
         id: _numToInt(json['id']),
         code: json['code'] as String? ?? '',
         name: json['name'] as String? ?? '',
@@ -1152,8 +1400,202 @@ class AdminDeliveryType {
         sortOrder: _numToInt(json['sortOrder']),
         active: json['isActive'] as bool? ?? true,
         categoryPrices: (json['categoryPrices'] as List<dynamic>? ?? const [])
-            .map((e) => AdminDeliveryTypeCategoryPrice.fromJson(e as Map<String, dynamic>))
+            .map(
+              (e) => AdminDeliveryTypeCategoryPrice.fromJson(
+                e as Map<String, dynamic>,
+              ),
+            )
             .toList(),
+      );
+}
+
+/// A delivery time-of-day window (e.g. "9 AM - 12 PM") owned by one
+/// PreorderRule — backend `PreorderSlot` via
+/// `/api/v1/admin/preorder/rules/{ruleId}/slots`.
+class AdminPreorderSlot {
+  final int id;
+  final int preorderRuleId;
+  String label;
+  String startTime; // "HH:mm"
+  String endTime;
+  int sortOrder;
+  bool active;
+
+  AdminPreorderSlot({
+    required this.id,
+    required this.preorderRuleId,
+    required this.label,
+    required this.startTime,
+    required this.endTime,
+    required this.sortOrder,
+    required this.active,
+  });
+
+  factory AdminPreorderSlot.fromJson(Map<String, dynamic> json) =>
+      AdminPreorderSlot(
+        id: _numToInt(json['id']),
+        preorderRuleId: _numToInt(json['preorderRuleId']),
+        label: json['label'] as String? ?? '',
+        startTime: json['startTime'] as String? ?? '',
+        endTime: json['endTime'] as String? ?? '',
+        sortOrder: _numToInt(json['sortOrder']),
+        active: json['isActive'] as bool? ?? true,
+      );
+}
+
+/// One category narrowing filter within a vendor-scoped preorder rule —
+/// backend `vendorCategoryFilters` entry. Only ever populated when the
+/// owning rule's scopeType is "vendor"; empty means the rule applies to the
+/// vendor's whole catalog rather than being narrowed to specific categories.
+class AdminPreorderCategoryFilter {
+  final int categoryId;
+  final String? categoryName;
+  const AdminPreorderCategoryFilter({
+    required this.categoryId,
+    this.categoryName,
+  });
+
+  factory AdminPreorderCategoryFilter.fromJson(Map<String, dynamic> json) =>
+      AdminPreorderCategoryFilter(
+        categoryId: _numToInt(json['categoryId']),
+        categoryName: json['categoryName'] as String?,
+      );
+}
+
+/// One product narrowing filter within a vendor-scoped preorder rule —
+/// backend `vendorProductFilters` entry. Only ever populated when the
+/// owning rule's scopeType is "vendor"; empty means the rule applies to the
+/// vendor's whole catalog rather than being narrowed to specific products.
+class AdminPreorderProductFilter {
+  final int productId;
+  final String? productName;
+  const AdminPreorderProductFilter({required this.productId, this.productName});
+
+  factory AdminPreorderProductFilter.fromJson(Map<String, dynamic> json) =>
+      AdminPreorderProductFilter(
+        productId: _numToInt(json['productId']),
+        productName: json['productName'] as String?,
+      );
+}
+
+/// Marks a product/vendor/category/location (or the whole catalog) as under
+/// preorder — backend `PreorderRule` via `/api/v1/admin/preorder/rules`.
+/// When more than one rule could apply to the same product, the most
+/// specific scope wins: Product > Vendor > Category > Location > Global —
+/// see PreorderService.ResolveAsync on the API side.
+class AdminPreorderRule {
+  final int id;
+  String scopeType; // "global" | "location" | "category" | "vendor" | "product"
+  int? productId;
+  String? productName;
+  int? vendorId;
+  String? vendorName;
+  int? categoryId;
+  String? categoryName;
+  String? pincode;
+  String? town;
+  bool active;
+  int? windowDays;
+  int? minLeadHours;
+  String? note;
+  List<AdminPreorderSlot> slots;
+
+  /// Null for a normal single rule. Shared by every rule created together
+  /// via a "scope to several products/categories at once" bulk-add — purely
+  /// a display grouping key (same convention as
+  /// [AdminDeliveryTypeCategoryPrice.groupId]); each rule is still fully
+  /// independent once created.
+  final String? groupId;
+
+  /// Optional narrowing filters, valid only when [scopeType] == "vendor" —
+  /// empty/omitted means the rule applies to the vendor's whole catalog
+  /// (today's behavior). Never populated for any other scope.
+  List<AdminPreorderCategoryFilter> vendorCategoryFilters;
+  List<AdminPreorderProductFilter> vendorProductFilters;
+
+  AdminPreorderRule({
+    required this.id,
+    required this.scopeType,
+    this.productId,
+    this.productName,
+    this.vendorId,
+    this.vendorName,
+    this.categoryId,
+    this.categoryName,
+    this.pincode,
+    this.town,
+    required this.active,
+    this.windowDays,
+    this.minLeadHours,
+    this.note,
+    this.slots = const [],
+    this.groupId,
+    this.vendorCategoryFilters = const [],
+    this.vendorProductFilters = const [],
+  });
+
+  bool get hasSlots => slots.isNotEmpty;
+
+  /// Human-readable label for whatever this rule targets, for list rows.
+  String get targetLabel {
+    switch (scopeType) {
+      case 'product':
+        return productName ?? 'Product #$productId';
+      case 'vendor':
+        return vendorName ?? 'Vendor #$vendorId';
+      case 'category':
+        return categoryName ?? 'Category #$categoryId';
+      case 'location':
+        return town != null ? '$town ($pincode)' : (pincode ?? '');
+      default:
+        return 'Entire catalog';
+    }
+  }
+
+  factory AdminPreorderRule.fromJson(Map<String, dynamic> json) =>
+      AdminPreorderRule(
+        id: _numToInt(json['id']),
+        scopeType: json['scopeType'] as String? ?? 'global',
+        productId: json['productId'] == null
+            ? null
+            : _numToInt(json['productId']),
+        productName: json['productName'] as String?,
+        vendorId: json['vendorId'] == null ? null : _numToInt(json['vendorId']),
+        vendorName: json['vendorName'] as String?,
+        categoryId: json['categoryId'] == null
+            ? null
+            : _numToInt(json['categoryId']),
+        categoryName: json['categoryName'] as String?,
+        pincode: json['pincode'] as String?,
+        town: json['town'] as String?,
+        active: json['isActive'] as bool? ?? true,
+        windowDays: json['windowDays'] == null
+            ? null
+            : _numToInt(json['windowDays']),
+        minLeadHours: json['minLeadHours'] == null
+            ? null
+            : _numToInt(json['minLeadHours']),
+        note: json['note'] as String?,
+        slots: (json['slots'] as List<dynamic>? ?? const [])
+            .map((e) => AdminPreorderSlot.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        groupId: json['groupId'] as String?,
+        vendorCategoryFilters:
+            (json['vendorCategoryFilters'] as List<dynamic>? ?? const [])
+                .map(
+                  (e) => AdminPreorderCategoryFilter.fromJson(
+                    e as Map<String, dynamic>,
+                  ),
+                )
+                .toList(),
+        vendorProductFilters:
+            (json['vendorProductFilters'] as List<dynamic>? ?? const [])
+                .map(
+                  (e) => AdminPreorderProductFilter.fromJson(
+                    e as Map<String, dynamic>,
+                  ),
+                )
+                .toList(),
       );
 }
 
@@ -1194,38 +1636,38 @@ class AdminCategory {
   });
 
   AdminCategory copyWith({bool? active}) => AdminCategory(
-        id: id,
-        name: name,
-        slug: slug,
-        description: description,
-        active: active ?? this.active,
-        vendorCount: vendorCount,
-        productCount: productCount,
-        parentId: parentId,
-        parentName: parentName,
-        logoUrl: logoUrl,
-        bannerUrl: bannerUrl,
-        nameTe: nameTe,
-        descriptionTe: descriptionTe,
-        position: position,
-      );
+    id: id,
+    name: name,
+    slug: slug,
+    description: description,
+    active: active ?? this.active,
+    vendorCount: vendorCount,
+    productCount: productCount,
+    parentId: parentId,
+    parentName: parentName,
+    logoUrl: logoUrl,
+    bannerUrl: bannerUrl,
+    nameTe: nameTe,
+    descriptionTe: descriptionTe,
+    position: position,
+  );
 
   factory AdminCategory.fromJson(Map<String, dynamic> json) => AdminCategory(
-        id: _numToInt(json['id']),
-        name: json['name'] as String? ?? '',
-        slug: json['slug'] as String? ?? '',
-        description: json['description'] as String?,
-        active: json['active'] as bool? ?? false,
-        vendorCount: _numToInt(json['vendorCount']),
-        productCount: _numToInt(json['productCount']),
-        parentId: json['parentId'] == null ? null : _numToInt(json['parentId']),
-        parentName: json['parentName'] as String?,
-        logoUrl: json['logoUrl'] as String?,
-        bannerUrl: json['bannerUrl'] as String?,
-        nameTe: json['nameTe'] as String?,
-        descriptionTe: json['descriptionTe'] as String?,
-        position: _numToInt(json['position']),
-      );
+    id: _numToInt(json['id']),
+    name: json['name'] as String? ?? '',
+    slug: json['slug'] as String? ?? '',
+    description: json['description'] as String?,
+    active: json['active'] as bool? ?? false,
+    vendorCount: _numToInt(json['vendorCount']),
+    productCount: _numToInt(json['productCount']),
+    parentId: json['parentId'] == null ? null : _numToInt(json['parentId']),
+    parentName: json['parentName'] as String?,
+    logoUrl: json['logoUrl'] as String?,
+    bannerUrl: json['bannerUrl'] as String?,
+    nameTe: json['nameTe'] as String?,
+    descriptionTe: json['descriptionTe'] as String?,
+    position: _numToInt(json['position']),
+  );
 }
 
 // ─── RBAC (Roles & Permissions) ─────────────────────────────────────────
@@ -1252,14 +1694,14 @@ class AdminRole {
   });
 
   factory AdminRole.fromJson(Map<String, dynamic> json) => AdminRole(
-        id: _numToInt(json['id']),
-        name: json['name'] as String? ?? '',
-        slug: json['slug'] as String? ?? '',
-        description: json['description'] as String?,
-        isSystem: json['isSystem'] as bool? ?? false,
-        isActive: json['isActive'] as bool? ?? true,
-        adminUserCount: _numToInt(json['adminUserCount']),
-      );
+    id: _numToInt(json['id']),
+    name: json['name'] as String? ?? '',
+    slug: json['slug'] as String? ?? '',
+    description: json['description'] as String?,
+    isSystem: json['isSystem'] as bool? ?? false,
+    isActive: json['isActive'] as bool? ?? true,
+    adminUserCount: _numToInt(json['adminUserCount']),
+  );
 }
 
 /// One entry in the master feature catalog (backend `PermissionDto`) —
@@ -1269,9 +1711,14 @@ class AdminPermission {
   final String label;
   final String section;
 
-  const AdminPermission({required this.featureKey, required this.label, required this.section});
+  const AdminPermission({
+    required this.featureKey,
+    required this.label,
+    required this.section,
+  });
 
-  factory AdminPermission.fromJson(Map<String, dynamic> json) => AdminPermission(
+  factory AdminPermission.fromJson(Map<String, dynamic> json) =>
+      AdminPermission(
         featureKey: json['featureKey'] as String? ?? '',
         label: json['label'] as String? ?? '',
         section: json['section'] as String? ?? '',
@@ -1295,7 +1742,8 @@ class AdminPermissionGrant {
     required this.canWrite,
   });
 
-  factory AdminPermissionGrant.fromJson(Map<String, dynamic> json) => AdminPermissionGrant(
+  factory AdminPermissionGrant.fromJson(Map<String, dynamic> json) =>
+      AdminPermissionGrant(
         featureKey: json['featureKey'] as String? ?? '',
         label: json['label'] as String? ?? '',
         section: json['section'] as String? ?? '',
@@ -1304,10 +1752,10 @@ class AdminPermissionGrant {
       );
 
   Map<String, dynamic> toJson() => {
-        'featureKey': featureKey,
-        'canRead': canRead,
-        'canWrite': canWrite,
-      };
+    'featureKey': featureKey,
+    'canRead': canRead,
+    'canWrite': canWrite,
+  };
 }
 
 /// Full role detail including its complete permission matrix (backend
@@ -1331,7 +1779,8 @@ class AdminRoleDetail {
     required this.permissions,
   });
 
-  factory AdminRoleDetail.fromJson(Map<String, dynamic> json) => AdminRoleDetail(
+  factory AdminRoleDetail.fromJson(Map<String, dynamic> json) =>
+      AdminRoleDetail(
         id: _numToInt(json['id']),
         name: json['name'] as String? ?? '',
         slug: json['slug'] as String? ?? '',
@@ -1339,7 +1788,9 @@ class AdminRoleDetail {
         isSystem: json['isSystem'] as bool? ?? false,
         isActive: json['isActive'] as bool? ?? true,
         permissions: (json['permissions'] as List<dynamic>? ?? const [])
-            .map((e) => AdminPermissionGrant.fromJson(e as Map<String, dynamic>))
+            .map(
+              (e) => AdminPermissionGrant.fromJson(e as Map<String, dynamic>),
+            )
             .toList(),
       );
 }
@@ -1367,12 +1818,12 @@ class AdminUser {
   });
 
   factory AdminUser.fromJson(Map<String, dynamic> json) => AdminUser(
-        customerId: _numToInt(json['customerId']),
-        name: json['name'] as String? ?? '',
-        email: json['email'] as String? ?? '',
-        phone: json['phone'] as String? ?? '',
-        roleId: _numToInt(json['roleId']),
-        roleName: json['roleName'] as String? ?? '',
-        roleSlug: json['roleSlug'] as String? ?? '',
-      );
+    customerId: _numToInt(json['customerId']),
+    name: json['name'] as String? ?? '',
+    email: json['email'] as String? ?? '',
+    phone: json['phone'] as String? ?? '',
+    roleId: _numToInt(json['roleId']),
+    roleName: json['roleName'] as String? ?? '',
+    roleSlug: json['roleSlug'] as String? ?? '',
+  );
 }

@@ -44,7 +44,16 @@ class DeepLinkService {
     _sub = null;
   }
 
+  // Domains accepted as product deep links, in addition to the app's own
+  // digitaldarsi:// scheme. digital-darsi-prod.web.app is the Firebase
+  // Hosting URL; digitaldarsi.com is the real storefront domain (see
+  // ApiConfig._prodStoreFrontUrl) — links shared from the actual website
+  // use this one, not the Firebase URL, so both must be accepted or those
+  // links silently fall back to opening a browser instead of the app.
+  static const _productLinkHosts = {'digital-darsi-prod.web.app', 'digitaldarsi.com'};
+
   // digitaldarsi://product/{urlKey}
+  // https://digitaldarsi.com/product/{urlKey}
   // https://digital-darsi-prod.web.app/product/{urlKey}
   String? _extractUrlKey(Uri uri) {
     if (uri.scheme == 'digitaldarsi' && uri.host == 'product') {
@@ -52,7 +61,7 @@ class DeepLinkService {
       if (segments.isNotEmpty) return segments.first;
     }
     if (uri.scheme == 'https' &&
-        uri.host == 'digital-darsi-prod.web.app' &&
+        _productLinkHosts.contains(uri.host) &&
         uri.pathSegments.length >= 2 &&
         uri.pathSegments[0] == 'product') {
       return uri.pathSegments[1];

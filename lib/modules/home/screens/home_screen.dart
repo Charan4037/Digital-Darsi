@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../main.dart' show appRouteObserver;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
 import '../../../data/home_refresh_signal.dart';
@@ -14,7 +15,9 @@ import '../../../data/models/banner_model.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/product_model.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/core/state_views.dart';
+import '../../../utils/core/variant_quantity.dart';
 import '../../../utils/locale/locale_service.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../../utils/constants/string_constants.dart';
@@ -33,6 +36,7 @@ import 'category_products_screen.dart';
 import 'product_details_screen.dart';
 import 'search_screen.dart';
 import 'variant_picker_sheet.dart';
+import 'vendor_store_screen.dart';
 import 'flipkart_category_icon.dart';
 
 // ════════════════════════════════════════════════════════════════
@@ -131,7 +135,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         if (orderId != null && await AuthStorage.instance.getIsAdmin()) {
           if (!mounted) return;
           Navigator.of(context, rootNavigator: true).push(
-            MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: orderId)),
+            MaterialPageRoute(
+              builder: (_) => AdminOrderDetailScreen(orderId: orderId),
+            ),
           );
           return;
         }
@@ -144,7 +150,9 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
           if (order != null) {
             if (!mounted) return;
             Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)),
+              MaterialPageRoute(
+                builder: (_) => OrderDetailScreen(order: order),
+              ),
             );
             return;
           }
@@ -156,9 +164,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
 
   void _openNotifications() {
     if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-    );
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
   }
 
   // Called when a root-navigator route (cart / checkout / order-success) is
@@ -183,9 +192,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   void _openProductFromDeepLink(String urlKey) {
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => ProductDetailsScreen(urlKey: urlKey),
-      ),
+      MaterialPageRoute(builder: (_) => ProductDetailsScreen(urlKey: urlKey)),
     );
   }
 
@@ -195,9 +202,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
     if (index == 2) {
       // Cart: load fresh data then push as a full-screen route outside the shell.
       context.read<CartBloc>().add(const CartLoadRequested());
-      Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute(builder: (_) => const CartScreen()),
-      );
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).push(MaterialPageRoute(builder: (_) => const CartScreen()));
       return;
     }
     final stackIdx = _navToStack(index);
@@ -218,7 +226,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final clampedScaler = media.textScaler.clamp(minScaleFactor: 0.8, maxScaleFactor: 1.15);
+    final clampedScaler = media.textScaler.clamp(
+      minScaleFactor: 0.8,
+      maxScaleFactor: 1.15,
+    );
 
     return PopScope(
       // The system back button pops the active tab's navigator first; only
@@ -237,97 +248,107 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       child: Scaffold(
         backgroundColor: kPageBg,
         body: MediaQuery(
+          // Strip the bottom inset here to mirror what Scaffold normally
+          // does for its body when a bottomNavigationBar is present. `media`
+          // was captured above via MediaQuery.of(context) before this
+          // Scaffold existed, so it still carries the raw device bottom
+          // inset (e.g. gesture-nav height). Left untouched, that raw inset
+          // gets re-injected into every tab/pushed screen below, so any
+          // nested SafeArea(bottom: true) (e.g. ProductDetailsScreen) pads
+          // again for space the real _BottomNav already occupies — showing
+          // up as an empty grey strip above the nav bar.
           data: media.copyWith(
             textScaler: clampedScaler,
+            padding: media.padding.copyWith(bottom: 0),
           ),
           child: MultiBlocListener(
-          listeners: [
-            BlocListener<CartBloc, CartState>(
-              listenWhen: (p, c) =>
-                  p.errorMessage != c.errorMessage && c.errorMessage != null,
-              listener: (context, state) {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        state.errorMessage ?? 'Something went wrong',
+            listeners: [
+              BlocListener<CartBloc, CartState>(
+                listenWhen: (p, c) =>
+                    p.errorMessage != c.errorMessage && c.errorMessage != null,
+                listener: (context, state) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          state.errorMessage ?? 'Something went wrong',
+                        ),
+                        backgroundColor: AppColors.errorColor,
+                        behavior: SnackBarBehavior.floating,
                       ),
-                      backgroundColor: AppColors.errorColor,
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-              },
-            ),
-            BlocListener<CartBloc, CartState>(
-              listenWhen: (p, c) => p.lastActionId != c.lastActionId,
-              listener: (context, state) {
-                final msg = state.lastActionMessage;
-                if (msg == null || msg.isEmpty) return;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(msg),
-                      duration: const Duration(seconds: 2),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-              },
-            ),
-            BlocListener<WishlistBloc, WishlistState>(
-              listenWhen: (p, c) => p.lastActionId != c.lastActionId,
-              listener: (context, state) {
-                final msg = state.lastActionMessage;
-                if (msg == null || msg.isEmpty) return;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(msg),
-                      duration: const Duration(seconds: 2),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-              },
-            ),
-            BlocListener<WishlistBloc, WishlistState>(
-              listenWhen: (p, c) =>
-                  p.errorMessage != c.errorMessage && c.errorMessage != null,
-              listener: (context, state) {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        state.errorMessage ?? 'Something went wrong',
+                    );
+                },
+              ),
+              BlocListener<CartBloc, CartState>(
+                listenWhen: (p, c) => p.lastActionId != c.lastActionId,
+                listener: (context, state) {
+                  final msg = state.lastActionMessage;
+                  if (msg == null || msg.isEmpty) return;
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(msg),
+                        duration: const Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
                       ),
-                      backgroundColor: AppColors.errorColor,
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-              },
-            ),
-          ],
-          // IndexedStack keeps every tab alive (state preserved) and shows
-          // the active one. Cart is excluded — it is a root-navigator push.
-          child: IndexedStack(
-            index: _navToStack(_currentIndex),
-            children: [
-              _tabNavigator(0, _HomePage(key: _homePageKey)),
-              _tabNavigator(1, const _CategoriesPage()),
-              _tabNavigator(2, const ProfileScreen()),
+                    );
+                },
+              ),
+              BlocListener<WishlistBloc, WishlistState>(
+                listenWhen: (p, c) => p.lastActionId != c.lastActionId,
+                listener: (context, state) {
+                  final msg = state.lastActionMessage;
+                  if (msg == null || msg.isEmpty) return;
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(msg),
+                        duration: const Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                },
+              ),
+              BlocListener<WishlistBloc, WishlistState>(
+                listenWhen: (p, c) =>
+                    p.errorMessage != c.errorMessage && c.errorMessage != null,
+                listener: (context, state) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          state.errorMessage ?? 'Something went wrong',
+                        ),
+                        backgroundColor: AppColors.errorColor,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                },
+              ),
             ],
+            // IndexedStack keeps every tab alive (state preserved) and shows
+            // the active one. Cart is excluded — it is a root-navigator push.
+            child: IndexedStack(
+              index: _navToStack(_currentIndex),
+              children: [
+                _tabNavigator(0, _HomePage(key: _homePageKey)),
+                _tabNavigator(1, const _CategoriesPage()),
+                _tabNavigator(2, const ProfileScreen()),
+              ],
+            ),
           ),
         ),
+        bottomNavigationBar: _BottomNav(
+          currentIndex: _currentIndex,
+          onTap: _onTabTapped,
+        ),
       ),
-      bottomNavigationBar: _BottomNav(
-        currentIndex: _currentIndex,
-        onTap: _onTabTapped,
-      ),
-    ),
-  );
-}
+    );
+  }
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -575,7 +596,6 @@ class _HomePageState extends State<_HomePage> {
     return _storeAccentColor(_mainCategories[_selectedMainCategoryIndex].slug);
   }
 
-
   @override
   void initState() {
     super.initState();
@@ -692,7 +712,8 @@ class _HomePageState extends State<_HomePage> {
   /// be the one shown, not whatever was previously selected.
   Future<void> _loadMainCategories({bool preserveSelection = true}) async {
     _api.invalidateMainCategories();
-    final previousSlug = preserveSelection &&
+    final previousSlug =
+        preserveSelection &&
             _mainCategories.isNotEmpty &&
             _selectedMainCategoryIndex < _mainCategories.length
         ? _mainCategories[_selectedMainCategoryIndex].slug
@@ -709,8 +730,9 @@ class _HomePageState extends State<_HomePage> {
         _loadingCategories = false;
       });
       if (categories.isNotEmpty) {
-        final preservedIndex =
-            previousSlug == null ? -1 : categories.indexWhere((c) => c.slug == previousSlug);
+        final preservedIndex = previousSlug == null
+            ? -1
+            : categories.indexWhere((c) => c.slug == previousSlug);
         _onMainCategorySelected(preservedIndex >= 0 ? preservedIndex : 0);
       }
     } catch (e) {
@@ -743,8 +765,11 @@ class _HomePageState extends State<_HomePage> {
     final slug = _mainCategories.isNotEmpty
         ? _mainCategories[_selectedMainCategoryIndex].slug
         : null;
-    final categoryId = _selectedCategoryId ??
-        (_mainCategories.isNotEmpty ? _mainCategories[_selectedMainCategoryIndex].id : null);
+    final categoryId =
+        _selectedCategoryId ??
+        (_mainCategories.isNotEmpty
+            ? _mainCategories[_selectedMainCategoryIndex].id
+            : null);
     await Future.wait<void>([
       _loadMainCategories(),
       _loadBanners(slug),
@@ -871,10 +896,19 @@ class _HomePageState extends State<_HomePage> {
       );
       if (!mounted || _currentCategoryId != categoryId) return;
       setState(() {
-        _products = result.products.products;
+        // Splice the refreshed page-1 items in place of the current head of
+        // `_products` and keep whatever further pages infinite-scroll had
+        // already appended, instead of replacing the whole list outright.
+        // This used to always overwrite `_products` with just this page-1
+        // fetch, which silently discarded any pages 2+ the user had already
+        // scrolled into — shrinking the list out from under the
+        // ScrollController and snapping the scroll position back near the
+        // top the moment this "quiet" refresh landed. Leaving
+        // `_productsPage`/`_productsLastPage` untouched keeps
+        // `_loadMoreProducts`'s pagination bookkeeping exactly as it was.
+        final freshHead = result.products.products;
+        _products = [...freshHead, ..._products.skip(freshHead.length)];
         _subcategoryTiles = result.subcategories;
-        _productsPage = result.products.currentPage;
-        _productsLastPage = result.products.lastPage;
       });
     } catch (_) {
       // Keep showing the last good data.
@@ -942,14 +976,18 @@ class _HomePageState extends State<_HomePage> {
                     const SliverToBoxAdapter(child: SizedBox(height: 20)),
                     SliverToBoxAdapter(child: _buildPromoBanner()),
                     const SliverToBoxAdapter(child: SizedBox(height: 20)),
-                    // When a category tab is active, show its sub-categories
-                    // as tappable tiles — tapping one drills deeper.
-                    if (_selectedCategoryId != null &&
-                        _subcategoryTiles.isNotEmpty) ...[
+                    // Sub-category tiles for the active view — tapping one
+                    // drills deeper. On "All" (_selectedCategoryId == null)
+                    // the backend already excludes the store's direct
+                    // sub-categories here (those are the tab strip above),
+                    // returning the next level down instead, so this never
+                    // duplicates the strip.
+                    if (_subcategoryTiles.isNotEmpty) ...[
                       SliverToBoxAdapter(
                         child: SubcategorySection(
                           subcategories: _subcategoryTiles,
                           accent: _currentThemeColor,
+                          horizontalScroll: _selectedCategoryId == null,
                           onTap: (sub) => Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => CategoryProductsScreen(
@@ -991,7 +1029,6 @@ class _HomePageState extends State<_HomePage> {
       ),
     );
   }
-
 
   // ── HEADER ──────────────────────────────────────────────────────
   // The header is split in two: the top part (brand row + store tabs +
@@ -1098,14 +1135,13 @@ class _HomePageState extends State<_HomePage> {
     );
   }
 
-
   Widget _buildSearchBar() {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const SearchScreen()),
-        );
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const SearchScreen()));
       },
       child: Container(
         height: 48,
@@ -1116,11 +1152,7 @@ class _HomePageState extends State<_HomePage> {
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.search_rounded,
-              color: Colors.grey,
-              size: 22,
-            ),
+            const Icon(Icons.search_rounded, color: Colors.grey, size: 22),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1132,11 +1164,7 @@ class _HomePageState extends State<_HomePage> {
                 ),
               ),
             ),
-            const Icon(
-              Icons.mic,
-              color: Color(0xFF109D59),
-              size: 22,
-            ),
+            const Icon(Icons.mic, color: Color(0xFF109D59), size: 22),
           ],
         ),
       ),
@@ -1203,7 +1231,6 @@ class _HomePageState extends State<_HomePage> {
     );
   }
 
-
   // ── PROMO BANNER ────────────────────────────────────────────────
   Widget _buildPromoBanner() {
     if (_loadingBanners && _banners.isEmpty) {
@@ -1249,7 +1276,9 @@ class _HomePageState extends State<_HomePage> {
                   width: active ? 18 : 6,
                   height: 6,
                   decoration: BoxDecoration(
-                    color: active ? _currentThemeColor : const Color(0xFFCBD5E1),
+                    color: active
+                        ? _currentThemeColor
+                        : const Color(0xFFCBD5E1),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 );
@@ -1261,20 +1290,54 @@ class _HomePageState extends State<_HomePage> {
     );
   }
 
-  void _onBannerTapped(BannerModel banner) {
+  Future<void> _onBannerTapped(BannerModel banner) async {
     switch (banner.linkType) {
       case BannerLinkType.category:
         final id = int.tryParse(banner.linkRef ?? '');
         if (id == null) return;
-        final idx = _mainCategories.indexWhere((c) => c.id == id);
-        if (idx >= 0) _onMainCategorySelected(idx);
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => CategoryProductsScreen(
+              categoryId: id,
+              categoryName: banner.title ?? 'Category',
+              accentColor: _currentThemeColor,
+            ),
+          ),
+        );
         break;
       case BannerLinkType.product:
-      case BannerLinkType.url:
-      case BannerLinkType.none:
-        debugPrint(
-          '[Home] Banner ${banner.id} tapped (linkType=${banner.linkType.name})',
+        final urlKey = banner.linkRef;
+        if (urlKey == null || urlKey.isEmpty) return;
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ProductDetailsScreen(urlKey: urlKey),
+          ),
         );
+        break;
+      case BannerLinkType.vendor:
+        final id = int.tryParse(banner.linkRef ?? '');
+        if (id == null) return;
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => VendorStoreScreen(
+              vendorId: id,
+              vendorName: banner.title ?? 'Vendor',
+              accentColor: _currentThemeColor,
+            ),
+          ),
+        );
+        break;
+      case BannerLinkType.url:
+        final raw = banner.linkRef;
+        if (raw == null || raw.isEmpty) return;
+        final uri = Uri.tryParse(raw);
+        if (uri == null) return;
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        break;
+      case BannerLinkType.none:
+        debugPrint('[Home] Banner ${banner.id} tapped (no link)');
         break;
     }
   }
@@ -1394,7 +1457,9 @@ class _HomePageState extends State<_HomePage> {
           itemCount: rowCount,
           itemBuilder: (context, rowIdx) {
             return Padding(
-              padding: EdgeInsets.only(bottom: rowIdx < rowCount - 1 ? 16.0 : 0),
+              padding: EdgeInsets.only(
+                bottom: rowIdx < rowCount - 1 ? 16.0 : 0,
+              ),
               child: ProductRow(
                 left: _products[rowIdx * 2],
                 right: rowIdx * 2 + 1 < _products.length
@@ -1429,8 +1494,9 @@ class _StoreTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final backgroundColor =
-        selected ? Colors.white : Colors.white.withOpacity(0.15);
+    final backgroundColor = selected
+        ? Colors.white
+        : Colors.white.withOpacity(0.15);
     final textColor = selected ? themeColor : Colors.white;
 
     return GestureDetector(
@@ -1447,10 +1513,7 @@ class _StoreTile extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              emoji,
-              style: const TextStyle(fontSize: 16),
-            ),
+            Text(emoji, style: const TextStyle(fontSize: 16)),
             const SizedBox(width: 8),
             Text(
               name,
@@ -1471,10 +1534,13 @@ String _formatCategoryName(String name) {
   final upper = name.toUpperCase();
   if (upper == 'ALL') return 'All';
   if (name.isEmpty) return '';
-  return name.split(' ').map((word) {
-    if (word.isEmpty) return '';
-    return word[0].toUpperCase() + word.substring(1).toLowerCase();
-  }).join(' ');
+  return name
+      .split(' ')
+      .map((word) {
+        if (word.isEmpty) return '';
+        return word[0].toUpperCase() + word.substring(1).toLowerCase();
+      })
+      .join(' ');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1495,8 +1561,9 @@ class _HomeCategoryTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final capsuleBg =
-        selected ? Colors.white.withOpacity(0.22) : Colors.transparent;
+    final capsuleBg = selected
+        ? Colors.white.withOpacity(0.22)
+        : Colors.transparent;
 
     return GestureDetector(
       onTap: onTap,
@@ -1536,7 +1603,9 @@ class _HomeCategoryTab extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                    color: selected ? Colors.white : Colors.white.withOpacity(0.75),
+                    color: selected
+                        ? Colors.white
+                        : Colors.white.withOpacity(0.75),
                     height: 1.1,
                   ),
                 ),
@@ -1549,8 +1618,9 @@ class _HomeCategoryTab extends StatelessWidget {
               height: 3,
               decoration: BoxDecoration(
                 color: selected ? Colors.white : Colors.transparent,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(3)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(3),
+                ),
               ),
             ),
           ],
@@ -1730,7 +1800,9 @@ class _DynamicBannerCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         child: const Text(
                           'OFFERS %',
                           style: TextStyle(
@@ -1829,8 +1901,8 @@ class ProductCard extends StatelessWidget {
       return;
     }
     context.read<CartBloc>().add(
-          CartItemAdded(productId: product.id, quantity: product.minQty),
-        );
+      CartItemAdded(productId: product.id, quantity: product.minQty),
+    );
   }
 
   Future<void> _openDetails(BuildContext context) async {
@@ -1852,7 +1924,8 @@ class ProductCard extends StatelessWidget {
 
   String _sizeText() {
     if (product.variations.isNotEmpty) {
-      return product.variations.first.value.toUpperCase();
+      final variations = product.variations;
+      return variations[defaultVariantIndex(variations)].value.toUpperCase();
     }
     return '1 UNIT';
   }
@@ -1956,9 +2029,9 @@ class ProductCard extends StatelessWidget {
                           child: GestureDetector(
                             onTap: isToggling
                                 ? null
-                                : () => context
-                                    .read<WishlistBloc>()
-                                    .add(WishlistToggleRequested(product.id)),
+                                : () => context.read<WishlistBloc>().add(
+                                    WishlistToggleRequested(product.id),
+                                  ),
                             child: Container(
                               width: 30,
                               height: 30,
@@ -2008,7 +2081,9 @@ class ProductCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(4),
                           ),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           child: Text(
                             _sizeText(),
                             style: const TextStyle(
@@ -2025,7 +2100,9 @@ class ProductCard extends StatelessWidget {
                         right: 6,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 3),
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: const Color(0xFF388E3C),
                             borderRadius: BorderRadius.circular(5),
@@ -2121,7 +2198,7 @@ class ProductCard extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                '₹${product.effectivePrice.toStringAsFixed(0)}',
+                                formatInr(product.effectivePrice),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -2132,7 +2209,7 @@ class ProductCard extends StatelessWidget {
                               ),
                               if (hasDiscount)
                                 Text(
-                                  '₹${originalPrice.toStringAsFixed(0)}',
+                                  formatInr(originalPrice),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -2162,13 +2239,16 @@ class ProductCard extends StatelessWidget {
                                 state.addingProductId == product.id;
                             if (item != null && !isAdding) {
                               return _MiniStepper(
-                                  item: item, themeColor: themeColor);
+                                item: item,
+                                themeColor: themeColor,
+                              );
                             }
                             final disabled = !product.inStock || isAdding;
                             return _AddButton(
                               isLoading: isAdding,
                               disabled: disabled,
                               themeColor: themeColor,
+                              isPreorder: product.isPreorder,
                               onTap: disabled
                                   ? null
                                   : () => _onAddToCart(context),
@@ -2188,17 +2268,39 @@ class ProductCard extends StatelessWidget {
   }
 
   Widget _buildVariantPills() {
+    // Put the smallest variant first so it's both the one visible within
+    // the pill cap below and the one shown as selected — e.g. 500g ahead of
+    // 1kg, regardless of the order the backend returned them in.
+    final labels = sortedBySmallestFirst(product.variations)
+        .map((v) => (v.value.isNotEmpty ? v.value : v.label).toUpperCase())
+        .where((label) => label.isNotEmpty)
+        .toList();
+    if (labels.isEmpty) return const SizedBox.shrink();
+
+    const maxVisible = 2;
+    final visible = labels.take(maxVisible).toList();
+    final extraCount = labels.length - visible.length;
+
     return Row(
       children: [
-        Flexible(
-          child: _VariantPill(
-              label: 'OPTION 1', selected: true, themeColor: themeColor),
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: _VariantPill(
-              label: 'OPTION 2', selected: false, themeColor: themeColor),
-        ),
+        for (var i = 0; i < visible.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Flexible(
+            child: _VariantPill(
+              label: visible[i],
+              selected: i == 0,
+              themeColor: themeColor,
+            ),
+          ),
+        ],
+        if (extraCount > 0) ...[
+          const SizedBox(width: 6),
+          _VariantPill(
+            label: '+$extraCount',
+            selected: false,
+            themeColor: themeColor,
+          ),
+        ],
       ],
     );
   }
@@ -2292,15 +2394,70 @@ class _AddButton extends StatelessWidget {
   final VoidCallback? onTap;
   final Color themeColor;
 
+  /// When true, this product has a matching preorder rule — render a solid
+  /// "PREORDER" pill (same kEmerald-fill/white-text language as the cart's
+  /// existing preorder badge) instead of the outlined "ADD +". The tap
+  /// action is unchanged; only the label/styling differs, since delivery-slot
+  /// selection happens later, in the cart.
+  final bool isPreorder;
+
   const _AddButton({
     required this.isLoading,
     required this.disabled,
     required this.onTap,
     required this.themeColor,
+    this.isPreorder = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (isPreorder) {
+      // Deliberately NOT an ElevatedButton: ButtonStyleButton's internal
+      // _RenderInputPadding does a real layout() pass (not just a dry-layout
+      // measurement) when an ancestor IntrinsicHeight queries this widget's
+      // intrinsic size — which happens here, since ProductRow wraps each
+      // card pair in IntrinsicHeight — and that pass hands it an infinite
+      // width, tripping Flutter's own "BoxConstraints forces an infinite
+      // width" assertion. A hand-built Material+InkWell pill renders
+      // identically but has no such internal layout step, so it's safe
+      // under IntrinsicHeight. See OutlinedButton below, which isn't wrapped
+      // in this codebase's affected way and is left as-is.
+      return SizedBox(
+        height: 32,
+        child: Material(
+          color: disabled ? kEmerald.withValues(alpha: 0.5) : kEmerald,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: disabled ? null : onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Center(
+                child: isLoading
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'PREORDER',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return SizedBox(
       height: 32,
       child: OutlinedButton(
@@ -2309,9 +2466,7 @@ class _AddButton extends StatelessWidget {
           side: BorderSide(color: themeColor, width: 1.5),
           backgroundColor: Colors.white,
           foregroundColor: themeColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           padding: const EdgeInsets.symmetric(horizontal: 14),
           elevation: 0,
         ),
@@ -2366,8 +2521,8 @@ class _MiniStepper extends StatelessWidget {
       return;
     }
     context.read<CartBloc>().add(
-          CartItemQuantityChanged(cartItemId: item.id, quantity: next),
-        );
+      CartItemQuantityChanged(cartItemId: item.id, quantity: next),
+    );
   }
 
   @override
@@ -2518,8 +2673,8 @@ class _CategoriesPageState extends State<_CategoriesPage> {
             _loading
                 ? 'Loading departments…'
                 : _categories.isEmpty
-                    ? 'Browse by department'
-                    : '${_categories.length} departments · ${_categories.fold<int>(0, (sum, c) => sum + c.children.length)} categories',
+                ? 'Browse by department'
+                : '${_categories.length} departments · ${_categories.fold<int>(0, (sum, c) => sum + c.children.length)} categories',
             style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -2573,10 +2728,7 @@ class _DepartmentSection extends StatelessWidget {
   final CategoryModel category;
   final bool isLast;
 
-  const _DepartmentSection({
-    required this.category,
-    this.isLast = false,
-  });
+  const _DepartmentSection({required this.category, this.isLast = false});
 
   static const int _columns = 4;
   static const double _gap = 12;
@@ -2673,7 +2825,10 @@ class _DepartmentSection extends StatelessWidget {
               onPressed: () => _openDepartment(context),
               style: TextButton.styleFrom(
                 foregroundColor: theme.primary,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
@@ -2791,7 +2946,8 @@ class _CategoryGridTile extends StatelessWidget {
                       imageUrl: imageUrl!,
                       fit: BoxFit.contain,
                       color: imageBlendColor,
-                      colorBlendMode: BlendMode.multiply, // Magic trick to make white backgrounds transparent!
+                      colorBlendMode: BlendMode
+                          .multiply, // Magic trick to make white backgrounds transparent!
                       placeholder: (_, __) => Center(
                         child: SizedBox(
                           width: 20,
@@ -2885,11 +3041,7 @@ class _ViewAllCategoryTile extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.grid_view_rounded,
-                    color: accent,
-                    size: 26,
-                  ),
+                  Icon(Icons.grid_view_rounded, color: accent, size: 26),
                   const SizedBox(height: 6),
                   Text(
                     '+$count',

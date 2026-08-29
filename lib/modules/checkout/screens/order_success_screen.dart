@@ -4,16 +4,21 @@ import '../../../data/models/checkout_models.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show HomeScreen, kPageBg;
 
-/// Shown after a successful `POST /api/shop/checkout-orders`. Displays the
-/// order increment id and gives the user a single button back to the home
-/// screen. The cart has already been cleared by the checkout bloc's listener
-/// before we land here.
+/// Shown after a successful checkout. Displays the order increment id and
+/// gives the user a single button back to the home screen. The cart has
+/// already been cleared by the checkout bloc's listener before we land here.
+///
+/// [orders] normally has one entry. A cart mixing regular and preorder items
+/// places two independent orders (see CheckoutService.CreateOrderFromCartAsync
+/// on the backend) — in that case both are shown as separate, unlinked cards
+/// under one shared heading.
 class OrderSuccessScreen extends StatelessWidget {
-  final PlacedOrder order;
-  const OrderSuccessScreen({super.key, required this.order});
+  final List<PlacedOrder> orders;
+  const OrderSuccessScreen({super.key, required this.orders});
 
   @override
   Widget build(BuildContext context) {
+    final first = orders.isNotEmpty ? orders.first : null;
     return Scaffold(
       backgroundColor: kPageBg,
       body: SafeArea(
@@ -47,45 +52,19 @@ class OrderSuccessScreen extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                order.message ?? 'Thank you for your purchase.',
+                first?.message ?? 'Thank you for your purchase.',
                 style: const TextStyle(
                   fontSize: 15,
                   color: AppColors.secondaryTextColor,
                 ),
                 textAlign: TextAlign.center,
               ),
-              if (order.incrementId != null) ...[
+              if (orders.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 20, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceColor,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.borderColor),
-                  ),
-                  child: Column(
-                    children: [
-                      const Text(
-                        'Order ID',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.secondaryTextColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '#${order.incrementId}',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                ...orders.map((o) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _OrderIdCard(order: o),
+                    )),
               ],
               const Spacer(),
               SizedBox(
@@ -114,6 +93,45 @@ class OrderSuccessScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _OrderIdCard extends StatelessWidget {
+  final PlacedOrder order;
+  const _OrderIdCard({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    if (order.incrementId == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderColor),
+      ),
+      child: Column(
+        children: [
+          Text(
+            order.isPreorder ? 'Preorder ID' : 'Order ID',
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.secondaryTextColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '#${order.incrementId}',
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textColor,
+            ),
+          ),
+        ],
       ),
     );
   }

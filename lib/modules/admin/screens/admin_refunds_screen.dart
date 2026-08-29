@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -129,7 +130,7 @@ class _AdminRefundsScreenState extends State<AdminRefundsScreen> {
       context,
       title: 'Mark as Paid',
       message:
-          'Confirm that the ₹${refund.grandTotal.toStringAsFixed(0)} refund for order ${refund.orderIncrementId ?? '#${refund.orderId}'} has now been sent to the customer? This closes the order.',
+          'Confirm that the ${formatInr(refund.grandTotal)} refund for order ${refund.orderIncrementId ?? '#${refund.orderId}'} has now been sent to the customer? This closes the order.',
       confirmLabel: 'Mark as Paid',
     );
     if (!confirmed || !mounted) return;
@@ -382,7 +383,7 @@ class _RefundCard extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(child: Text('${item.name}  ×${item.qty}', style: AdminText.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    Text('₹${item.total.toStringAsFixed(0)}', style: AdminText.body.copyWith(fontWeight: FontWeight.w700)),
+                    Text(formatInr(item.total), style: AdminText.body.copyWith(fontWeight: FontWeight.w700)),
                   ],
                 ),
               )),
@@ -399,7 +400,7 @@ class _RefundCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Refund total', style: AdminText.caption),
-              Text('₹${r.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+              Text(formatInr(r.grandTotal), style: AdminText.price),
             ],
           ),
           if (r.isPending && canWrite) ...[

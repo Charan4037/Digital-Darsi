@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/models/order_history_model.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
 
@@ -203,7 +204,7 @@ class _CancelItemsScreenState extends State<CancelItemsScreen> {
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              'Qty: ${item.remainingQty}  •  ${item.formattedTotal ?? '₹${item.total.toStringAsFixed(0)}'}',
+              'Qty: ${item.remainingQty}  •  ${item.formattedTotal ?? formatInr(item.total)}',
               style: const TextStyle(fontSize: 12, color: AppColors.secondaryTextColor),
             ),
           );

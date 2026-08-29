@@ -5,6 +5,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/constants/api_config.dart';
+import '../../utils/core/currency_formatter.dart';
 import '../../utils/locale/locale_service.dart';
 import '../models/banner_model.dart';
 import '../models/category_model.dart';
@@ -52,12 +53,15 @@ class ApiService {
   final http.Client _client = http.Client();
   String? _cartToken;
 
-  // Order placement against the remote DB has been measured taking up to
-  // ~15s end-to-end (multiple sequential queries + a multi-statement write
-  // split into many round trips for MySQL-version-compat reasons) — 15s was
-  // cutting it too close and caused false-negative timeouts on orders that
-  // had, in fact, already succeeded server-side.
-  static const _requestTimeout = Duration(seconds: 30);
+  // Against the remote DB, ordinary cart mutations (not just order
+  // placement) chain many sequential round trips — a plain add-to-cart call
+  // alone issues 15-20+ queries (cart reload, product reload, save, extra
+  // charges, preorder resolution), and each round trip has been measured
+  // taking ~0.8-1.3s on this connection, not the ~0.28s seen for a single
+  // simple query — so the previous 30s ceiling was measured timing out on
+  // requests (add-to-cart at ~26s+) that had, in fact, already succeeded
+  // server-side. 60s gives real headroom without the false-negative.
+  static const _requestTimeout = Duration(seconds: 60);
 
   // Deduplicates concurrent getMainCategories calls. Both _HomePage and
   // _CategoriesPage are alive simultaneously in IndexedStack and call this
@@ -534,7 +538,9 @@ class ApiService {
   ///   GET /api/shop/vendors/{id}/categories
   ///   200 → { data: [{ id, name }, ...] }
   Future<List<VendorCategoryTag>> getVendorCategories(int vendorId) async {
-    final response = await _get('$baseUrl/api/shop/vendors/$vendorId/categories');
+    final response = await _get(
+      '$baseUrl/api/shop/vendors/$vendorId/categories',
+    );
     if (response.statusCode == 200) {
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       return (json['data'] as List<dynamic>? ?? const [])
@@ -900,6 +906,54 @@ class ApiService {
       headers: await _cartHeaders(),
     );
     return _parseCartMutation(response, 'Failed to merge cart');
+  }
+
+  /// Save the chosen delivery date + time slot for one distinct preorder
+  /// group (rule) within a cart — see
+  /// CheckoutService.SavePreorderSelectionAsync on the API side. [ruleId]
+  /// must match one of the cart's own `preorderGroups`, and [slotId] one of
+  /// that group's own slots.
+  Future<CartMutationResult> savePreorderSelection({
+    required int ruleId,
+    required DateTime deliveryDate,
+    required int slotId,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/shop/preorder/save-selection',
+      headers: await _cartHeaders(),
+      body: await _withCartId({
+        'ruleId': ruleId,
+        'deliveryDate': deliveryDate.toIso8601String(),
+        'slotId': slotId,
+      }),
+    );
+    return _parseCartMutation(response, 'Failed to save delivery slot');
+  }
+
+  /// The authoritative preorder charge (tax + coupon discount included) for
+  /// the current cart — exactly what createRazorpayOrder(preorderOnly: true)
+  /// will actually charge. A naive client-side sum of item prices can
+  /// silently diverge from this once tax or a coupon is involved, so the
+  /// preorder Review step must show THIS figure, not its own sum. Returns
+  /// null if the request fails — callers should treat that as "can't confirm
+  /// the amount yet", not silently fall back to a possibly-wrong estimate.
+  Future<PreorderTotal?> getPreorderTotal() async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/preorder/total',
+        headers: await _cartHeaders(),
+      );
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        return PreorderTotal.fromJson(json);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getPreorderTotal error: $e');
+      return null;
+    }
   }
 
   // ===========================================================================
@@ -1438,16 +1492,21 @@ class ApiService {
   ///
   /// Returns null if the endpoint isn't deployed so the caller can decide
   /// whether to fall back to an SDK-only flow (no signature verification).
+  /// [preorderOnly] charges just the cart's pending preorder groups (phase 1
+  /// of a two-phase checkout — preorder items are always paid online) rather
+  /// than the whole cart.
   Future<RazorpayOrder?> createRazorpayOrder({
     required double amount,
     int? cartId,
     String currency = 'INR',
+    bool preorderOnly = false,
   }) async {
     try {
       final body = await _withCartId(<String, dynamic>{
         'amount': amount,
         'currency': currency,
         if (cartId != null) 'cartId': cartId,
+        'preorderOnly': preorderOnly,
       });
       final response = await _post(
         '$baseUrl/api/shop/payment/razorpay/create-order',
@@ -1516,17 +1575,23 @@ class ApiService {
     }
   }
 
-  /// Place the order. Schema:
+  /// Places the regular-items order — phase 2 (or the only phase, for a
+  /// cart that never had preorder items) of checkout. Schema:
   ///   checkoutOrder(input: PlaceOrderInput!): CheckoutOrderResponse
   ///   PlaceOrderInput { dummy: String, razorpayPaymentId, razorpayOrderId, razorpaySignature }
-  ///   CheckoutOrderResponse { success, message, id, orderId, orderIncrementId }
+  ///   CheckoutOrderResponse { success, message, orders { id orderId orderIncrementId isPreorder grandTotal } }
   /// On success BagistoApi deactivates the cart, so we clear the cached cart
   /// token too.
+  ///
+  /// The backend rejects this call outright if the cart still contains any
+  /// preorder items — those must go through [placePreorderOrders] first
+  /// (preorder is online-only, so it can't share a COD payment with the
+  /// regular portion). Always returns exactly one order.
   ///
   /// When [razorpayPayment] is provided the IDs are forwarded so the backend
   /// can link the payment transaction to the order row. Unknown fields on
   /// [PlaceOrderInput] are silently ignored by the GraphQL server.
-  Future<PlacedOrder> placeOrder({
+  Future<List<PlacedOrder>> placeOrder({
     RazorpayPaymentDetails? razorpayPayment,
   }) async {
     final input = <String, dynamic>{
@@ -1538,9 +1603,13 @@ class ApiService {
           checkoutOrder(input: $input) {
             success
             message
-            id
-            orderId
-            orderIncrementId
+            orders {
+              id
+              orderId
+              orderIncrementId
+              isPreorder
+              grandTotal
+            }
           }
         }
       ''',
@@ -1556,14 +1625,70 @@ class ApiService {
         (payload['message'] as String?) ?? 'Failed to place order',
       );
     }
-    final rawId = payload['id'] ?? payload['orderId'];
-    final order = PlacedOrder(
-      id: rawId is num ? rawId.toInt() : null,
-      incrementId: payload['orderIncrementId'] as String?,
-      message: payload['message'] as String?,
-    );
+    final message = payload['message'] as String?;
+    final rawOrders = payload['orders'] as List<dynamic>? ?? const [];
+    final orders = rawOrders
+        .whereType<Map<String, dynamic>>()
+        .map((o) => PlacedOrder.fromGraphqlOrder(o, message: message))
+        .toList();
+    if (orders.isEmpty) {
+      throw Exception(message ?? 'Failed to place order');
+    }
     await clearCartToken();
-    return order;
+    return orders;
+  }
+
+  /// Places phase 1 of a two-phase checkout — every preorder group
+  /// currently pending in the cart, paid for with a single combined online
+  /// payment. See CheckoutService.PlacePreorderOrdersAsync on the API side.
+  ///
+  /// Unlike [placeOrder], this does NOT clear the cached cart token on
+  /// success — the backend only removes the preorder items it just placed,
+  /// leaving any regular items (and the cart itself) intact for a separate,
+  /// later [placeOrder] call.
+  Future<List<PlacedOrder>> placePreorderOrders({
+    required RazorpayPaymentDetails razorpayPayment,
+  }) async {
+    final input = <String, dynamic>{...razorpayPayment.toJson()};
+    final response = await _graphql(
+      query: r'''
+        mutation PlacePreorderOrders($input: PlaceOrderInput!) {
+          placePreorderOrders(input: $input) {
+            success
+            message
+            orders {
+              id
+              orderId
+              orderIncrementId
+              isPreorder
+              grandTotal
+            }
+          }
+        }
+      ''',
+      variables: {'input': input},
+    );
+    final payload =
+        response['data']?['placePreorderOrders'] as Map<String, dynamic>?;
+    if (payload == null) {
+      throw Exception('Failed to place preorder items');
+    }
+    final ok = payload['success'] as bool? ?? false;
+    if (!ok) {
+      throw Exception(
+        (payload['message'] as String?) ?? 'Failed to place preorder items',
+      );
+    }
+    final message = payload['message'] as String?;
+    final rawOrders = payload['orders'] as List<dynamic>? ?? const [];
+    final orders = rawOrders
+        .whereType<Map<String, dynamic>>()
+        .map((o) => PlacedOrder.fromGraphqlOrder(o, message: message))
+        .toList();
+    if (orders.isEmpty) {
+      throw Exception(message ?? 'Failed to place preorder items');
+    }
+    return orders;
   }
 
   // ===========================================================================
@@ -1606,12 +1731,17 @@ class ApiService {
       incrementId: o['increment_id'] as String? ?? '',
       status: o['status'] as String? ?? 'pending',
       grandTotal: grandTotal,
-      formattedGrandTotal: '₹${grandTotal.toStringAsFixed(0)}',
+      formattedGrandTotal: formatInr(grandTotal),
       subTotal: subTotal,
-      formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
+      formattedSubTotal: formatInr(subTotal),
       taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
       discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
       itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
+      isPreorder: o['is_preorder'] as bool? ?? false,
+      preorderDeliveryDate: DateTime.tryParse(
+        o['preorder_delivery_date'] as String? ?? '',
+      ),
+      preorderSlotLabel: o['preorder_slot_label'] as String?,
       placedAt: () {
         final raw = (o['created_at'] as String?) ?? '';
         if (raw.isEmpty) return DateTime.now();
@@ -1664,11 +1794,9 @@ class ApiService {
               name: i['name'] as String? ?? '',
               quantity: (i['qty_ordered'] as num?)?.toInt() ?? 0,
               price: (i['price'] as num?)?.toDouble() ?? 0,
-              formattedPrice:
-                  '₹${((i['price'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+              formattedPrice: formatInr((i['price'] as num?)?.toDouble() ?? 0),
               total: (i['total'] as num?)?.toDouble() ?? 0,
-              formattedTotal:
-                  '₹${((i['total'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+              formattedTotal: formatInr((i['total'] as num?)?.toDouble() ?? 0),
               imageUrl: i['image_url'] as String?,
               qtyCanceled: (i['qty_canceled'] as num?)?.toInt() ?? 0,
             ),
@@ -1715,7 +1843,7 @@ class ApiService {
               amount: (c['amount'] as num?)?.toDouble() ?? 0,
               formattedAmount:
                   c['formatted_amount'] as String? ??
-                  '₹${((c['amount'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)}',
+                  formatInr((c['amount'] as num?)?.toDouble() ?? 0),
             ),
           )
           .toList();
@@ -1725,15 +1853,15 @@ class ApiService {
         incrementId: o['increment_id'] as String? ?? '',
         status: o['status'] as String? ?? 'pending',
         grandTotal: grandTotal,
-        formattedGrandTotal: '₹${grandTotal.toStringAsFixed(0)}',
+        formattedGrandTotal: formatInr(grandTotal),
         subTotal: subTotal,
-        formattedSubTotal: '₹${subTotal.toStringAsFixed(0)}',
+        formattedSubTotal: formatInr(subTotal),
         taxTotal: (o['tax_amount'] as num?)?.toDouble() ?? 0,
         discountAmount: (o['discount_amount'] as num?)?.toDouble() ?? 0,
         shippingAmount: shippingAmount,
         formattedShippingAmount:
             o['formatted_shipping_amount'] as String? ??
-            '₹${shippingAmount.toStringAsFixed(0)}',
+            formatInr(shippingAmount),
         extraChargesTotal: extraChargesTotal,
         extraCharges: extraCharges,
         itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
@@ -1747,6 +1875,11 @@ class ApiService {
         paymentMethodCode: payment?['method'] as String?,
         deliveredAt: DateTime.tryParse(o['delivered_at'] as String? ?? ''),
         refundWindowDays: (o['refund_window_days'] as num?)?.toInt(),
+        isPreorder: o['is_preorder'] as bool? ?? false,
+        preorderDeliveryDate: DateTime.tryParse(
+          o['preorder_delivery_date'] as String? ?? '',
+        ),
+        preorderSlotLabel: o['preorder_slot_label'] as String?,
       );
     } catch (e) {
       debugPrint('[API] getCustomerOrderDetail error: $e');
@@ -1771,13 +1904,23 @@ class ApiService {
         '$baseUrl/api/shop/notifications?page=$page&limit=$limit',
       );
       if (response.statusCode != 200) {
-        return const NotificationListResponse(items: [], total: 0, currentPage: 1, lastPage: 1);
+        return const NotificationListResponse(
+          items: [],
+          total: 0,
+          currentPage: 1,
+          lastPage: 1,
+        );
       }
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       return NotificationListResponse.fromJson(json);
     } catch (e) {
       debugPrint('[API] getNotifications error: $e');
-      return const NotificationListResponse(items: [], total: 0, currentPage: 1, lastPage: 1);
+      return const NotificationListResponse(
+        items: [],
+        total: 0,
+        currentPage: 1,
+        lastPage: 1,
+      );
     }
   }
 
@@ -1786,7 +1929,9 @@ class ApiService {
   /// crashing Home.
   Future<int> getUnreadNotificationCount() async {
     try {
-      final response = await _get('$baseUrl/api/shop/notifications/unread-count');
+      final response = await _get(
+        '$baseUrl/api/shop/notifications/unread-count',
+      );
       if (response.statusCode != 200) return 0;
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       final data = json['data'] as Map<String, dynamic>?;
@@ -1827,7 +1972,10 @@ class ApiService {
           ? jsonDecode(response.body) as Map<String, dynamic>?
           : null;
       if (response.statusCode == 200) {
-        return (true, decoded?['message'] as String? ?? 'Order canceled successfully.');
+        return (
+          true,
+          decoded?['message'] as String? ?? 'Order canceled successfully.',
+        );
       }
       return (
         false,
@@ -1864,7 +2012,11 @@ class ApiService {
           decoded?['orderFullyCanceled'] as bool? ?? false,
         );
       }
-      return (false, decoded?['message'] as String? ?? 'Failed to cancel item(s)', false);
+      return (
+        false,
+        decoded?['message'] as String? ?? 'Failed to cancel item(s)',
+        false,
+      );
     } catch (e) {
       debugPrint('[API] cancelOrderItems error: $e');
       return (false, 'An error occurred. Please try again.', false);

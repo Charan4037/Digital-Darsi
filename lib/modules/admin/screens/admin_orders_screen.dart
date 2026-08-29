@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -199,7 +200,7 @@ class _OrderCard extends StatelessWidget {
               const SizedBox(width: 8),
               StatusPill(label: order.status.label, color: order.status.color, dense: true),
               const Spacer(),
-              Text('₹${order.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+              Text(formatInr(order.grandTotal), style: AdminText.price),
             ],
           ),
           const SizedBox(height: 6),

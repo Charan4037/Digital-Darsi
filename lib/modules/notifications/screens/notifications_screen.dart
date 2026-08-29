@@ -37,11 +37,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
-    // Fire-and-forget: clears the Home bell dot on the next visit there.
-    // Not awaited — the list should render at full speed regardless of
-    // whether this succeeds.
-    _api.markNotificationsRead();
+    // Deliberately sequenced, not concurrent: mark-all-read only starts
+    // once _load()'s GET has already resolved and _items holds the real
+    // per-notification isRead values from the server. Firing both at once
+    // would race — mark-all could flip rows to read server-side before (or
+    // just as) the initial GET returns, making the unread/read distinction
+    // the list renders effectively invisible. The POST itself is still
+    // fire-and-forget (not awaited) so it doesn't delay the list appearing.
+    _load().then((_) => _api.markNotificationsRead());
   }
 
   Future<void> _load() async {
@@ -282,9 +285,9 @@ class _NotificationTile extends StatelessWidget {
                       Expanded(
                         child: Text(
                           notification.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: notification.isRead ? FontWeight.w600 : FontWeight.w800,
                             color: AppColors.textColor,
                             height: 1.25,
                           ),
@@ -292,6 +295,25 @@ class _NotificationTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (!notification.isRead) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryColor,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'NEW',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       Text(
                         _relativeTime,

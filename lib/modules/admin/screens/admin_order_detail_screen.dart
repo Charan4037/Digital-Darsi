@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../data/api/auth_storage.dart';
 import '../../../data/services/push_notification_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/media_scanner.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kPillBg;
@@ -497,7 +498,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            'Qty: ${item.remainingQty}  •  ₹${(item.price * item.remainingQty).toStringAsFixed(0)}',
+                            'Qty: ${item.remainingQty}  •  ${formatInr(item.price * item.remainingQty)}',
                             style: AdminText.caption,
                           ),
                         );
@@ -625,7 +626,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       context,
       title: 'Mark as Paid',
       message:
-          'Confirm that the ₹${refund.grandTotal.toStringAsFixed(0)} refund for this order has now been sent to the customer? This closes the order.',
+          'Confirm that the ${formatInr(refund.grandTotal)} refund for this order has now been sent to the customer? This closes the order.',
       confirmLabel: 'Mark as Paid',
     );
     if (!confirmed || !mounted) return;
@@ -717,7 +718,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       context,
       title: 'Reject Refund',
       message:
-          'Reject the ₹${refund.grandTotal.toStringAsFixed(0)} refund request for this order?',
+          'Reject the ${formatInr(refund.grandTotal)} refund request for this order?',
       confirmLabel: 'Reject',
       danger: true,
     );
@@ -1165,7 +1166,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                   style: AdminText.title.copyWith(color: fg),
                 ),
               ),
-              Text('₹${refund.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+              Text(formatInr(refund.grandTotal), style: AdminText.price),
             ],
           ),
           if (note != null) ...[
@@ -1353,7 +1354,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      '₹${(item.price * item.qty).toStringAsFixed(0)}',
+                      formatInr(item.price * item.qty),
                       style: AdminText.title,
                     ),
                   ],
@@ -1366,15 +1367,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     );
   }
 
-  // Whole-rupee amounts show with no decimals; anything with real paise
-  // (e.g. ₹4.38) keeps them — a flat toStringAsFixed(0) would silently
-  // truncate that precision away.
-  String _money(double v) {
-    final rounded = double.parse(v.toStringAsFixed(2));
-    return rounded == rounded.roundToDouble()
-        ? '₹${rounded.toStringAsFixed(0)}'
-        : '₹${rounded.toStringAsFixed(2)}';
-  }
+  String _money(double v) => formatInr(v);
 
   Widget _buildPaymentSummary(AdminOrder order) {
     return AdminCard(

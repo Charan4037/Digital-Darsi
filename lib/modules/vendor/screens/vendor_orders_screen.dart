@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/vendor_models.dart';
@@ -145,7 +146,7 @@ class _OrderCard extends StatelessWidget {
                 _PillInfo(label: order.paymentMethod, icon: Icons.payment_rounded),
                 const Spacer(),
                 Text(
-                  '₹${order.grandTotal.toStringAsFixed(0)}',
+                  formatInr(order.grandTotal),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w900,

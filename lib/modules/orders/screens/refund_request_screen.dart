@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/api/api_service.dart';
 import '../../../data/models/order_history_model.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
 
@@ -194,7 +195,7 @@ class _RefundRequestScreenState extends State<RefundRequestScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Total: ${widget.order.formattedGrandTotal ?? '₹${widget.order.grandTotal.toStringAsFixed(0)}'}',
+            'Total: ${widget.order.formattedGrandTotal ?? formatInr(widget.order.grandTotal)}',
             style: const TextStyle(
               fontSize: 14,
               color: AppColors.textColor,
@@ -252,7 +253,7 @@ class _RefundRequestScreenState extends State<RefundRequestScreen> {
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              'Qty: ${item.quantity}  •  ${item.formattedTotal ?? '₹${item.total.toStringAsFixed(0)}'}',
+              'Qty: ${item.quantity}  •  ${item.formattedTotal ?? formatInr(item.total)}',
               style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.secondaryTextColor,

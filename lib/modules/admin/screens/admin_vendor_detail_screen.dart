@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kInk, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -272,7 +273,7 @@ class _OverviewTab extends StatelessWidget {
                           Text(o.customerName, style: AdminText.subtitle),
                         ]),
                       ),
-                      Text('₹${o.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+                      Text(formatInr(o.grandTotal), style: AdminText.price),
                       const SizedBox(width: 4),
                       const Icon(Icons.chevron_right_rounded, size: 18, color: kEyebrow),
                     ]),
@@ -370,7 +371,25 @@ class _ProductsTab extends StatefulWidget {
 
 class _ProductsTabState extends State<_ProductsTab> {
   final _api = AdminApiService();
-  List<AdminProduct> _products = [];
+  // Always the vendor's WHOLE catalog, unfiltered — search/stock/active/
+  // category filtering all happen client-side below (see _visibleProducts)
+  // instead of round-tripping to the server per keystroke. This is what
+  // makes the "Order" field able to stay correct no matter what's currently
+  // filtered into view: a reorder always ranks a product against its full
+  // main-category group from `_allProducts`, never against just whatever
+  // happens to be visible — otherwise reordering while filtered would
+  // silently orphan/collide with the hidden siblings' existing ranks.
+  List<AdminProduct> _allProducts = [];
+  // Which main-category group shows first, and each product's position in
+  // the server's original fetch order — both captured once per _load(),
+  // not recomputed from `_allProducts`' live order, because reordering
+  // never physically splices `_allProducts` itself anymore (see
+  // _compareForDisplay). A group's rank never changes from a within-group
+  // reorder, and the original-fetch index is only a stable tiebreak for
+  // products that were never explicitly ranked (both still share
+  // vendorSortOrder == 0).
+  Map<int?, int> _mainCategoryGroupOrder = {};
+  Map<int, int> _originalIndexById = {};
   bool _loading = true;
   String? _error;
   bool _accessDenied = false;
@@ -378,13 +397,6 @@ class _ProductsTabState extends State<_ProductsTab> {
   String _filter = 'All';
   int? _categoryId;
   String? _categoryName;
-
-  static const _filterValues = {
-    'In Stock': 'inStock',
-    'Out of Stock': 'outOfStock',
-    'Active': 'active',
-    'Inactive': 'inactive',
-  };
 
   @override
   void initState() {
@@ -399,16 +411,25 @@ class _ProductsTabState extends State<_ProductsTab> {
       _accessDenied = false;
     });
     try {
-      final result = await _api.getVendorProducts(
-        widget.vendorId,
-        limit: 100,
-        search: _search.isEmpty ? null : _search,
-        filter: _filterValues[_filter],
-        categoryId: _categoryId,
-      );
+      // No "load more"/infinite scroll on this tab — one fetch is meant to
+      // cover the vendor's whole catalog (grouping-by-category and the
+      // reorder feature both only operate on whatever's actually loaded
+      // here). 2000 matches the backend's raised ceiling in
+      // AdminVendorsController.GetVendorProducts. Unfiltered — see
+      // _allProducts.
+      final result = await _api.getVendorProducts(widget.vendorId, limit: 2000);
       if (!mounted) return;
+      final groupOrder = <int?, int>{};
+      final originalIndex = <int, int>{};
+      for (var i = 0; i < result.items.length; i++) {
+        final p = result.items[i];
+        originalIndex.putIfAbsent(p.id, () => i);
+        groupOrder.putIfAbsent(p.mainCategoryId, () => groupOrder.length);
+      }
       setState(() {
-        _products = result.items;
+        _allProducts = result.items;
+        _mainCategoryGroupOrder = groupOrder;
+        _originalIndexById = originalIndex;
         _loading = false;
       });
     } catch (e) {
@@ -421,6 +442,29 @@ class _ProductsTabState extends State<_ProductsTab> {
     }
   }
 
+  /// Display order for two products: group first (see
+  /// _mainCategoryGroupOrder), then within-vendor rank ascending (see
+  /// AdminVendorsController.ReorderProducts), then original fetch order as
+  /// a stable tiebreak for products that were never explicitly ranked.
+  /// Used to derive a freshly-sorted view every build — same pattern as
+  /// admin_categories_screen.dart's `_currentChildren` getter — instead of
+  /// physically splicing `_allProducts`' own order, so a reorder only needs
+  /// to mutate the affected products' `vendorSortOrder` fields and setState:
+  /// no full reload, no scroll-position-destroying rebuild, and nothing for
+  /// a missed rebuild to desync (the next build always re-derives the
+  /// correct order straight from those field values).
+  int _compareForDisplay(AdminProduct a, AdminProduct b) {
+    final groupA = _mainCategoryGroupOrder[a.mainCategoryId] ?? 1 << 30;
+    final groupB = _mainCategoryGroupOrder[b.mainCategoryId] ?? 1 << 30;
+    if (groupA != groupB) return groupA.compareTo(groupB);
+    if (a.vendorSortOrder != b.vendorSortOrder) return a.vendorSortOrder.compareTo(b.vendorSortOrder);
+    final origA = _originalIndexById[a.id] ?? 1 << 30;
+    final origB = _originalIndexById[b.id] ?? 1 << 30;
+    return origA.compareTo(origB);
+  }
+
+  /// Filtering is client-side (see _visibleProducts) — picking/clearing a
+  /// category is just a setState, no re-fetch needed.
   Future<void> _pickCategory() async {
     final result = await showCategoryPicker(
       context,
@@ -433,7 +477,6 @@ class _ProductsTabState extends State<_ProductsTab> {
       _categoryId = result.id;
       _categoryName = result.name;
     });
-    _load();
   }
 
   void _clearCategory() {
@@ -441,7 +484,69 @@ class _ProductsTabState extends State<_ProductsTab> {
       _categoryId = null;
       _categoryName = null;
     });
-    _load();
+  }
+
+  /// Every category id in [id]'s subtree (including [id] itself) — same
+  /// walk as admin_categories_screen.dart's private `_subtreeIds`, kept as
+  /// its own copy since that one isn't exported.
+  Set<int> _categorySubtreeIds(int id) {
+    final byParent = groupByParent(widget.categories);
+    final result = <int>{};
+    final stack = [id];
+    while (stack.isNotEmpty) {
+      final cur = stack.removeLast();
+      if (!result.add(cur)) continue;
+      for (final child in byParent[cur] ?? const []) {
+        stack.add(child.id);
+      }
+    }
+    return result;
+  }
+
+  /// `_allProducts`, freshly re-sorted for display (see
+  /// _compareForDisplay), narrowed by whatever search/stock/active/category
+  /// filters are currently active — client-side, so filtering is instant
+  /// and always has the full catalog to work from (see _allProducts).
+  List<AdminProduct> get _visibleProducts {
+    Iterable<AdminProduct> list = [..._allProducts]..sort(_compareForDisplay);
+    if (_categoryId != null) {
+      final subtree = _categorySubtreeIds(_categoryId!);
+      list = list.where((p) => p.categoryId != null && subtree.contains(p.categoryId));
+    }
+    if (_search.isNotEmpty) {
+      final q = _search.toLowerCase();
+      list = list.where((p) =>
+          p.name.toLowerCase().contains(q) ||
+          (p.nameTe?.toLowerCase().contains(q) ?? false) ||
+          p.sku.toLowerCase().contains(q));
+    }
+    switch (_filter) {
+      case 'In Stock':
+        list = list.where((p) => p.inStock);
+        break;
+      case 'Out of Stock':
+        list = list.where((p) => !p.inStock);
+        break;
+      case 'Active':
+        list = list.where((p) => p.active);
+        break;
+      case 'Inactive':
+        list = list.where((p) => !p.active);
+        break;
+    }
+    return list.toList();
+  }
+
+  /// `_allProducts`, freshly re-sorted (see _compareForDisplay) and grouped
+  /// by main category — this is the "full group" every reorder operates
+  /// on, independent of the currently active filters.
+  Map<int?, List<AdminProduct>> get _groupsByMainCategoryId {
+    final sorted = [..._allProducts]..sort(_compareForDisplay);
+    final map = <int?, List<AdminProduct>>{};
+    for (final p in sorted) {
+      map.putIfAbsent(p.mainCategoryId, () => []).add(p);
+    }
+    return map;
   }
 
   Future<void> _toggle(AdminProduct p) async {
@@ -467,6 +572,59 @@ class _ProductsTabState extends State<_ProductsTab> {
     }
   }
 
+  /// Moves [product] to the given 1-based rank among the OTHER products
+  /// sharing its own main category — always its full group from
+  /// `_groupsByMainCategoryId`, regardless of whatever search/stock/
+  /// active/category filter is currently narrowing what's on screen (see
+  /// _visibleProducts). Same UX as _AdminCategoriesScreenState._setPosition
+  /// (type "1" on the 11th item to pull it straight to the front):
+  /// mutates the group's `vendorSortOrder` fields in place and setState —
+  /// deliberately does NOT reload from the server on success. A full
+  /// reload swaps the whole tab's widget subtree out to a spinner and back,
+  /// which discards the ListView's scroll offset — scrolled deep into a
+  /// long catalog, editing one rank, and getting bounced back to the top on
+  /// every single edit. It's also unnecessary: _compareForDisplay derives
+  /// display order straight from these field values every build, so
+  /// there's nothing for a missed rebuild to desync (unlike the earlier,
+  /// array-splice-based version of this method, which is what caused
+  /// duplicate-looking ranks). Reverts the fields back on failure, same as
+  /// the categories screen.
+  Future<void> _setProductPosition(AdminProduct product, int oneBasedRank) async {
+    final group = _groupsByMainCategoryId[product.mainCategoryId] ?? [product];
+    final oldIndex = group.indexWhere((p) => p.id == product.id);
+    if (oldIndex < 0) return;
+    final newIndex = (oneBasedRank - 1).clamp(0, group.length - 1);
+    if (newIndex == oldIndex) return;
+
+    final oldOrders = {for (final p in group) p.id: p.vendorSortOrder};
+    final reordered = [...group];
+    reordered.insert(newIndex, reordered.removeAt(oldIndex));
+
+    setState(() {
+      for (var i = 0; i < reordered.length; i++) {
+        reordered[i].vendorSortOrder = i;
+      }
+    });
+    try {
+      await _api.reorderVendorProducts(widget.vendorId, [
+        for (final p in reordered) (productId: p.id, sortOrder: p.vendorSortOrder),
+      ]);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        for (final p in reordered) {
+          p.vendorSortOrder = oldOrders[p.id]!;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: kDanger,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    }
+  }
+
   Future<void> _deleteProduct(AdminProduct product) async {
     final confirmed = await showAdminConfirmDialog(
       context,
@@ -480,7 +638,7 @@ class _ProductsTabState extends State<_ProductsTab> {
     try {
       await _api.deleteProduct(product.id);
       if (!mounted) return;
-      setState(() => _products.removeWhere((p) => p.id == product.id));
+      setState(() => _allProducts.removeWhere((p) => p.id == product.id));
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: const Text('Product removed'),
         backgroundColor: kDanger,
@@ -510,10 +668,7 @@ class _ProductsTabState extends State<_ProductsTab> {
               Expanded(
                 child: AdminSearchField(
                   hint: 'Search products or SKU…',
-                  onChanged: (v) {
-                    setState(() => _search = v);
-                    _load();
-                  },
+                  onChanged: (v) => setState(() => _search = v),
                 ),
               ),
               if (widget.canWriteProducts) ...[
@@ -542,10 +697,7 @@ class _ProductsTabState extends State<_ProductsTab> {
               child: AdminFilterChips(
                 options: const ['All', 'In Stock', 'Out of Stock', 'Active', 'Inactive'],
                 selected: _filter,
-                onSelect: (f) {
-                  setState(() => _filter = f);
-                  _load();
-                },
+                onSelect: (f) => setState(() => _filter = f),
               ),
             ),
             const SizedBox(height: AdminSpace.sm),
@@ -568,29 +720,72 @@ class _ProductsTabState extends State<_ProductsTab> {
                   ? AdminAccessDeniedState(onRefresh: _load)
                   : _error != null
                   ? AdminErrorState(message: _error!, onRetry: _load)
-                  : _products.isEmpty
+                  : _visibleProducts.isEmpty
                       ? AdminEmptyState(
                           icon: Icons.inventory_2_outlined,
-                          title: _search.isNotEmpty ? 'No products found' : 'No products yet')
+                          title: _allProducts.isEmpty ? 'No products yet' : 'No products found')
                       : RefreshIndicator(
                           color: kAdminPrimary,
                           onRefresh: _load,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.all(AdminSpace.lg),
-                            itemCount: _products.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
-                            itemBuilder: (ctx, i) {
-                              final p = _products[i];
-                              return _VendorProductCard(
-                                product: p,
-                                canWriteVendors: widget.canWriteVendors,
-                                canWriteProducts: widget.canWriteProducts,
-                                onToggle: () => _toggle(p),
-                                onEdit: () => widget.onEdit(p),
-                                onDelete: () => _deleteProduct(p),
-                              );
-                            },
-                          ),
+                          child: Builder(builder: (context) {
+                            // Flatten the currently-visible (filtered)
+                            // products into a header + product row list,
+                            // grouped by main category — headers/grouping
+                            // use the filtered view, but each row's rank is
+                            // always computed against its FULL group (see
+                            // _groupsByMainCategoryId), so the number shown
+                            // stays correct and editable no matter what
+                            // search/stock/active/category filter is active.
+                            final visible = _visibleProducts;
+                            final fullGroups = _groupsByMainCategoryId;
+                            final rows = <_ProductRow>[];
+                            int? lastMainCategoryId;
+                            var first = true;
+                            for (final p in visible) {
+                              if (first || p.mainCategoryId != lastMainCategoryId) {
+                                if (p.mainCategoryName != null && p.mainCategoryName!.isNotEmpty) {
+                                  rows.add(_ProductRow.header(p.mainCategoryName!));
+                                }
+                                lastMainCategoryId = p.mainCategoryId;
+                                first = false;
+                              }
+                              final fullGroup = fullGroups[p.mainCategoryId] ?? [p];
+                              final rank = fullGroup.indexWhere((x) => x.id == p.id) + 1;
+                              rows.add(_ProductRow.product(p, rank < 1 ? 1 : rank));
+                            }
+                            return ListView.builder(
+                              padding: const EdgeInsets.all(AdminSpace.lg),
+                              itemCount: rows.length,
+                              itemBuilder: (ctx, i) {
+                                final row = rows[i];
+                                if (row.headerTitle != null) {
+                                  return Padding(
+                                    padding: EdgeInsets.only(top: i == 0 ? 0 : AdminSpace.md, bottom: AdminSpace.sm),
+                                    child: Text(
+                                      row.headerTitle!,
+                                      style: AdminText.title.copyWith(color: kAdminPrimary, fontWeight: FontWeight.w800),
+                                    ),
+                                  );
+                                }
+                                final p = row.product!;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: AdminSpace.sm),
+                                  child: _VendorProductCard(
+                                    key: ValueKey(p.id),
+                                    product: p,
+                                    rank: row.rank,
+                                    canReorder: widget.canWriteVendors,
+                                    canWriteVendors: widget.canWriteVendors,
+                                    canWriteProducts: widget.canWriteProducts,
+                                    onToggle: () => _toggle(p),
+                                    onEdit: () => widget.onEdit(p),
+                                    onDelete: () => _deleteProduct(p),
+                                    onRankSubmit: (rank) => _setProductPosition(p, rank),
+                                  ),
+                                );
+                              },
+                            );
+                          }),
                         ),
         ),
       ],
@@ -598,20 +793,43 @@ class _ProductsTabState extends State<_ProductsTab> {
   }
 }
 
+/// One flattened row in the (possibly grouped, possibly filtered) Products
+/// tab list — either a section header for a main category, or a product
+/// with its rank (always computed against its full, unfiltered group — see
+/// _ProductsTabState._setProductPosition).
+class _ProductRow {
+  final String? headerTitle;
+  final AdminProduct? product;
+  final int rank;
+
+  _ProductRow.header(this.headerTitle)
+      : product = null,
+        rank = 0;
+
+  _ProductRow.product(this.product, this.rank) : headerTitle = null;
+}
+
 class _VendorProductCard extends StatelessWidget {
   final AdminProduct product;
+  final int rank;
+  final bool canReorder;
   final bool canWriteVendors;
   final bool canWriteProducts;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<int> onRankSubmit;
   const _VendorProductCard({
+    super.key,
     required this.product,
+    required this.rank,
+    required this.canReorder,
     required this.canWriteVendors,
     required this.canWriteProducts,
     required this.onToggle,
     required this.onEdit,
     required this.onDelete,
+    required this.onRankSubmit,
   });
 
   @override
@@ -645,6 +863,16 @@ class _VendorProductCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (canReorder) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text('Order:', style: AdminText.subtitle),
+                      const SizedBox(width: 6),
+                      _ProductPositionInput(key: ValueKey('rank-${product.id}'), position: rank, onSubmit: onRankSubmit),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 2),
                 Text(product.sku, style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 8),
@@ -653,9 +881,9 @@ class _VendorProductCard extends StatelessWidget {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('₹${product.effectivePrice.toStringAsFixed(0)}', style: AdminText.price),
+                    Text(formatInr(product.effectivePrice), style: AdminText.price),
                     if (discount > 0) ...[
-                      Text('₹${product.price.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11.5, color: kEyebrow, decoration: TextDecoration.lineThrough)),
+                      Text(formatInr(product.price), style: const TextStyle(fontSize: 11.5, color: kEyebrow, decoration: TextDecoration.lineThrough)),
                       StatusPill(label: '$discount% off', color: kSuccess, dense: true),
                     ],
                     StatusPill(label: product.inStock ? 'In stock' : 'Out of stock', color: product.inStock ? kSuccess : kDanger, dense: true),
@@ -674,6 +902,84 @@ class _VendorProductCard extends StatelessWidget {
           if (canWriteProducts)
             AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
         ],
+      ),
+    );
+  }
+}
+
+/// Editable 1-based rank field shown on each vendor product row — typing
+/// "1" on the 11th item pulls it straight to the front instead of requiring
+/// ten separate taps. Ranks this product against the vendor's *other*
+/// products only (see AdminVendorsController.ReorderProducts); unrelated to
+/// where this vendor's whole block sits relative to other vendors. Same
+/// widget shape as admin_categories_screen.dart's `_PositionInput`.
+class _ProductPositionInput extends StatefulWidget {
+  final int position;
+  final ValueChanged<int> onSubmit;
+  const _ProductPositionInput({super.key, required this.position, required this.onSubmit});
+
+  @override
+  State<_ProductPositionInput> createState() => _ProductPositionInputState();
+}
+
+class _ProductPositionInputState extends State<_ProductPositionInput> {
+  late final TextEditingController _controller = TextEditingController(text: '${widget.position}');
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(() {
+      if (!_focusNode.hasFocus) _commit();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProductPositionInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A sibling's edit can shift this row's rank without this field itself
+    // being touched — resync the displayed number, but never while the
+    // admin has it focused (would clobber whatever they're mid-typing).
+    if (widget.position != oldWidget.position && !_focusNode.hasFocus) {
+      _controller.text = '${widget.position}';
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _commit() {
+    final parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null || parsed < 1 || parsed == widget.position) {
+      _controller.text = '${widget.position}';
+      return;
+    }
+    widget.onSubmit(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 40,
+      height: 34,
+      child: TextField(
+        controller: _controller,
+        focusNode: _focusNode,
+        textAlign: TextAlign.center,
+        keyboardType: TextInputType.number,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: kAdminPrimary),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 6),
+          filled: true,
+          fillColor: kAdminPrimarySoft,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
+        ),
+        onSubmitted: (_) => _focusNode.unfocus(),
       ),
     );
   }
@@ -961,7 +1267,7 @@ class _OrdersTabState extends State<_OrdersTab> {
                                     const SizedBox(width: AdminSpace.sm),
                                     StatusPill(label: o.status.label, color: o.status.color, dense: true),
                                     const Spacer(),
-                                    Text('₹${o.grandTotal.toStringAsFixed(0)}', style: AdminText.price),
+                                    Text(formatInr(o.grandTotal), style: AdminText.price),
                                   ]),
                                   const SizedBox(height: 6),
                                   Text(o.customerName, style: AdminText.subtitle),
@@ -1124,7 +1430,7 @@ class _TransactionsTabState extends State<_TransactionsTab> {
                     ),
                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                       Text(
-                        '${isCredit ? '+' : '-'}₹${t.amount.toStringAsFixed(0)}',
+                        '${isCredit ? '+' : '-'}${formatInr(t.amount)}',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: isCredit ? kSuccess : kDanger),
                       ),
                       const SizedBox(height: 3),
@@ -1207,7 +1513,7 @@ class _MiniProductCard extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(product.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text('₹${effective.toStringAsFixed(0)} · ${product.categoryName}', style: AdminText.subtitle),
+          Text('${formatInr(effective)} · ${product.categoryName}', style: AdminText.subtitle),
         ])),
         StatusPill(label: product.inStock ? 'In stock' : 'Out of stock', color: product.inStock ? kSuccess : kDanger, dense: true),
       ]),

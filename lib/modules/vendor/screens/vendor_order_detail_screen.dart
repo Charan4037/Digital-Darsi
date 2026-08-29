@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/vendor_models.dart';
@@ -267,7 +268,7 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                 children: [
                   _BillRow(
                     label: 'Items Total',
-                    value: '₹${o.grandTotal.toStringAsFixed(0)}',
+                    value: formatInr(o.grandTotal),
                   ),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
@@ -275,7 +276,7 @@ class _VendorOrderDetailScreenState extends State<VendorOrderDetailScreen> {
                   ),
                   _BillRow(
                     label: 'Grand Total',
-                    value: '₹${o.grandTotal.toStringAsFixed(0)}',
+                    value: formatInr(o.grandTotal),
                     bold: true,
                   ),
                 ],
@@ -592,7 +593,7 @@ class _ItemRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          '₹${(item.price * item.qty).toStringAsFixed(0)}',
+          formatInr(item.price * item.qty),
           style: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w800,

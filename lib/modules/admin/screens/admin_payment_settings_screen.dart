@@ -150,15 +150,17 @@ class _AdminPaymentSettingsScreenState extends State<AdminPaymentSettingsScreen>
               ? AdminAccessDeniedState(onRefresh: _load)
               : _error != null
                   ? AdminErrorState(message: _error!, onRetry: _load)
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.all(AdminSpace.lg),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildMethodsCard(),
-                          const SizedBox(height: AdminSpace.lg),
-                          _buildKeysCard(),
-                        ],
+                  : SafeArea(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(AdminSpace.lg),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildMethodsCard(),
+                            const SizedBox(height: AdminSpace.lg),
+                            _buildKeysCard(),
+                          ],
+                        ),
                       ),
                     ),
     );

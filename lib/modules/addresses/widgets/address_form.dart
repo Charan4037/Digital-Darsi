@@ -138,17 +138,41 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
         children: [
           Row(
             children: [
-              Expanded(child: _field(_firstName, 'First name', required: true)),
+              Expanded(
+                child: _field(
+                  _firstName,
+                  'First name',
+                  required: true,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.deny(RegExp(r'[0-9]')),
+                  ],
+                  extraValidator: (v) => RegExp(r"^[a-zA-Z\s'-]+$").hasMatch(v!)
+                      ? null
+                      : 'Name cannot contain numbers',
+                ),
+              ),
               const SizedBox(width: 12),
-              Expanded(child: _field(_lastName, 'Last name', required: true)),
+              Expanded(
+                child: _field(
+                  _lastName,
+                  'Last name',
+                  required: true,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.deny(RegExp(r'[0-9]')),
+                  ],
+                  extraValidator: (v) => RegExp(r"^[a-zA-Z\s'-]+$").hasMatch(v!)
+                      ? null
+                      : 'Name cannot contain numbers',
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
           _field(
             _email,
-            'Email',
+            'Email (optional)',
             keyboardType: TextInputType.emailAddress,
-            required: true,
+            required: false,
             extraValidator: (v) {
               final emailRegex = RegExp(
                   r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$');
@@ -158,7 +182,7 @@ class _AddressFormWidgetState extends State<AddressFormWidget> {
           const SizedBox(height: 12),
           _field(
             _phone,
-            'Phone',
+            'Phone Number',
             keyboardType: TextInputType.number,
             maxLength: 10,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],

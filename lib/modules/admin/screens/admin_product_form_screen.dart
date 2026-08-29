@@ -11,6 +11,14 @@ import 'admin_vendors_screen.dart' show showVendorPicker;
 import '../widgets/html_editable_field.dart';
 import '../widgets/admin_ui.dart';
 
+/// Renders a price for a text field's initial value without losing a
+/// fractional part (e.g. 4.5) — a flat `toStringAsFixed(0)` would silently
+/// round it to 5, and re-saving the form would then overwrite the real
+/// price. Whole prices still show without a trailing ".0" so the field
+/// isn't cluttered for the common case. Same convention as
+/// AdminDeliveryTypesScreen's price field.
+String _fmtPrice(double price) => price == price.truncateToDouble() ? price.toStringAsFixed(0) : price.toString();
+
 class AdminProductFormScreen extends StatefulWidget {
   final AdminProduct? product;
   final String? vendorName;
@@ -77,9 +85,9 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     _nameCtrl      = TextEditingController(text: p?.name ?? '');
     _skuCtrl       = TextEditingController(text: p?.sku ?? '');
     _vendorCtrl    = TextEditingController(text: p?.vendorName ?? widget.vendorName ?? '');
-    _priceCtrl     = TextEditingController(text: p != null ? p.price.toStringAsFixed(0) : '');
+    _priceCtrl     = TextEditingController(text: p != null ? _fmtPrice(p.price) : '');
     _salePriceCtrl = TextEditingController(
-        text: p?.specialPrice != null ? p!.specialPrice!.toStringAsFixed(0) : '');
+        text: p?.specialPrice != null ? _fmtPrice(p!.specialPrice!) : '');
     _minQtyCtrl    = TextEditingController(text: p?.minQty != null ? '${p!.minQty}' : '1');
     _maxQtyCtrl    = TextEditingController(text: p?.maxQty != null ? '${p!.maxQty}' : '');
     // A real, non-zero stock qty on an existing product is always shown as-is
@@ -712,9 +720,9 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                   child: TextFormField(
                     controller: _priceCtrl,
                     enabled: _canWrite,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: adminInputDecoration('e.g. 299'),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                    decoration: adminInputDecoration('e.g. 299 or 4.50'),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
@@ -727,9 +735,23 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                   child: TextFormField(
                     controller: _salePriceCtrl,
                     enabled: _canWrite,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                     decoration: adminInputDecoration('Optional'),
+                    // Optional field, but if set it must be a real discount —
+                    // a sale price >= the regular price would silently
+                    // become the price actually charged storefront-wide
+                    // (discountPercent goes negative, hiding the badge, with
+                    // no other warning anywhere).
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return null;
+                      final sale = double.tryParse(v.trim());
+                      if (sale == null) return 'Invalid number';
+                      if (sale <= 0) return 'Must be greater than 0';
+                      final price = double.tryParse(_priceCtrl.text.trim());
+                      if (price != null && sale >= price) return 'Must be less than Price';
+                      return null;
+                    },
                   ),
                 ),
               ),
@@ -1245,8 +1267,8 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
     final v = widget.variant;
     _valueCtrl = TextEditingController(text: v?.value ?? '');
     _labelCtrl = TextEditingController(text: v?.label ?? widget.defaultLabel);
-    _priceCtrl = TextEditingController(text: v != null ? v.price.toStringAsFixed(0) : '');
-    _salePriceCtrl = TextEditingController(text: v?.specialPrice != null ? v!.specialPrice!.toStringAsFixed(0) : '');
+    _priceCtrl = TextEditingController(text: v != null ? _fmtPrice(v.price) : '');
+    _salePriceCtrl = TextEditingController(text: v?.specialPrice != null ? _fmtPrice(v!.specialPrice!) : '');
     _stockCtrl = TextEditingController(text: v != null ? '${v.stockQty}' : '0');
     _minQtyCtrl = TextEditingController(text: v?.minQty != null ? '${v!.minQty}' : '1');
     _maxQtyCtrl = TextEditingController(text: v?.maxQty != null ? '${v!.maxQty}' : '');
@@ -1320,9 +1342,9 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
                       label: 'Price (₹) *',
                       child: TextFormField(
                         controller: _priceCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: adminInputDecoration('e.g. 200'),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                        decoration: adminInputDecoration('e.g. 200 or 4.50'),
                         validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
                     ),
@@ -1333,9 +1355,22 @@ class _VariantFormDialogState extends State<_VariantFormDialog> {
                       label: 'Sale Price (₹)',
                       child: TextFormField(
                         controller: _salePriceCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                         decoration: adminInputDecoration('Optional'),
+                        // See the same validator on the product form's Sale
+                        // Price field — a variant's sale price >= its own
+                        // price is the same silent-overcharge bug, just at
+                        // the variant level.
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          final sale = double.tryParse(v.trim());
+                          if (sale == null) return 'Invalid number';
+                          if (sale <= 0) return 'Must be greater than 0';
+                          final price = double.tryParse(_priceCtrl.text.trim());
+                          if (price != null && sale >= price) return 'Must be less than Price';
+                          return null;
+                        },
                       ),
                     ),
                   ),

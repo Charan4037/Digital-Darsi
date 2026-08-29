@@ -1,6 +1,7 @@
 import '../api/api_service.dart';
+import '../../utils/core/currency_formatter.dart';
 
-String _inr(num v) => '\u20B9${v.toStringAsFixed(0)}';
+String _inr(num v) => formatInr(v);
 
 class CartModel {
   final int id;
@@ -29,6 +30,15 @@ class CartModel {
   final List<CartExtraCharge> extraCharges;
   final double extraChargesTotal;
 
+  /// One entry per distinct preorder rule the cart's items resolve to (see
+  /// PreorderService.CartPreorderResolution.Groups on the API side). A cart
+  /// can have several groups at once — two preorder items under two
+  /// different admin rules, each with its own delivery window — so this
+  /// is a list, not one shared date/slot for the whole cart.
+  final List<PreorderGroup> preorderGroups;
+
+  bool get requiresPreorder => preorderGroups.isNotEmpty;
+
   CartModel({
     required this.id,
     required this.isGuest,
@@ -51,7 +61,14 @@ class CartModel {
     required this.items,
     this.extraCharges = const [],
     this.extraChargesTotal = 0,
+    this.preorderGroups = const [],
   });
+
+  /// True once EVERY preorder group has a chosen delivery date/slot — the
+  /// checkout gate checks this, not just [requiresPreorder], since a cart
+  /// with 2 groups isn't ready until both are picked.
+  bool get hasAllPreorderSelections =>
+      preorderGroups.isNotEmpty && preorderGroups.every((g) => g.hasSelection);
 
   /// Builds a cart from a list of items, recomputing the totals locally.
   /// Used when we merge carts client-side (backend has no session, so each
@@ -70,10 +87,10 @@ class CartModel {
       taxTotal: taxTotal,
       discountAmount: discountAmount,
       grandTotal: newGrandTotal,
-      formattedSubTotal: '\u20B9${subTotal.toStringAsFixed(0)}',
+      formattedSubTotal: _inr(subTotal),
       formattedTaxTotal: formattedTaxTotal,
       formattedDiscountAmount: formattedDiscountAmount,
-      formattedGrandTotal: '\u20B9${newGrandTotal.toStringAsFixed(0)}',
+      formattedGrandTotal: _inr(newGrandTotal),
       couponCode: couponCode,
       shippingMethod: shippingMethod,
       paymentMethod: paymentMethod,
@@ -82,6 +99,7 @@ class CartModel {
       items: newItems,
       extraCharges: extraCharges,
       extraChargesTotal: extraChargesTotal,
+      preorderGroups: preorderGroups,
     );
   }
 
@@ -116,8 +134,84 @@ class CartModel {
               .toList() ??
           const [],
       extraChargesTotal: (json['extra_charges_total'] as num?)?.toDouble() ?? 0,
+      preorderGroups: (json['preorder_groups'] as List<dynamic>?)
+              ?.map((e) => PreorderGroup.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
     );
   }
+}
+
+/// One distinct preorder rule's footprint within a cart — its own delivery
+/// window/slots and the specific products it governs, plus whatever the
+/// customer has already selected for it. See PreorderService.CartPreorderGroup
+/// on the API side.
+class PreorderGroup {
+  final int ruleId;
+  final int windowDays;
+  final int minLeadHours;
+  final List<PreorderSlotOption> slots;
+  final List<int> productIds;
+  final DateTime? selectedDate;
+  final int? selectedSlotId;
+
+  const PreorderGroup({
+    required this.ruleId,
+    required this.windowDays,
+    required this.minLeadHours,
+    required this.slots,
+    required this.productIds,
+    this.selectedDate,
+    this.selectedSlotId,
+  });
+
+  bool get hasSelection => selectedDate != null && selectedSlotId != null;
+
+  PreorderSlotOption? get selectedSlot {
+    for (final s in slots) {
+      if (s.id == selectedSlotId) return s;
+    }
+    return null;
+  }
+
+  factory PreorderGroup.fromJson(Map<String, dynamic> json) => PreorderGroup(
+        ruleId: (json['rule_id'] as num?)?.toInt() ?? 0,
+        windowDays: (json['window_days'] as num?)?.toInt() ?? 6,
+        minLeadHours: (json['min_lead_hours'] as num?)?.toInt() ?? 12,
+        slots: (json['slots'] as List<dynamic>?)
+                ?.map((e) => PreorderSlotOption.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        productIds: (json['product_ids'] as List<dynamic>?)
+                ?.map((e) => (e as num).toInt())
+                .toList() ??
+            const [],
+        selectedDate: DateTime.tryParse(json['selected_delivery_date'] as String? ?? ''),
+        selectedSlotId: (json['selected_slot_id'] as num?)?.toInt(),
+      );
+}
+
+/// A delivery time-of-day window offered for a cart that requires preorder
+/// — mirrors the admin-side `AdminPreorderSlot` shape.
+class PreorderSlotOption {
+  final int id;
+  final String label;
+  final String startTime; // "HH:mm"
+  final String endTime;
+
+  const PreorderSlotOption({
+    required this.id,
+    required this.label,
+    required this.startTime,
+    required this.endTime,
+  });
+
+  factory PreorderSlotOption.fromJson(Map<String, dynamic> json) => PreorderSlotOption(
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        label: json['label'] as String? ?? '',
+        startTime: json['start_time'] as String? ?? '',
+        endTime: json['end_time'] as String? ?? '',
+      );
 }
 
 /// A single admin-defined charge (e.g. "Handling Charges") already resolved
@@ -163,6 +257,11 @@ class CartItemModel {
   final int quantity;
   final String? type;
   final String name;
+  final bool isPreorder;
+
+  /// Which preorder group (rule) this item belongs to, when [isPreorder] —
+  /// matches [PreorderGroup.ruleId]. Null for regular items.
+  final int? preorderRuleId;
   final double price;
   final double total;
   final double discountAmount;
@@ -199,6 +298,8 @@ class CartItemModel {
     required this.quantity,
     this.type,
     required this.name,
+    this.isPreorder = false,
+    this.preorderRuleId,
     required this.price,
     required this.total,
     required this.discountAmount,
@@ -248,11 +349,13 @@ class CartItemModel {
       quantity: q,
       type: type,
       name: name,
+      isPreorder: isPreorder,
+      preorderRuleId: preorderRuleId,
       price: price,
       total: newTotal,
       discountAmount: discountAmount,
       formattedPrice: formattedPrice,
-      formattedTotal: '\u20B9${newTotal.toStringAsFixed(0)}',
+      formattedTotal: formatInr(newTotal),
       formattedDiscountAmount: formattedDiscountAmount,
       baseImageUrl: baseImageUrl,
       productUrlKey: productUrlKey,
@@ -347,6 +450,8 @@ class CartItemModel {
       quantity: (json['quantity'] as num?)?.toInt() ?? 0,
       type: json['type'] as String?,
       name: json['name'] as String? ?? '',
+      isPreorder: json['is_preorder'] as bool? ?? false,
+      preorderRuleId: (json['preorder_rule_id'] as num?)?.toInt(),
       price: price,
       total: total,
       discountAmount: discount,

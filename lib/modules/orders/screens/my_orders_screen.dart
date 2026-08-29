@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../data/storage/order_history_storage.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
@@ -164,10 +165,11 @@ class _OrderCard extends StatelessWidget {
     return '$day/$m/$y  $hh:$mm $period';
   }
 
+  String _fmtShortDate(DateTime d) => '${d.day}/${d.month}';
+
   @override
   Widget build(BuildContext context) {
-    final total = order.formattedGrandTotal ??
-        '\u20B9${order.grandTotal.toStringAsFixed(0)}';
+    final total = order.formattedGrandTotal ?? formatInr(order.grandTotal);
     return InkWell(
       onTap: () async {
         await Navigator.push(
@@ -218,6 +220,26 @@ class _OrderCard extends StatelessWidget {
                 color: AppColors.secondaryTextColor,
               ),
             ),
+            if (order.isPreorder) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Icon(Icons.event_available_rounded, size: 13, color: AppColors.primaryColor),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Preorder${order.preorderDeliveryDate != null ? ' · delivery ${_fmtShortDate(order.preorderDeliveryDate!)}' : ''}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryColor,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,

@@ -52,6 +52,7 @@ class Loc {
       'deliver_to': 'Deliver to',
       'search_hint': 'Search for products, brands...',
       'shop_by_category': 'Shop by Category',
+      'explore_collections': 'Explore collections from this store',
       'view_all': 'View all',
       'just_for_you': 'Just for you',
       'curated_picks': 'Curated picks from selected store',
@@ -74,11 +75,22 @@ class Loc {
       'english': 'English',
       'save': 'Save Changes',
       'empty_wishlist_msg': 'Tap the heart icon on products to keep track of them.',
+      'admin_dashboard': 'Admin Dashboard',
+      'delete_my_account': 'Delete My Account',
+      'logout_confirm_message': 'Are you sure you want to logout?',
+      'logged_out_success': 'Logged out successfully',
+      'delete_account_title': 'Delete account',
+      'delete_account_message':
+          'This will permanently delete your account and all your data, '
+          'and you will be logged out. Continue?',
+      'delete_label': 'Delete',
+      'account_deleted_success': 'Your account has been deleted.',
     },
     'te': {
       'deliver_to': 'డెలివరీ చిరునామా',
       'search_hint': 'ఉత్పత్తులు, బ్రాండ్‌ల కోసం వెతకండి...',
       'shop_by_category': 'వర్గం వారీగా షాపింగ్ చేయండి',
+      'explore_collections': 'ఈ స్టోర్ నుండి కలెక్షన్‌లను అన్వేషించండి',
       'view_all': 'మొత్తం చూడండి',
       'just_for_you': 'ముఖ్యంగా మీ కోసం',
       'curated_picks': 'ఎంచుకున్న స్టోర్ నుండి ఉత్తమ ఉత్పత్తులు',
@@ -101,6 +113,16 @@ class Loc {
       'english': 'English',
       'save': 'మార్పులను సేవ్ చేయి',
       'empty_wishlist_msg': 'ఉత్పత్తులను ఇష్టమైనవిగా గుర్తించడానికి గుండె గుర్తుపై నొక్కండి.',
+      'admin_dashboard': 'అడ్మిన్ డాష్‌బోర్డ్',
+      'delete_my_account': 'నా ఖాతాను తొలగించండి',
+      'logout_confirm_message': 'మీరు ఖచ్చితంగా లాగ్ అవుట్ చేయాలనుకుంటున్నారా?',
+      'logged_out_success': 'విజయవంతంగా లాగ్ అవుట్ అయ్యారు',
+      'delete_account_title': 'ఖాతాను తొలగించండి',
+      'delete_account_message':
+          'ఇది మీ ఖాతాను మరియు మీ మొత్తం డేటాను శాశ్వతంగా తొలగిస్తుంది, '
+          'మరియు మీరు లాగ్ అవుట్ చేయబడతారు. కొనసాగించాలా?',
+      'delete_label': 'తొలగించు',
+      'account_deleted_success': 'మీ ఖాతా తొలగించబడింది.',
     }
   };
 

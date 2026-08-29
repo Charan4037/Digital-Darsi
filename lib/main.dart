@@ -10,6 +10,7 @@ import 'modules/cart/bloc/cart_bloc.dart';
 import 'modules/cart/bloc/cart_event.dart';
 import 'modules/wishlist/bloc/wishlist_bloc.dart';
 import 'modules/wishlist/bloc/wishlist_event.dart';
+import 'utils/constants/api_config.dart';
 import 'utils/core/connectivity_gate.dart';
 import 'utils/locale/locale_service.dart';
 import 'utils/theme/app_colors.dart';
@@ -19,8 +20,30 @@ import 'utils/theme/app_colors.dart';
 final RouteObserver<ModalRoute<void>> appRouteObserver =
     RouteObserver<ModalRoute<void>>();
 
+// Auto-injected by the Flutter tool whenever a build passes --flavor (e.g.
+// `flutter build apk --flavor prod`) — no dart-define needed for this one.
+const String _flutterFlavor =
+    String.fromEnvironment('FLUTTER_APP_FLAVOR', defaultValue: '');
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Guards the exact footgun already hit once in this project: --flavor
+  // (which picks the Firebase project) and --dart-define=APP_ENV (which
+  // picks the API base URL, see ApiConfig) are two independent switches.
+  // Forgetting the second one ships a prod-branded, prod-Firebase build
+  // that silently talks to a private LAN dev server — every user sees a
+  // broken/empty app with no error anywhere. This can't be an assert()
+  // (stripped from release builds, exactly where this bug bites) — it's a
+  // real check that replaces the whole app with a visible error instead of
+  // shipping broken.
+  if (_flutterFlavor.isNotEmpty &&
+      _flutterFlavor.toLowerCase() != ApiConfig.environmentName) {
+    runApp(_BuildConfigMismatchApp(
+      flavor: _flutterFlavor,
+      appEnv: ApiConfig.environmentName,
+    ));
+    return;
+  }
   // Load the saved language BEFORE any API calls can fire so the first
   // request already carries the correct Accept-Language header.
   await LocaleService.init();
@@ -50,6 +73,48 @@ void main() async {
     debugPrint('[Firebase] Initialization skipped: $e');
   }
   runApp(const DigitalDarsiApp());
+}
+
+/// Shown instead of the real app when `--flavor` and `--dart-define=APP_ENV`
+/// disagree (see the guard in `main()`) — a loud, unmissable build error
+/// rather than a build that installs fine and then silently can't reach any
+/// API. Deliberately not using the app's own theme/strings, since those
+/// aren't guaranteed to make sense in a misconfigured build.
+class _BuildConfigMismatchApp extends StatelessWidget {
+  final String flavor;
+  final String appEnv;
+  const _BuildConfigMismatchApp({required this.flavor, required this.appEnv});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: Text(
+                'Build configuration error\n\n'
+                'Gradle flavor: "$flavor"\n'
+                'APP_ENV dart-define: "$appEnv"\n\n'
+                'These must match. Rebuild with, e.g.:\n'
+                'flutter build apk --release --flavor prod --dart-define=APP_ENV=prod',
+                style: const TextStyle(
+                  color: Colors.redAccent,
+                  fontSize: 15,
+                  fontFamily: 'monospace',
+                  height: 1.5,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class DigitalDarsiApp extends StatefulWidget {

@@ -52,7 +52,9 @@ class AdminApiService {
     if (kDebugMode) debugPrint('[AdminAPI] --> GET $url');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final merged = {..._headers, ...authHeaders};
-      return _client.get(Uri.parse(url), headers: merged).timeout(_requestTimeout);
+      return _client
+          .get(Uri.parse(url), headers: merged)
+          .timeout(_requestTimeout);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     return response;
@@ -63,7 +65,9 @@ class AdminApiService {
     if (kDebugMode) debugPrint('[AdminAPI] --> POST $url ${encoded ?? ''}');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final merged = {..._headers, ...authHeaders};
-      return _client.post(Uri.parse(url), headers: merged, body: encoded).timeout(_requestTimeout);
+      return _client
+          .post(Uri.parse(url), headers: merged, body: encoded)
+          .timeout(_requestTimeout);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     return response;
@@ -77,8 +81,14 @@ class AdminApiService {
     final encoded = body == null ? null : jsonEncode(body);
     if (kDebugMode) debugPrint('[AdminAPI] --> PUT $url ${encoded ?? ''}');
     final response = await auth.authenticatedRequest((authHeaders) async {
-      final merged = {..._headers, ...authHeaders, 'X-Http-Method-Override': 'PUT'};
-      return _client.post(Uri.parse(url), headers: merged, body: encoded).timeout(_requestTimeout);
+      final merged = {
+        ..._headers,
+        ...authHeaders,
+        'X-Http-Method-Override': 'PUT',
+      };
+      return _client
+          .post(Uri.parse(url), headers: merged, body: encoded)
+          .timeout(_requestTimeout);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     return response;
@@ -89,7 +99,9 @@ class AdminApiService {
     if (kDebugMode) debugPrint('[AdminAPI] --> PATCH $url ${encoded ?? ''}');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final merged = {..._headers, ...authHeaders};
-      return _client.patch(Uri.parse(url), headers: merged, body: encoded).timeout(_requestTimeout);
+      return _client
+          .patch(Uri.parse(url), headers: merged, body: encoded)
+          .timeout(_requestTimeout);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     return response;
@@ -99,8 +111,14 @@ class AdminApiService {
   Future<http.Response> _delete(String url) async {
     if (kDebugMode) debugPrint('[AdminAPI] --> DELETE $url');
     final response = await auth.authenticatedRequest((authHeaders) async {
-      final merged = {..._headers, ...authHeaders, 'X-Http-Method-Override': 'DELETE'};
-      return _client.post(Uri.parse(url), headers: merged).timeout(_requestTimeout);
+      final merged = {
+        ..._headers,
+        ...authHeaders,
+        'X-Http-Method-Override': 'DELETE',
+      };
+      return _client
+          .post(Uri.parse(url), headers: merged)
+          .timeout(_requestTimeout);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     return response;
@@ -109,8 +127,15 @@ class AdminApiService {
   Map<String, dynamic> _decodeObject(http.Response response) =>
       jsonDecode(response.body) as Map<String, dynamic>;
 
+  /// Falls back to `"$fallback (HTTP $status)"` — plus a short raw-body
+  /// excerpt when there is one — rather than a bare generic string, so a
+  /// non-JSON error response (an unhandled 500's default error page, a
+  /// proxy/gateway error, an HTML page from a misconfigured base URL) still
+  /// surfaces *something* actionable on screen instead of masking every
+  /// distinct failure behind the same unhelpful message.
   String _extractMessage(http.Response response, String fallback) {
-    if (response.body.isEmpty) return fallback;
+    final withStatus = '$fallback (HTTP ${response.statusCode})';
+    if (response.body.isEmpty) return withStatus;
     try {
       final decoded = jsonDecode(response.body);
       if (decoded is Map<String, dynamic>) {
@@ -118,7 +143,9 @@ class AdminApiService {
         if (m is String && m.isNotEmpty) return m;
       }
     } catch (_) {}
-    return fallback;
+    final excerpt = response.body.trim();
+    if (excerpt.isEmpty) return withStatus;
+    return '$withStatus: ${excerpt.length > 200 ? '${excerpt.substring(0, 200)}…' : excerpt}';
   }
 
   void _throwOnError(http.Response response, String fallback) {
@@ -132,7 +159,10 @@ class AdminApiService {
   String _qs(Map<String, dynamic> params) {
     final entries = params.entries
         .where((e) => e.value != null && e.value.toString().isNotEmpty)
-        .map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value.toString())}');
+        .map(
+          (e) =>
+              '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value.toString())}',
+        );
     return entries.isEmpty ? '' : '?${entries.join('&')}';
   }
 
@@ -144,7 +174,9 @@ class AdminApiService {
     final response = await _get('$baseUrl/api/v1/admin/dashboard');
     _throwOnError(response, 'Failed to load dashboard');
     final json = _decodeObject(response);
-    return AdminDashboardData.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminDashboardData.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   // ===========================================================================
@@ -157,19 +189,17 @@ class AdminApiService {
     String? search,
     String? status,
   }) async {
-    final url = '$baseUrl/api/v1/admin/vendors${_qs({
-      'page': page,
-      'limit': limit,
-      'search': search,
-      'status': status,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/vendors${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendors');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminVendor.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
@@ -179,8 +209,12 @@ class AdminApiService {
   /// Pass [categoryId] to narrow to vendors that actually sell in that
   /// category (or any of its subcategories) — used by the Products list's
   /// Vendor filter once a Category filter is also active.
-  Future<List<AdminVendorOption>> getVendorOptions({bool activeOnly = true, int? categoryId}) async {
-    final url = '$baseUrl/api/v1/admin/vendors/lookup${_qs({'activeOnly': activeOnly, 'categoryId': categoryId})}';
+  Future<List<AdminVendorOption>> getVendorOptions({
+    bool activeOnly = true,
+    int? categoryId,
+  }) async {
+    final url =
+        '$baseUrl/api/v1/admin/vendors/lookup${_qs({'activeOnly': activeOnly, 'categoryId': categoryId})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendors');
     final json = _decodeObject(response);
@@ -197,17 +231,22 @@ class AdminApiService {
     required bool active,
     int sortOrder = 0,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/vendors', body: {
-      'name': name,
-      'nameTe': ?nameTe,
-      'phone': ?phone,
-      'address': ?address,
-      'active': active,
-      'sortOrder': sortOrder,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/vendors',
+      body: {
+        'name': name,
+        'nameTe': ?nameTe,
+        'phone': ?phone,
+        'address': ?address,
+        'active': active,
+        'sortOrder': sortOrder,
+      },
+    );
     _throwOnError(response, 'Failed to create vendor');
     final json = _decodeObject(response);
-    return AdminVendor.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminVendor.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// [sortOrder] — home-page priority; omit to leave it unchanged.
@@ -220,24 +259,31 @@ class AdminApiService {
     required bool active,
     int? sortOrder,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/vendors/$id', body: {
-      'name': name,
-      'nameTe': nameTe ?? '',
-      'phone': phone ?? '',
-      'address': address ?? '',
-      'active': active,
-      'sortOrder': ?sortOrder,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/vendors/$id',
+      body: {
+        'name': name,
+        'nameTe': nameTe ?? '',
+        'phone': phone ?? '',
+        'address': address ?? '',
+        'active': active,
+        'sortOrder': ?sortOrder,
+      },
+    );
     _throwOnError(response, 'Failed to update vendor');
     final json = _decodeObject(response);
-    return AdminVendor.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminVendor.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminVendorDetail> getVendorDetail(int id) async {
     final response = await _get('$baseUrl/api/v1/admin/vendors/$id');
     _throwOnError(response, 'Failed to load vendor');
     final json = _decodeObject(response);
-    return AdminVendorDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminVendorDetail.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> updateVendorStatus(int id, bool active) async {
@@ -246,7 +292,10 @@ class AdminApiService {
       body: {'active': active},
     );
     _throwOnError(response, 'Failed to update vendor status');
-    return _extractMessage(response, active ? 'Vendor activated' : 'Vendor deactivated');
+    return _extractMessage(
+      response,
+      active ? 'Vendor activated' : 'Vendor deactivated',
+    );
   }
 
   Future<({List<AdminProduct> items, AdminPageMeta meta})> getVendorProducts(
@@ -257,39 +306,233 @@ class AdminApiService {
     String? filter,
     int? categoryId,
   }) async {
-    final url = '$baseUrl/api/v1/admin/vendors/$vendorId/products${_qs({
-      'page': page,
-      'limit': limit,
-      'search': search,
-      'filter': filter,
-      'categoryId': categoryId,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/vendors/$vendorId/products${_qs({'page': page, 'limit': limit, 'search': search, 'filter': filter, 'categoryId': categoryId})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendor products');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminProduct.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
-  Future<String> updateVendorProductStatus(int vendorId, int productId, bool active) async {
+  Future<String> updateVendorProductStatus(
+    int vendorId,
+    int productId,
+    bool active,
+  ) async {
     final response = await _patch(
       '$baseUrl/api/v1/admin/vendors/$vendorId/products/$productId/status',
       body: {'active': active},
     );
     _throwOnError(response, 'Failed to update product status');
-    return _extractMessage(response, active ? 'Product activated' : 'Product deactivated');
+    return _extractMessage(
+      response,
+      active ? 'Product activated' : 'Product deactivated',
+    );
+  }
+
+  /// Bulk-updates the within-vendor display order of several of this
+  /// vendor's own products at once — same pattern as [reorderCategories].
+  /// This only ranks products against others from the *same* vendor; it's
+  /// unrelated to a vendor's own [AdminVendor.sortOrder], which ranks whole
+  /// vendor blocks against each other.
+  Future<String> reorderVendorProducts(
+    int vendorId,
+    List<({int productId, int sortOrder})> items,
+  ) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/products/reorder',
+      body: items
+          .map((e) => {'productId': e.productId, 'sortOrder': e.sortOrder})
+          .toList(),
+    );
+    _throwOnError(response, 'Failed to reorder products');
+    return _extractMessage(response, 'Product order updated');
   }
 
   Future<List<AdminCategory>> getVendorCategories(int vendorId) async {
-    final response = await _get('$baseUrl/api/v1/admin/vendors/$vendorId/categories');
+    final response = await _get(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/categories',
+    );
     _throwOnError(response, 'Failed to load categories');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminCategory.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  // ===========================================================================
+  // VENDOR CATEGORY PRIORITY OVERRIDES
+  // (per-category override of a vendor's home-page priority —
+  // /admin/vendors/{vendorId}/category-priority)
+  // ===========================================================================
+
+  Future<List<AdminVendorCategorySortOrder>> getVendorCategoryPriorities(
+    int vendorId,
+  ) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority',
+    );
+    _throwOnError(response, 'Failed to load category priorities');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map(
+          (e) =>
+              AdminVendorCategorySortOrder.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  Future<AdminVendorCategorySortOrder> createVendorCategoryPriority(
+    int vendorId, {
+    required int categoryId,
+    required int sortOrder,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority',
+      body: {
+        'categoryId': categoryId,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add category priority');
+    final json = _decodeObject(response);
+    return AdminVendorCategorySortOrder.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  /// Gives a vendor the same priority across several categories at once.
+  /// Categories that already have a priority set for this vendor are
+  /// skipped (not overwritten) — `skipped` names which ones, so the caller
+  /// can tell the admin to edit those individually instead.
+  Future<
+    ({
+      List<AdminVendorCategorySortOrder> created,
+      List<(int categoryId, String categoryName)> skipped,
+    })
+  >
+  createVendorCategoryPrioritiesBulk(
+    int vendorId, {
+    required List<int> categoryIds,
+    required int sortOrder,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority/bulk',
+      body: {
+        'categoryIds': categoryIds,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add category priorities');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map(
+          (e) =>
+              AdminVendorCategorySortOrder.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map(
+          (e) => (
+            (e['categoryId'] as num).toInt(),
+            e['categoryName'] as String? ?? '',
+          ),
+        )
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  /// Extends an existing bulk-created priority group with more categories,
+  /// copying the group's shared priority onto each new row. Categories that
+  /// already have a priority for this vendor are skipped, same rule as
+  /// [createVendorCategoryPrioritiesBulk].
+  Future<
+    ({
+      List<AdminVendorCategorySortOrder> created,
+      List<(int categoryId, String categoryName)> skipped,
+    })
+  >
+  addCategoriesToVendorPriorityGroup(
+    int vendorId,
+    String groupId,
+    List<int> categoryIds,
+  ) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority/groups/$groupId/categories',
+      body: {'categoryIds': categoryIds},
+    );
+    _throwOnError(response, 'Failed to add categories');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map(
+          (e) =>
+              AdminVendorCategorySortOrder.fromJson(e as Map<String, dynamic>),
+        )
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map(
+          (e) => (
+            (e['categoryId'] as num).toInt(),
+            e['categoryName'] as String? ?? '',
+          ),
+        )
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  Future<AdminVendorCategorySortOrder> updateVendorCategoryPriority(
+    int vendorId,
+    int id, {
+    required int categoryId,
+    required int sortOrder,
+    bool active = true,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority/$id',
+      body: {
+        'categoryId': categoryId,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to update category priority');
+    final json = _decodeObject(response);
+    return AdminVendorCategorySortOrder.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<String> setVendorCategoryPriorityStatus(
+    int vendorId,
+    int id,
+    bool active,
+  ) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority/$id/status',
+      body: {'active': active},
+    );
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deleteVendorCategoryPriority(int vendorId, int id) async {
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-priority/$id',
+    );
+    _throwOnError(response, 'Failed to delete category priority');
+    return _extractMessage(response, 'Category priority removed');
   }
 
   Future<({List<AdminOrder> items, AdminPageMeta meta})> getVendorOrders(
@@ -298,39 +541,41 @@ class AdminApiService {
     int limit = 20,
     String? status,
   }) async {
-    final url = '$baseUrl/api/v1/admin/vendors/$vendorId/orders${_qs({
-      'page': page,
-      'limit': limit,
-      'status': status,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/vendors/$vendorId/orders${_qs({'page': page, 'limit': limit, 'status': status})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendor orders');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminOrder.fromListJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
   /// Note: currently a backend stub — always returns an empty list with a
   /// zeroed summary regardless of real vendor activity. Not a wiring bug.
-  Future<({
-    List<AdminVendorTransaction> items,
-    AdminPageMeta meta,
-    AdminVendorTransactionSummary summary,
-  })> getVendorTransactions(int vendorId, {int page = 1, int limit = 20}) async {
-    final url = '$baseUrl/api/v1/admin/vendors/$vendorId/transactions${_qs({
-      'page': page,
-      'limit': limit,
-    })}';
+  Future<
+    ({
+      List<AdminVendorTransaction> items,
+      AdminPageMeta meta,
+      AdminVendorTransactionSummary summary,
+    })
+  >
+  getVendorTransactions(int vendorId, {int page = 1, int limit = 20}) async {
+    final url =
+        '$baseUrl/api/v1/admin/vendors/$vendorId/transactions${_qs({'page': page, 'limit': limit})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendor transactions');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminVendorTransaction.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     final summary = AdminVendorTransactionSummary.fromJson(
       json['summary'] as Map<String, dynamic>? ?? const {},
     );
@@ -349,21 +594,17 @@ class AdminApiService {
     int? categoryId,
     String? vendorName,
   }) async {
-    final url = '$baseUrl/api/v1/admin/global-products${_qs({
-      'page': page,
-      'limit': limit,
-      'search': search,
-      'filter': filter,
-      'categoryId': categoryId,
-      'vendorName': vendorName,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/global-products${_qs({'page': page, 'limit': limit, 'search': search, 'filter': filter, 'categoryId': categoryId, 'vendorName': vendorName})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load products');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminProduct.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
@@ -386,28 +627,33 @@ class AdminApiService {
     int? minQty,
     int? maxQty,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/global-products', body: {
-      'name': name,
-      'sku': sku,
-      'vendorName': vendorName,
-      'categoryName': ?categoryName,
-      'categoryId': ?categoryId,
-      'price': price,
-      'specialPrice': ?specialPrice,
-      'stockQty': stockQty,
-      'inStock': inStock,
-      'active': active,
-      'shortDescription': ?shortDescription,
-      'description': ?description,
-      'nameTe': ?nameTe,
-      'shortDescriptionTe': ?shortDescriptionTe,
-      'descriptionTe': ?descriptionTe,
-      'minQty': ?minQty,
-      'maxQty': ?maxQty,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/global-products',
+      body: {
+        'name': name,
+        'sku': sku,
+        'vendorName': vendorName,
+        'categoryName': ?categoryName,
+        'categoryId': ?categoryId,
+        'price': price,
+        'specialPrice': ?specialPrice,
+        'stockQty': stockQty,
+        'inStock': inStock,
+        'active': active,
+        'shortDescription': ?shortDescription,
+        'description': ?description,
+        'nameTe': ?nameTe,
+        'shortDescriptionTe': ?shortDescriptionTe,
+        'descriptionTe': ?descriptionTe,
+        'minQty': ?minQty,
+        'maxQty': ?maxQty,
+      },
+    );
     _throwOnError(response, 'Failed to create product');
     final json = _decodeObject(response);
-    return AdminProduct.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminProduct.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminProduct> updateProduct(
@@ -430,40 +676,49 @@ class AdminApiService {
     int? minQty,
     int? maxQty,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/global-products/$id', body: {
-      'name': name,
-      'sku': sku,
-      'vendorName': vendorName,
-      'categoryName': ?categoryName,
-      'categoryId': ?categoryId,
-      'price': price,
-      'specialPrice': ?specialPrice,
-      'stockQty': stockQty,
-      'inStock': inStock,
-      'active': active,
-      // Sent even when empty — an explicit "" means "clear the field", not
-      // "leave unchanged" (see AdminGlobalProductsController.Update()).
-      'shortDescription': shortDescription ?? '',
-      'description': description ?? '',
-      // Telugu fields: sending "" (not omitting) means "clear it and fall
-      // back to mirroring the English text" — same semantics as above.
-      'nameTe': nameTe ?? '',
-      'shortDescriptionTe': shortDescriptionTe ?? '',
-      'descriptionTe': descriptionTe ?? '',
-      'minQty': ?minQty,
-      'maxQty': ?maxQty,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/global-products/$id',
+      body: {
+        'name': name,
+        'sku': sku,
+        'vendorName': vendorName,
+        'categoryName': ?categoryName,
+        'categoryId': ?categoryId,
+        'price': price,
+        'specialPrice': ?specialPrice,
+        'stockQty': stockQty,
+        'inStock': inStock,
+        'active': active,
+        // Sent even when empty — an explicit "" means "clear the field", not
+        // "leave unchanged" (see AdminGlobalProductsController.Update()).
+        'shortDescription': shortDescription ?? '',
+        'description': description ?? '',
+        // Telugu fields: sending "" (not omitting) means "clear it and fall
+        // back to mirroring the English text" — same semantics as above.
+        'nameTe': nameTe ?? '',
+        'shortDescriptionTe': shortDescriptionTe ?? '',
+        'descriptionTe': descriptionTe ?? '',
+        'minQty': ?minQty,
+        'maxQty': ?maxQty,
+      },
+    );
     _throwOnError(response, 'Failed to update product');
     final json = _decodeObject(response);
-    return AdminProduct.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminProduct.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> updateProductStatus(int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/global-products/$id/status', body: {
-      'active': active,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/global-products/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update product status');
-    return _extractMessage(response, active ? 'Product activated' : 'Product deactivated');
+    return _extractMessage(
+      response,
+      active ? 'Product activated' : 'Product deactivated',
+    );
   }
 
   Future<String> deleteProduct(int id) async {
@@ -474,7 +729,9 @@ class AdminApiService {
 
   /// Full image gallery for a product, ordered primary-first.
   Future<List<AdminProductImage>> getProductImages(int productId) async {
-    final response = await _get('$baseUrl/api/v1/admin/global-products/$productId/images');
+    final response = await _get(
+      '$baseUrl/api/v1/admin/global-products/$productId/images',
+    );
     _throwOnError(response, 'Failed to load images');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -483,30 +740,41 @@ class AdminApiService {
   }
 
   /// Adds one image to the product's gallery — does not replace existing ones.
-  Future<AdminProductImage> addProductImage(int productId, File imageFile) async {
+  Future<AdminProductImage> addProductImage(
+    int productId,
+    File imageFile,
+  ) async {
     final url = '$baseUrl/api/v1/admin/global-products/$productId/images';
     if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart image)');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final request = http.MultipartRequest('POST', Uri.parse(url));
       request.headers.addAll(authHeaders);
-      request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+      request.files.add(
+        await http.MultipartFile.fromPath('image', imageFile.path),
+      );
       final streamed = await request.send().timeout(_requestTimeout);
       return http.Response.fromStream(streamed);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     _throwOnError(response, 'Failed to upload image');
     final json = _decodeObject(response);
-    return AdminProductImage.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminProductImage.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> setPrimaryProductImage(int productId, int imageId) async {
-    final response = await _patch('$baseUrl/api/v1/admin/global-products/$productId/images/$imageId/set-primary');
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/global-products/$productId/images/$imageId/set-primary',
+    );
     _throwOnError(response, 'Failed to update main image');
     return _extractMessage(response, 'Main image updated');
   }
 
   Future<String> deleteProductImage(int productId, int imageId) async {
-    final response = await _delete('$baseUrl/api/v1/admin/global-products/$productId/images/$imageId');
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/global-products/$productId/images/$imageId',
+    );
     _throwOnError(response, 'Failed to remove image');
     return _extractMessage(response, 'Image removed');
   }
@@ -516,7 +784,9 @@ class AdminApiService {
   // ===========================================================================
 
   Future<List<AdminProductVariant>> getVariants(int productId) async {
-    final response = await _get('$baseUrl/api/v1/admin/global-products/$productId/variants');
+    final response = await _get(
+      '$baseUrl/api/v1/admin/global-products/$productId/variants',
+    );
     _throwOnError(response, 'Failed to load variants');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -535,19 +805,24 @@ class AdminApiService {
     int? minQty,
     int? maxQty,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/global-products/$productId/variants', body: {
-      'value': value,
-      'label': ?label,
-      'price': price,
-      'specialPrice': ?specialPrice,
-      'stockQty': stockQty,
-      'active': active,
-      'minQty': ?minQty,
-      'maxQty': ?maxQty,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/global-products/$productId/variants',
+      body: {
+        'value': value,
+        'label': ?label,
+        'price': price,
+        'specialPrice': ?specialPrice,
+        'stockQty': stockQty,
+        'active': active,
+        'minQty': ?minQty,
+        'maxQty': ?maxQty,
+      },
+    );
     _throwOnError(response, 'Failed to add variant');
     final json = _decodeObject(response);
-    return AdminProductVariant.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminProductVariant.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminProductVariant> updateVariant(
@@ -562,23 +837,30 @@ class AdminApiService {
     int? minQty,
     int? maxQty,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/global-products/$productId/variants/$variantId', body: {
-      'value': value,
-      'label': ?label,
-      'price': price,
-      'specialPrice': ?specialPrice,
-      'stockQty': stockQty,
-      'active': active,
-      'minQty': ?minQty,
-      'maxQty': ?maxQty,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/global-products/$productId/variants/$variantId',
+      body: {
+        'value': value,
+        'label': ?label,
+        'price': price,
+        'specialPrice': ?specialPrice,
+        'stockQty': stockQty,
+        'active': active,
+        'minQty': ?minQty,
+        'maxQty': ?maxQty,
+      },
+    );
     _throwOnError(response, 'Failed to update variant');
     final json = _decodeObject(response);
-    return AdminProductVariant.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminProductVariant.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> deleteVariant(int productId, int variantId) async {
-    final response = await _delete('$baseUrl/api/v1/admin/global-products/$productId/variants/$variantId');
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/global-products/$productId/variants/$variantId',
+    );
     _throwOnError(response, 'Failed to remove variant');
     return _extractMessage(response, 'Variant removed');
   }
@@ -593,19 +875,17 @@ class AdminApiService {
     String? search,
     String? status,
   }) async {
-    final url = '$baseUrl/api/v1/admin/global-orders${_qs({
-      'page': page,
-      'limit': limit,
-      'search': search,
-      'status': status,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/global-orders${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load orders');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminOrder.fromListJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
@@ -613,14 +893,17 @@ class AdminApiService {
     final response = await _get('$baseUrl/api/v1/admin/global-orders/$id');
     _throwOnError(response, 'Failed to load order');
     final json = _decodeObject(response);
-    return AdminOrder.fromDetailJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminOrder.fromDetailJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// [status] must be one of: processing, shipped, completed.
   Future<String> updateOrderStatus(int id, String status) async {
-    final response = await _patch('$baseUrl/api/v1/admin/global-orders/$id/status', body: {
-      'status': status,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/global-orders/$id/status',
+      body: {'status': status},
+    );
     _throwOnError(response, 'Failed to update order status');
     return _extractMessage(response, 'Status updated');
   }
@@ -628,7 +911,9 @@ class AdminApiService {
   /// Admin-initiated cancel — only works while the order is still pending or
   /// processing (not yet shipped). Restores stock; does not touch refunds.
   Future<String> cancelOrder(int id) async {
-    final response = await _post('$baseUrl/api/v1/admin/global-orders/$id/cancel');
+    final response = await _post(
+      '$baseUrl/api/v1/admin/global-orders/$id/cancel',
+    );
     _throwOnError(response, 'Failed to cancel order');
     return _extractMessage(response, 'Order canceled');
   }
@@ -637,10 +922,14 @@ class AdminApiService {
   /// order. [items] is `{orderItemId, qty}` pairs; send each item's full
   /// remaining quantity to cancel it entirely. Only works while the order is
   /// still pending or processing.
-  Future<String> cancelOrderItems(int id, List<Map<String, dynamic>> items) async {
-    final response = await _post('$baseUrl/api/v1/admin/global-orders/$id/cancel-items', body: {
-      'items': items,
-    });
+  Future<String> cancelOrderItems(
+    int id,
+    List<Map<String, dynamic>> items,
+  ) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/global-orders/$id/cancel-items',
+      body: {'items': items},
+    );
     _throwOnError(response, 'Failed to cancel item(s)');
     return _extractMessage(response, 'Item(s) canceled');
   }
@@ -656,19 +945,17 @@ class AdminApiService {
     int page = 1,
     int limit = 20,
   }) async {
-    final url = '$baseUrl/api/v1/admin/refunds${_qs({
-      'state': state,
-      'orderId': orderId,
-      'page': page,
-      'limit': limit,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/refunds${_qs({'state': state, 'orderId': orderId, 'page': page, 'limit': limit})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load refunds');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminRefund.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
@@ -679,22 +966,32 @@ class AdminApiService {
   /// order nor touches its refunded totals until [markRefundPaid] is called
   /// later. This call never itself sends money — it only records what the
   /// admin confirms happened outside the app (bank transfer/UPI).
-  Future<AdminRefund> approveRefund(int id, {required bool paymentCompleted}) async {
-    final response = await _patch('$baseUrl/api/v1/admin/refunds/$id/approve', body: {
-      'paymentCompleted': paymentCompleted,
-    });
+  Future<AdminRefund> approveRefund(
+    int id, {
+    required bool paymentCompleted,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/refunds/$id/approve',
+      body: {'paymentCompleted': paymentCompleted},
+    );
     _throwOnError(response, 'Failed to approve refund');
     final json = _decodeObject(response);
-    return AdminRefund.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminRefund.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Confirms payment for a refund that's 'approved' but was awaiting
   /// payment — marks it 'refunded' and closes its order.
   Future<AdminRefund> markRefundPaid(int id) async {
-    final response = await _patch('$baseUrl/api/v1/admin/refunds/$id/mark-paid');
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/refunds/$id/mark-paid',
+    );
     _throwOnError(response, 'Failed to mark refund as paid');
     final json = _decodeObject(response);
-    return AdminRefund.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminRefund.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminRefund> rejectRefund(int id, {String? reason}) async {
@@ -704,7 +1001,9 @@ class AdminApiService {
     );
     _throwOnError(response, 'Failed to reject refund');
     final json = _decodeObject(response);
-    return AdminRefund.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminRefund.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Admin-initiated refund for an order — unlike [approveRefund], this
@@ -713,11 +1012,15 @@ class AdminApiService {
   /// order; throws with the server's message on failure — including the 409
   /// "a refund already exists for this order" case, which the caller should
   /// surface as-is.
-  Future<String> createAdminRefund(int orderId, {required String reason, required bool paymentCompleted}) async {
-    final response = await _post('$baseUrl/api/v1/admin/orders/$orderId/refund', body: {
-      'reason': reason,
-      'paymentCompleted': paymentCompleted,
-    });
+  Future<String> createAdminRefund(
+    int orderId, {
+    required String reason,
+    required bool paymentCompleted,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/orders/$orderId/refund',
+      body: {'reason': reason, 'paymentCompleted': paymentCompleted},
+    );
     _throwOnError(response, 'Failed to create refund');
     return _extractMessage(response, 'Refund created and processed');
   }
@@ -736,21 +1039,45 @@ class AdminApiService {
   }
 
   Future<String> setRefundWindowDays(int days) async {
-    final response = await _patch('$baseUrl/api/v1/admin/settings/refund-window', body: {
-      'days': days,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/settings/refund-window',
+      body: {'days': days},
+    );
     _throwOnError(response, 'Failed to update refund window');
     return _extractMessage(response, 'Refund window updated');
+  }
+
+  /// Minimum cart total (₹) required before checkout is allowed. 0 means no
+  /// minimum is enforced — see ShopCheckoutSettingsController/CheckoutService
+  /// on the API side.
+  Future<double> getMinimumOrderValue() async {
+    final response = await _get('$baseUrl/api/v1/admin/settings/min-order');
+    _throwOnError(response, 'Failed to load minimum order value');
+    final json = _decodeObject(response);
+    return (json['data']?['minimumOrderValue'] as num?)?.toDouble() ?? 0;
+  }
+
+  Future<String> setMinimumOrderValue(double value) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/settings/min-order',
+      body: {'minimumOrderValue': value},
+    );
+    _throwOnError(response, 'Failed to update minimum order value');
+    return _extractMessage(response, 'Minimum order value updated');
   }
 
   /// Whether Cash on Delivery / online (Razorpay) payment are currently
   /// offered at checkout — see AdminPaymentSettingsController on the API
   /// side. `razorpayKeysConfigured` tells the screen whether it's safe to
   /// let the admin flip online payment on.
-  Future<({bool codEnabled, bool onlineEnabled, bool razorpayKeysConfigured})> getPaymentMethodSettings() async {
-    final response = await _get('$baseUrl/api/v1/admin/settings/payment/methods');
+  Future<({bool codEnabled, bool onlineEnabled, bool razorpayKeysConfigured})>
+  getPaymentMethodSettings() async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/settings/payment/methods',
+    );
     _throwOnError(response, 'Failed to load payment settings');
-    final data = _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
+    final data =
+        _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
     return (
       codEnabled: data['codEnabled'] as bool? ?? true,
       onlineEnabled: data['onlineEnabled'] as bool? ?? false,
@@ -758,21 +1085,28 @@ class AdminApiService {
     );
   }
 
-  Future<String> setPaymentMethodSettings({required bool codEnabled, required bool onlineEnabled}) async {
-    final response = await _patch('$baseUrl/api/v1/admin/settings/payment/methods', body: {
-      'codEnabled': codEnabled,
-      'onlineEnabled': onlineEnabled,
-    });
+  Future<String> setPaymentMethodSettings({
+    required bool codEnabled,
+    required bool onlineEnabled,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/settings/payment/methods',
+      body: {'codEnabled': codEnabled, 'onlineEnabled': onlineEnabled},
+    );
     _throwOnError(response, 'Failed to update payment settings');
     return _extractMessage(response, 'Payment methods updated');
   }
 
   /// Razorpay credential status — the actual secret values are never
   /// returned by the server, only whether they're set.
-  Future<({String keyId, bool hasSecret, bool hasWebhookSecret})> getRazorpayKeyStatus() async {
-    final response = await _get('$baseUrl/api/v1/admin/settings/payment/razorpay-keys');
+  Future<({String keyId, bool hasSecret, bool hasWebhookSecret})>
+  getRazorpayKeyStatus() async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/settings/payment/razorpay-keys',
+    );
     _throwOnError(response, 'Failed to load Razorpay keys');
-    final data = _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
+    final data =
+        _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
     return (
       keyId: (data['keyId'] as String?) ?? '',
       hasSecret: data['hasSecret'] as bool? ?? false,
@@ -782,12 +1116,20 @@ class AdminApiService {
 
   /// Blank [keySecret]/[webhookSecret] leave the previously saved value
   /// untouched — only pass them when the admin actually typed a new value.
-  Future<String> setRazorpayKeys({required String keyId, String? keySecret, String? webhookSecret}) async {
-    final response = await _patch('$baseUrl/api/v1/admin/settings/payment/razorpay-keys', body: {
-      'keyId': keyId,
-      if (keySecret != null && keySecret.isNotEmpty) 'keySecret': keySecret,
-      if (webhookSecret != null && webhookSecret.isNotEmpty) 'webhookSecret': webhookSecret,
-    });
+  Future<String> setRazorpayKeys({
+    required String keyId,
+    String? keySecret,
+    String? webhookSecret,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/settings/payment/razorpay-keys',
+      body: {
+        'keyId': keyId,
+        if (keySecret != null && keySecret.isNotEmpty) 'keySecret': keySecret,
+        if (webhookSecret != null && webhookSecret.isNotEmpty)
+          'webhookSecret': webhookSecret,
+      },
+    );
     _throwOnError(response, 'Failed to update Razorpay keys');
     return _extractMessage(response, 'Razorpay credentials updated');
   }
@@ -814,18 +1156,23 @@ class AdminApiService {
     String? nameTe,
     String? descriptionTe,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/global-categories', body: {
-      'name': name,
-      'slug': slug,
-      'description': ?description,
-      'active': active,
-      'parentId': ?parentId,
-      'nameTe': ?nameTe,
-      'descriptionTe': ?descriptionTe,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/global-categories',
+      body: {
+        'name': name,
+        'slug': slug,
+        'description': ?description,
+        'active': active,
+        'parentId': ?parentId,
+        'nameTe': ?nameTe,
+        'descriptionTe': ?descriptionTe,
+      },
+    );
     _throwOnError(response, 'Failed to create category');
     final json = _decodeObject(response);
-    return AdminCategory.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminCategory.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminCategory> updateCategory(
@@ -838,29 +1185,40 @@ class AdminApiService {
     String? nameTe,
     String? descriptionTe,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/global-categories/$id', body: {
-      'name': name,
-      'slug': slug,
-      'description': ?description,
-      'active': active,
-      'parentId': ?parentId,
-      'nameTe': nameTe ?? '',
-      'descriptionTe': descriptionTe ?? '',
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/global-categories/$id',
+      body: {
+        'name': name,
+        'slug': slug,
+        'description': ?description,
+        'active': active,
+        'parentId': ?parentId,
+        'nameTe': nameTe ?? '',
+        'descriptionTe': descriptionTe ?? '',
+      },
+    );
     _throwOnError(response, 'Failed to update category');
     final json = _decodeObject(response);
-    return AdminCategory.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminCategory.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Uploads/replaces the category's logo or banner image. [kind] must be
   /// 'logo' or 'banner'. Returns the new absolute image URL.
-  Future<String> uploadCategoryImage(int categoryId, String kind, File imageFile) async {
+  Future<String> uploadCategoryImage(
+    int categoryId,
+    String kind,
+    File imageFile,
+  ) async {
     final url = '$baseUrl/api/v1/admin/global-categories/$categoryId/$kind';
     if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart image)');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final request = http.MultipartRequest('POST', Uri.parse(url));
       request.headers.addAll(authHeaders);
-      request.files.add(await http.MultipartFile.fromPath('file', imageFile.path));
+      request.files.add(
+        await http.MultipartFile.fromPath('file', imageFile.path),
+      );
       final streamed = await request.send().timeout(_requestTimeout);
       return http.Response.fromStream(streamed);
     });
@@ -871,34 +1229,47 @@ class AdminApiService {
   }
 
   Future<String> deleteCategoryImage(int categoryId, String kind) async {
-    final response = await _delete('$baseUrl/api/v1/admin/global-categories/$categoryId/$kind');
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/global-categories/$categoryId/$kind',
+    );
     _throwOnError(response, 'Failed to remove $kind');
-    return _extractMessage(response, '${kind[0].toUpperCase()}${kind.substring(1)} removed');
+    return _extractMessage(
+      response,
+      '${kind[0].toUpperCase()}${kind.substring(1)} removed',
+    );
   }
 
   /// Bulk-updates the display position of several sibling categories at
   /// once — used for the reorder arrows on the Categories screen (same
   /// pattern as [reorderBanners]).
   Future<String> reorderCategories(List<({int id, int position})> items) async {
-    final response = await _patch('$baseUrl/api/v1/admin/global-categories/reorder',
-        body: items.map((e) => {'id': e.id, 'position': e.position}).toList());
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/global-categories/reorder',
+      body: items.map((e) => {'id': e.id, 'position': e.position}).toList(),
+    );
     _throwOnError(response, 'Failed to reorder categories');
     return _extractMessage(response, 'Sort order updated');
   }
 
   Future<String> updateCategoryStatus(int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/global-categories/$id/status', body: {
-      'active': active,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/global-categories/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update category status');
-    return _extractMessage(response, active ? 'Category is now Active' : 'Category is now Inactive');
+    return _extractMessage(
+      response,
+      active ? 'Category is now Active' : 'Category is now Inactive',
+    );
   }
 
   /// Throws with the server's message on failure — including the 409
   /// "N products in this category" case, which the caller should surface
   /// as-is rather than a generic error.
   Future<String> deleteCategory(int id) async {
-    final response = await _delete('$baseUrl/api/v1/admin/global-categories/$id');
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/global-categories/$id',
+    );
     _throwOnError(response, 'Failed to delete category');
     return _extractMessage(response, 'Category deleted');
   }
@@ -922,7 +1293,11 @@ class AdminApiService {
     required File imageFile,
     String? title,
     String? subtitle,
+    AdminBannerLinkType linkType = AdminBannerLinkType.none,
     String? linkUrl,
+    int? categoryId,
+    int? productId,
+    int? vendorId,
     int sortOrder = 0,
   }) async {
     final url = '$baseUrl/api/v1/admin/banners';
@@ -933,27 +1308,41 @@ class AdminApiService {
       request.fields['siteKey'] = siteKey;
       if (title != null) request.fields['title'] = title;
       if (subtitle != null) request.fields['subtitle'] = subtitle;
+      request.fields['linkType'] = linkType.apiValue;
       if (linkUrl != null) request.fields['linkUrl'] = linkUrl;
+      if (categoryId != null) request.fields['categoryId'] = '$categoryId';
+      if (productId != null) request.fields['productId'] = '$productId';
+      if (vendorId != null) request.fields['vendorId'] = '$vendorId';
       request.fields['sortOrder'] = '$sortOrder';
-      request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+      request.files.add(
+        await http.MultipartFile.fromPath('image', imageFile.path),
+      );
       final streamed = await request.send().timeout(_requestTimeout);
       return http.Response.fromStream(streamed);
     });
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     _throwOnError(response, 'Failed to create banner');
     final json = _decodeObject(response);
-    return AdminBanner.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminBanner.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// [imageFile] is optional — omit to keep the current image while changing
-  /// only text/order/site.
+  /// only text/order/site. [linkType] is always sent when provided (even
+  /// "none") since the server treats an omitted linkType as "leave the link
+  /// unchanged" and a present-but-different one as a real link change.
   Future<AdminBanner> updateBanner(
     int id, {
     String? siteKey,
     File? imageFile,
     String? title,
     String? subtitle,
+    AdminBannerLinkType? linkType,
     String? linkUrl,
+    int? categoryId,
+    int? productId,
+    int? vendorId,
     int? sortOrder,
   }) async {
     final url = '$baseUrl/api/v1/admin/banners/$id';
@@ -965,10 +1354,16 @@ class AdminApiService {
       if (siteKey != null) request.fields['siteKey'] = siteKey;
       if (title != null) request.fields['title'] = title;
       if (subtitle != null) request.fields['subtitle'] = subtitle;
+      if (linkType != null) request.fields['linkType'] = linkType.apiValue;
       if (linkUrl != null) request.fields['linkUrl'] = linkUrl;
+      if (categoryId != null) request.fields['categoryId'] = '$categoryId';
+      if (productId != null) request.fields['productId'] = '$productId';
+      if (vendorId != null) request.fields['vendorId'] = '$vendorId';
       if (sortOrder != null) request.fields['sortOrder'] = '$sortOrder';
       if (imageFile != null) {
-        request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
+        request.files.add(
+          await http.MultipartFile.fromPath('image', imageFile.path),
+        );
       }
       final streamed = await request.send().timeout(_requestTimeout);
       return http.Response.fromStream(streamed);
@@ -976,12 +1371,16 @@ class AdminApiService {
     if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
     _throwOnError(response, 'Failed to update banner');
     final json = _decodeObject(response);
-    return AdminBanner.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminBanner.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> reorderBanners(List<({int id, int sortOrder})> items) async {
-    final response = await _patch('$baseUrl/api/v1/admin/banners/reorder',
-        body: items.map((e) => {'id': e.id, 'sortOrder': e.sortOrder}).toList());
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/banners/reorder',
+      body: items.map((e) => {'id': e.id, 'sortOrder': e.sortOrder}).toList(),
+    );
     _throwOnError(response, 'Failed to reorder banners');
     return _extractMessage(response, 'Sort order updated');
   }
@@ -1012,16 +1411,21 @@ class AdminApiService {
     String? postalDivision,
     bool active = true,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/service-areas', body: {
-      'pincode': pincode,
-      'town': town,
-      'district': ?district,
-      'postalDivision': ?postalDivision,
-      'active': active,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/service-areas',
+      body: {
+        'pincode': pincode,
+        'town': town,
+        'district': ?district,
+        'postalDivision': ?postalDivision,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to add pincode');
     final json = _decodeObject(response);
-    return AdminServiceablePincode.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminServiceablePincode.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminServiceablePincode> updateServiceArea(
@@ -1032,22 +1436,28 @@ class AdminApiService {
     String? postalDivision,
     bool active = true,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/service-areas/$id', body: {
-      'pincode': pincode,
-      'town': town,
-      'district': ?district,
-      'postalDivision': ?postalDivision,
-      'active': active,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/service-areas/$id',
+      body: {
+        'pincode': pincode,
+        'town': town,
+        'district': ?district,
+        'postalDivision': ?postalDivision,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to update pincode');
     final json = _decodeObject(response);
-    return AdminServiceablePincode.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminServiceablePincode.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> setServiceAreaStatus(int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/service-areas/$id/status', body: {
-      'active': active,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/service-areas/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update status');
     return _extractMessage(response, 'Status updated');
   }
@@ -1076,20 +1486,29 @@ class AdminApiService {
     required String chargeType,
     required double amount,
     int? categoryId,
+    double? minCartValue,
+    double? maxCartValue,
     int sortOrder = 0,
     bool active = true,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/extra-charges', body: {
-      'name': name,
-      'chargeType': chargeType,
-      'amount': amount,
-      'categoryId': ?categoryId,
-      'sortOrder': sortOrder,
-      'active': active,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/extra-charges',
+      body: {
+        'name': name,
+        'chargeType': chargeType,
+        'amount': amount,
+        'categoryId': ?categoryId,
+        'minCartValue': ?minCartValue,
+        'maxCartValue': ?maxCartValue,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to add charge');
     final json = _decodeObject(response);
-    return AdminExtraCharge.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminExtraCharge.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Adds the same charge scoped to several categories at once — one
@@ -1100,17 +1519,24 @@ class AdminApiService {
     required String chargeType,
     required double amount,
     required List<int> categoryIds,
+    double? minCartValue,
+    double? maxCartValue,
     int sortOrder = 0,
     bool active = true,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/extra-charges/bulk', body: {
-      'name': name,
-      'chargeType': chargeType,
-      'amount': amount,
-      'categoryIds': categoryIds,
-      'sortOrder': sortOrder,
-      'active': active,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/extra-charges/bulk',
+      body: {
+        'name': name,
+        'chargeType': chargeType,
+        'amount': amount,
+        'categoryIds': categoryIds,
+        'minCartValue': ?minCartValue,
+        'maxCartValue': ?maxCartValue,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to add charges');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -1124,9 +1550,10 @@ class AdminApiService {
     String groupId,
     List<int> categoryIds,
   ) async {
-    final response = await _post('$baseUrl/api/v1/admin/extra-charges/groups/$groupId/categories', body: {
-      'categoryIds': categoryIds,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/extra-charges/groups/$groupId/categories',
+      body: {'categoryIds': categoryIds},
+    );
     _throwOnError(response, 'Failed to add categories');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -1140,26 +1567,36 @@ class AdminApiService {
     required String chargeType,
     required double amount,
     int? categoryId,
+    double? minCartValue,
+    double? maxCartValue,
     int sortOrder = 0,
     bool active = true,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/extra-charges/$id', body: {
-      'name': name,
-      'chargeType': chargeType,
-      'amount': amount,
-      'categoryId': ?categoryId,
-      'sortOrder': sortOrder,
-      'active': active,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/extra-charges/$id',
+      body: {
+        'name': name,
+        'chargeType': chargeType,
+        'amount': amount,
+        'categoryId': ?categoryId,
+        'minCartValue': ?minCartValue,
+        'maxCartValue': ?maxCartValue,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to update charge');
     final json = _decodeObject(response);
-    return AdminExtraCharge.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminExtraCharge.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> setExtraChargeStatus(int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/extra-charges/$id/status', body: {
-      'active': active,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/extra-charges/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update status');
     return _extractMessage(response, 'Status updated');
   }
@@ -1192,18 +1629,23 @@ class AdminApiService {
     int sortOrder = 0,
     bool active = true,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/delivery-types', body: {
-      'code': code,
-      'name': name,
-      'description': ?description,
-      'price': price,
-      'deliveryHours': deliveryHours,
-      'sortOrder': sortOrder,
-      'active': active,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/delivery-types',
+      body: {
+        'code': code,
+        'name': name,
+        'description': ?description,
+        'price': price,
+        'deliveryHours': deliveryHours,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to add delivery type');
     final json = _decodeObject(response);
-    return AdminDeliveryType.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminDeliveryType.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminDeliveryType> updateDeliveryType(
@@ -1216,24 +1658,30 @@ class AdminApiService {
     int sortOrder = 0,
     bool active = true,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/delivery-types/$id', body: {
-      'code': code,
-      'name': name,
-      'description': ?description,
-      'price': price,
-      'deliveryHours': deliveryHours,
-      'sortOrder': sortOrder,
-      'active': active,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/delivery-types/$id',
+      body: {
+        'code': code,
+        'name': name,
+        'description': ?description,
+        'price': price,
+        'deliveryHours': deliveryHours,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
     _throwOnError(response, 'Failed to update delivery type');
     final json = _decodeObject(response);
-    return AdminDeliveryType.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminDeliveryType.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<String> setDeliveryTypeStatus(int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/delivery-types/$id/status', body: {
-      'active': active,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/delivery-types/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update status');
     return _extractMessage(response, 'Status updated');
   }
@@ -1250,43 +1698,54 @@ class AdminApiService {
     required double price,
     bool active = true,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices', body: {
-      'categoryId': categoryId,
-      'price': price,
-      'active': active,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices',
+      body: {'categoryId': categoryId, 'price': price, 'active': active},
+    );
     _throwOnError(response, 'Failed to add category price');
     final json = _decodeObject(response);
-    return AdminDeliveryTypeCategoryPrice.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminDeliveryTypeCategoryPrice.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Adds the same price override to several categories at once for a tier.
   /// Categories that already have an override for this tier are skipped
   /// (not overwritten) — `skipped` names which ones, so the caller can tell
   /// the admin to edit those individually instead.
-  Future<({List<AdminDeliveryTypeCategoryPrice> created, List<(int categoryId, String categoryName)> skipped})>
-      createDeliveryTypeCategoryPricesBulk(
+  Future<
+    ({
+      List<AdminDeliveryTypeCategoryPrice> created,
+      List<(int categoryId, String categoryName)> skipped,
+    })
+  >
+  createDeliveryTypeCategoryPricesBulk(
     int deliveryTypeId, {
     required List<int> categoryIds,
     required double price,
     bool active = true,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/bulk', body: {
-      'categoryIds': categoryIds,
-      'price': price,
-      'active': active,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/bulk',
+      body: {'categoryIds': categoryIds, 'price': price, 'active': active},
+    );
     _throwOnError(response, 'Failed to add category prices');
     final json = _decodeObject(response);
     final created = (json['data'] as List<dynamic>? ?? const [])
-        .map((e) => AdminDeliveryTypeCategoryPrice.fromJson(e as Map<String, dynamic>))
+        .map(
+          (e) => AdminDeliveryTypeCategoryPrice.fromJson(
+            e as Map<String, dynamic>,
+          ),
+        )
         .toList();
     final skipped = (json['skipped'] as List<dynamic>? ?? const [])
         .map((e) => e as Map<String, dynamic>)
-        .map((e) => (
-              (e['categoryId'] as num).toInt(),
-              e['categoryName'] as String? ?? '',
-            ))
+        .map(
+          (e) => (
+            (e['categoryId'] as num).toInt(),
+            e['categoryName'] as String? ?? '',
+          ),
+        )
         .toList();
     return (created: created, skipped: skipped);
   }
@@ -1295,8 +1754,13 @@ class AdminApiService {
   /// categories, copying the group's shared price onto each new row.
   /// Categories that already have any override for this tier are skipped,
   /// same rule as [createDeliveryTypeCategoryPricesBulk].
-  Future<({List<AdminDeliveryTypeCategoryPrice> created, List<(int categoryId, String categoryName)> skipped})>
-      addCategoriesToDeliveryTypePriceGroup(
+  Future<
+    ({
+      List<AdminDeliveryTypeCategoryPrice> created,
+      List<(int categoryId, String categoryName)> skipped,
+    })
+  >
+  addCategoriesToDeliveryTypePriceGroup(
     int deliveryTypeId,
     String groupId,
     List<int> categoryIds,
@@ -1308,14 +1772,20 @@ class AdminApiService {
     _throwOnError(response, 'Failed to add categories');
     final json = _decodeObject(response);
     final created = (json['data'] as List<dynamic>? ?? const [])
-        .map((e) => AdminDeliveryTypeCategoryPrice.fromJson(e as Map<String, dynamic>))
+        .map(
+          (e) => AdminDeliveryTypeCategoryPrice.fromJson(
+            e as Map<String, dynamic>,
+          ),
+        )
         .toList();
     final skipped = (json['skipped'] as List<dynamic>? ?? const [])
         .map((e) => e as Map<String, dynamic>)
-        .map((e) => (
-              (e['categoryId'] as num).toInt(),
-              e['categoryName'] as String? ?? '',
-            ))
+        .map(
+          (e) => (
+            (e['categoryId'] as num).toInt(),
+            e['categoryName'] as String? ?? '',
+          ),
+        )
         .toList();
     return (created: created, skipped: skipped);
   }
@@ -1327,28 +1797,483 @@ class AdminApiService {
     required double price,
     bool active = true,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id', body: {
-      'categoryId': categoryId,
-      'price': price,
-      'active': active,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id',
+      body: {'categoryId': categoryId, 'price': price, 'active': active},
+    );
     _throwOnError(response, 'Failed to update category price');
     final json = _decodeObject(response);
-    return AdminDeliveryTypeCategoryPrice.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminDeliveryTypeCategoryPrice.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
-  Future<String> setDeliveryTypeCategoryPriceStatus(int deliveryTypeId, int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id/status', body: {
-      'active': active,
-    });
+  Future<String> setDeliveryTypeCategoryPriceStatus(
+    int deliveryTypeId,
+    int id,
+    bool active,
+  ) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update status');
     return _extractMessage(response, 'Status updated');
   }
 
-  Future<String> deleteDeliveryTypeCategoryPrice(int deliveryTypeId, int id) async {
-    final response = await _delete('$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id');
+  Future<String> deleteDeliveryTypeCategoryPrice(
+    int deliveryTypeId,
+    int id,
+  ) async {
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/delivery-types/$deliveryTypeId/category-prices/$id',
+    );
     _throwOnError(response, 'Failed to delete category price');
     return _extractMessage(response, 'Category price removed');
+  }
+
+  // ===========================================================================
+  // PREORDER (targeting rules — /admin/preorder)
+  // ===========================================================================
+
+  Future<List<AdminPreorderRule>> getPreorderRules({String? scopeType}) async {
+    final url =
+        '$baseUrl/api/v1/admin/preorder/rules${_qs({'scopeType': scopeType})}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load preorder rules');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPreorderRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminPreorderRule> getPreorderRule(int id) async {
+    final response = await _get('$baseUrl/api/v1/admin/preorder/rules/$id');
+    _throwOnError(response, 'Failed to load preorder rule');
+    final json = _decodeObject(response);
+    return AdminPreorderRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminPreorderRule> createPreorderRule({
+    required String scopeType,
+    int? productId,
+    int? vendorId,
+    int? categoryId,
+    String? pincode,
+    int? windowDays,
+    int? minLeadHours,
+    String? note,
+    bool active = true,
+    // Optional narrowing filters — only meaningful when scopeType ==
+    // "vendor" (empty/omitted = whole vendor). The caller decides when to
+    // populate these; this method just forwards them.
+    List<int>? categoryIds,
+    List<int>? productIds,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules',
+      body: {
+        'scopeType': scopeType,
+        'productId': ?productId,
+        'vendorId': ?vendorId,
+        'categoryId': ?categoryId,
+        'pincode': ?pincode,
+        'windowDays': ?windowDays,
+        'minLeadHours': ?minLeadHours,
+        'note': ?note,
+        'active': active,
+        'categoryIds': ?categoryIds,
+        'productIds': ?productIds,
+      },
+    );
+    _throwOnError(response, 'Failed to add preorder rule');
+    final json = _decodeObject(response);
+    return AdminPreorderRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminPreorderRule> updatePreorderRule(
+    int id, {
+    required String scopeType,
+    int? productId,
+    int? vendorId,
+    int? categoryId,
+    String? pincode,
+    int? windowDays,
+    int? minLeadHours,
+    String? note,
+    bool active = true,
+    // Optional narrowing filters — only meaningful when scopeType ==
+    // "vendor" (empty/omitted = whole vendor). The caller decides when to
+    // populate these; this method just forwards them.
+    List<int>? categoryIds,
+    List<int>? productIds,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/preorder/rules/$id',
+      body: {
+        'scopeType': scopeType,
+        'productId': ?productId,
+        'vendorId': ?vendorId,
+        'categoryId': ?categoryId,
+        'pincode': ?pincode,
+        'windowDays': ?windowDays,
+        'minLeadHours': ?minLeadHours,
+        'note': ?note,
+        'active': active,
+        'categoryIds': ?categoryIds,
+        'productIds': ?productIds,
+      },
+    );
+    _throwOnError(response, 'Failed to update preorder rule');
+    final json = _decodeObject(response);
+    return AdminPreorderRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  /// Creates independent preorder rules for several products at once,
+  /// sharing one `groupId` — same convention as
+  /// [createDeliveryTypeCategoryPricesBulk]. Products that already have an
+  /// active product-scoped rule are skipped (not overwritten).
+  Future<
+    ({
+      List<AdminPreorderRule> created,
+      List<(int productId, String productName)> skipped,
+    })
+  >
+  createPreorderRulesBulkProducts({
+    required List<int> productIds,
+    int? windowDays,
+    int? minLeadHours,
+    String? note,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules/products/bulk',
+      body: {
+        'productIds': productIds,
+        'windowDays': ?windowDays,
+        'minLeadHours': ?minLeadHours,
+        'note': ?note,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add preorder rules');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPreorderRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map(
+          (e) => (
+            (e['productId'] as num).toInt(),
+            e['productName'] as String? ?? '',
+          ),
+        )
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  /// Extends an existing bulk-created product-rule group with more products,
+  /// inheriting the group's settings. Same skip rule as
+  /// [createPreorderRulesBulkProducts].
+  Future<
+    ({
+      List<AdminPreorderRule> created,
+      List<(int productId, String productName)> skipped,
+    })
+  >
+  addProductsToPreorderGroup(String groupId, List<int> productIds) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules/products/groups/$groupId/products',
+      body: {'productIds': productIds},
+    );
+    _throwOnError(response, 'Failed to add products');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPreorderRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map(
+          (e) => (
+            (e['productId'] as num).toInt(),
+            e['productName'] as String? ?? '',
+          ),
+        )
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  /// Creates independent preorder rules for several categories at once,
+  /// sharing one `groupId`. Categories that already have an active
+  /// category-scoped rule are skipped (not overwritten).
+  Future<
+    ({
+      List<AdminPreorderRule> created,
+      List<(int categoryId, String categoryName)> skipped,
+    })
+  >
+  createPreorderRulesBulkCategories({
+    required List<int> categoryIds,
+    int? windowDays,
+    int? minLeadHours,
+    String? note,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules/categories/bulk',
+      body: {
+        'categoryIds': categoryIds,
+        'windowDays': ?windowDays,
+        'minLeadHours': ?minLeadHours,
+        'note': ?note,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add preorder rules');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPreorderRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map(
+          (e) => (
+            (e['categoryId'] as num).toInt(),
+            e['categoryName'] as String? ?? '',
+          ),
+        )
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  /// Extends an existing bulk-created category-rule group with more
+  /// categories, inheriting the group's settings. Same skip rule as
+  /// [createPreorderRulesBulkCategories].
+  Future<
+    ({
+      List<AdminPreorderRule> created,
+      List<(int categoryId, String categoryName)> skipped,
+    })
+  >
+  addCategoriesToPreorderGroup(String groupId, List<int> categoryIds) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules/categories/groups/$groupId/categories',
+      body: {'categoryIds': categoryIds},
+    );
+    _throwOnError(response, 'Failed to add categories');
+    final json = _decodeObject(response);
+    final created = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPreorderRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final skipped = (json['skipped'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .map(
+          (e) => (
+            (e['categoryId'] as num).toInt(),
+            e['categoryName'] as String? ?? '',
+          ),
+        )
+        .toList();
+    return (created: created, skipped: skipped);
+  }
+
+  Future<String> setPreorderRuleStatus(int id, bool active) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/preorder/rules/$id/status',
+      body: {'active': active},
+    );
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deletePreorderRule(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/preorder/rules/$id');
+    _throwOnError(response, 'Failed to delete preorder rule');
+    return _extractMessage(response, 'Preorder rule removed');
+  }
+
+  Future<List<AdminPreorderSlot>> getPreorderSlots(int ruleId) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/preorder/rules/$ruleId/slots',
+    );
+    _throwOnError(response, 'Failed to load time slots');
+    final json = _decodeObject(response);
+    final data = json['data'] as List<dynamic>? ?? [];
+    return data
+        .map((e) => AdminPreorderSlot.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminPreorderSlot> createPreorderSlot(
+    int ruleId, {
+    required String label,
+    required String startTime,
+    required String endTime,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules/$ruleId/slots',
+      body: {
+        'label': label,
+        'startTime': startTime,
+        'endTime': endTime,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add time slot');
+    final json = _decodeObject(response);
+    return AdminPreorderSlot.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminPreorderSlot> updatePreorderSlot(
+    int ruleId,
+    int id, {
+    required String label,
+    required String startTime,
+    required String endTime,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/preorder/rules/$ruleId/slots/$id',
+      body: {
+        'label': label,
+        'startTime': startTime,
+        'endTime': endTime,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to update time slot');
+    final json = _decodeObject(response);
+    return AdminPreorderSlot.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<String> setPreorderSlotStatus(int ruleId, int id, bool active) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/preorder/rules/$ruleId/slots/$id/status',
+      body: {'active': active},
+    );
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deletePreorderSlot(int ruleId, int id) async {
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/preorder/rules/$ruleId/slots/$id',
+    );
+    _throwOnError(response, 'Failed to delete time slot');
+    return _extractMessage(response, 'Time slot removed');
+  }
+
+  // ── Group slots (bulk-created product/category preorder-rule groups) ──
+  // A group is N independent PreorderRule rows sharing one groupId — these
+  // fan a single slot add/edit/toggle/delete out across every row in the
+  // group in one call, so the admin doesn't have to repeat it per product.
+
+  Future<String> createGroupPreorderSlot(
+    String groupId, {
+    required String label,
+    required String startTime,
+    required String endTime,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/preorder/rules/groups/$groupId/slots',
+      body: {
+        'label': label,
+        'startTime': startTime,
+        'endTime': endTime,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add time slot');
+    return _extractMessage(response, 'Time slot added');
+  }
+
+  Future<String> updateGroupPreorderSlot(
+    String groupId, {
+    required String matchStartTime,
+    required String matchEndTime,
+    required String label,
+    required String startTime,
+    required String endTime,
+    int sortOrder = 0,
+    bool active = true,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/preorder/rules/groups/$groupId/slots',
+      body: {
+        'matchStartTime': matchStartTime,
+        'matchEndTime': matchEndTime,
+        'label': label,
+        'startTime': startTime,
+        'endTime': endTime,
+        'sortOrder': sortOrder,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to update time slot');
+    return _extractMessage(response, 'Time slot updated');
+  }
+
+  Future<String> setGroupPreorderSlotStatus(
+    String groupId, {
+    required String startTime,
+    required String endTime,
+    required bool active,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/preorder/rules/groups/$groupId/slots/status'
+      '${_qs({'startTime': startTime, 'endTime': endTime})}',
+      body: {'active': active},
+    );
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  Future<String> deleteGroupPreorderSlot(
+    String groupId, {
+    required String startTime,
+    required String endTime,
+  }) async {
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/preorder/rules/groups/$groupId/slots'
+      '${_qs({'startTime': startTime, 'endTime': endTime})}',
+    );
+    _throwOnError(response, 'Failed to delete time slot');
+    return _extractMessage(response, 'Time slot removed');
+  }
+
+  /// Resolves which preorder rule (if any) applies to a product, optionally
+  /// narrowed by pincode — mirrors PreorderService.ResolveAsync on the API
+  /// side. Returns null when the product isn't under preorder at all.
+  Future<AdminPreorderRule?> resolvePreorder({
+    required int productId,
+    String? pincode,
+  }) async {
+    final url =
+        '$baseUrl/api/v1/admin/preorder/resolve${_qs({'productId': productId, 'pincode': pincode})}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to resolve preorder status');
+    final json = _decodeObject(response);
+    final data = json['data'] as Map<String, dynamic>?;
+    return data == null ? null : AdminPreorderRule.fromJson(data);
   }
 
   // ===========================================================================
@@ -1361,48 +2286,58 @@ class AdminApiService {
     String? search,
     String? status,
   }) async {
-    final url = '$baseUrl/api/v1/admin/customers${_qs({
-      'page': page,
-      'limit': limit,
-      'search': search,
-      'status': status,
-    })}';
+    final url =
+        '$baseUrl/api/v1/admin/customers${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load customers');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminCustomer.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta);
   }
 
   Future<String> updateCustomerStatus(int id, bool active) async {
-    final response = await _patch('$baseUrl/api/v1/admin/customers/$id/status', body: {
-      'active': active,
-    });
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/customers/$id/status',
+      body: {'active': active},
+    );
     _throwOnError(response, 'Failed to update customer status');
-    return _extractMessage(response, active ? 'Customer enabled' : 'Customer suspended');
+    return _extractMessage(
+      response,
+      active ? 'Customer enabled' : 'Customer suspended',
+    );
   }
 
   // ===========================================================================
   // GLOBAL TRANSACTIONS
   // ===========================================================================
 
-  Future<({
-    List<AdminTransaction> items,
-    AdminPageMeta meta,
-    AdminTransactionSummary summary,
-  })> getTransactions({int page = 1, int limit = 20}) async {
-    final url = '$baseUrl/api/v1/admin/transactions${_qs({'page': page, 'limit': limit})}';
+  Future<
+    ({
+      List<AdminTransaction> items,
+      AdminPageMeta meta,
+      AdminTransactionSummary summary,
+    })
+  >
+  getTransactions({int page = 1, int limit = 20}) async {
+    final url =
+        '$baseUrl/api/v1/admin/transactions${_qs({'page': page, 'limit': limit})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load transactions');
     final json = _decodeObject(response);
     final items = (json['data'] as List<dynamic>? ?? const [])
         .map((e) => AdminTransaction.fromJson(e as Map<String, dynamic>))
         .toList();
-    final meta = AdminPageMeta.fromJson(json['meta'] as Map<String, dynamic>? ?? const {});
-    final summary = AdminTransactionSummary.fromJson(json['summary'] as Map<String, dynamic>? ?? const {});
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
+    final summary = AdminTransactionSummary.fromJson(
+      json['summary'] as Map<String, dynamic>? ?? const {},
+    );
     return (items: items, meta: meta, summary: summary);
   }
 
@@ -1432,7 +2367,9 @@ class AdminApiService {
     final response = await _get('$baseUrl/api/v1/admin/roles/$id');
     _throwOnError(response, 'Failed to load role');
     final json = _decodeObject(response);
-    return AdminRoleDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminRoleDetail.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminRoleDetail> createRole({
@@ -1440,14 +2377,19 @@ class AdminApiService {
     String? description,
     required List<AdminPermissionGrant> permissions,
   }) async {
-    final response = await _post('$baseUrl/api/v1/admin/roles', body: {
-      'name': name,
-      'description': ?description,
-      'permissions': permissions.map((p) => p.toJson()).toList(),
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/roles',
+      body: {
+        'name': name,
+        'description': ?description,
+        'permissions': permissions.map((p) => p.toJson()).toList(),
+      },
+    );
     _throwOnError(response, 'Failed to create role');
     final json = _decodeObject(response);
-    return AdminRoleDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminRoleDetail.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   Future<AdminRoleDetail> updateRole(
@@ -1456,14 +2398,19 @@ class AdminApiService {
     String? description,
     required List<AdminPermissionGrant> permissions,
   }) async {
-    final response = await _put('$baseUrl/api/v1/admin/roles/$id', body: {
-      'name': name,
-      'description': ?description,
-      'permissions': permissions.map((p) => p.toJson()).toList(),
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/roles/$id',
+      body: {
+        'name': name,
+        'description': ?description,
+        'permissions': permissions.map((p) => p.toJson()).toList(),
+      },
+    );
     _throwOnError(response, 'Failed to update role');
     final json = _decodeObject(response);
-    return AdminRoleDetail.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+    return AdminRoleDetail.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
   /// Throws with the server's message on failure — including the 409
@@ -1478,14 +2425,18 @@ class AdminApiService {
   /// The caller's own resolved `{featureKey: {canRead, canWrite}}` map —
   /// used only to decide which Quick Actions tiles to show. The server
   /// remains the sole enforcement authority on every actual request.
-  Future<Map<String, ({bool canRead, bool canWrite})>> getMyPermissions() async {
+  Future<Map<String, ({bool canRead, bool canWrite})>>
+  getMyPermissions() async {
     final response = await _get('$baseUrl/api/v1/admin/me/permissions');
     _throwOnError(response, 'Failed to load permissions');
     final json = _decodeObject(response);
     final data = json['data'] as Map<String, dynamic>? ?? const {};
     return data.map((key, value) {
       final flags = value as Map<String, dynamic>;
-      return MapEntry(key, (canRead: flags['canRead'] as bool? ?? false, canWrite: flags['canWrite'] as bool? ?? false));
+      return MapEntry(key, (
+        canRead: flags['canRead'] as bool? ?? false,
+        canWrite: flags['canWrite'] as bool? ?? false,
+      ));
     });
   }
 
@@ -1500,7 +2451,10 @@ class AdminApiService {
     final json = _decodeObject(response);
     final role = json['role'] as Map<String, dynamic>?;
     if (role == null) return null;
-    return (name: role['name'] as String? ?? '', slug: role['slug'] as String? ?? '');
+    return (
+      name: role['name'] as String? ?? '',
+      slug: role['slug'] as String? ?? '',
+    );
   }
 
   // ===========================================================================
@@ -1537,7 +2491,11 @@ class AdminApiService {
   Future<bool> unregisterDeviceToken({required String token}) async {
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
-        final merged = {..._headers, ...authHeaders, 'X-Http-Method-Override': 'DELETE'};
+        final merged = {
+          ..._headers,
+          ...authHeaders,
+          'X-Http-Method-Override': 'DELETE',
+        };
         return _client
             .post(
               Uri.parse('$baseUrl/api/v1/admin/devices'),
@@ -1567,9 +2525,10 @@ class AdminApiService {
   }
 
   Future<String> promoteCustomer(int customerId, int roleId) async {
-    final response = await _post('$baseUrl/api/v1/admin/customers/$customerId/promote', body: {
-      'roleId': roleId,
-    });
+    final response = await _post(
+      '$baseUrl/api/v1/admin/customers/$customerId/promote',
+      body: {'roleId': roleId},
+    );
     _throwOnError(response, 'Failed to assign role');
     return _extractMessage(response, 'Role assigned');
   }
@@ -1577,9 +2536,10 @@ class AdminApiService {
   /// Throws with the server's message on failure — including the 409
   /// "at least one Super Admin must remain" guard.
   Future<String> updateAdminRole(int customerId, int roleId) async {
-    final response = await _put('$baseUrl/api/v1/admin/customers/$customerId/role', body: {
-      'roleId': roleId,
-    });
+    final response = await _put(
+      '$baseUrl/api/v1/admin/customers/$customerId/role',
+      body: {'roleId': roleId},
+    );
     _throwOnError(response, 'Failed to update role');
     return _extractMessage(response, 'Role updated');
   }
@@ -1587,7 +2547,9 @@ class AdminApiService {
   /// Throws with the server's message on failure — including the 409
   /// "at least one Super Admin must remain" guard.
   Future<String> demoteAdmin(int customerId) async {
-    final response = await _delete('$baseUrl/api/v1/admin/customers/$customerId/admin');
+    final response = await _delete(
+      '$baseUrl/api/v1/admin/customers/$customerId/admin',
+    );
     _throwOnError(response, 'Failed to revoke admin access');
     return _extractMessage(response, 'Admin access revoked');
   }

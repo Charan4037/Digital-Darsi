@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
@@ -218,7 +219,7 @@ class _TransactionRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${t.isCredit ? '+' : '-'}₹${t.amount.toStringAsFixed(0)}',
+                '${t.isCredit ? '+' : '-'}${formatInr(t.amount)}',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: t.isCredit ? kSuccess : kDanger),
               ),
               const SizedBox(height: 3),

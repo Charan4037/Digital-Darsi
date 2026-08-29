@@ -16,7 +16,15 @@ import 'checkout_state.dart';
 class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
   final ApiService _api;
 
-  CheckoutBloc({ApiService? api})
+  /// True for the preorder-only phase of a two-phase checkout — preorder
+  /// items are always paid online (no COD choice), so this bloc skips the
+  /// Payment step entirely and, on placing, calls
+  /// ApiService.placePreorderOrders instead of ApiService.placeOrder. A
+  /// fresh CheckoutBloc/CheckoutScreen with preorderMode: false then
+  /// handles whatever regular items remain, exactly like today's flow.
+  final bool preorderMode;
+
+  CheckoutBloc({ApiService? api, this.preorderMode = false})
       : _api = api ?? ApiService(),
         super(const CheckoutState()) {
     on<CheckoutStarted>(_onStarted);
@@ -127,6 +135,21 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
       // "already registered this FCM token" cache). Without this, checkoutOrder
       // sends the new session token but guest_device_tokens only has the old one.
       unawaited(PushNotificationService.instance.registerWithBackend(force: true));
+
+      if (preorderMode) {
+        // No shipping-speed choice for preorder items — delivery already
+        // happens at the slot the customer picked, not "within 2 hrs" — so
+        // skip straight to Review (see CheckoutService.ComputeGroupOrderTotalsAsync
+        // on the API side, which never charges a preorder group for shipping).
+        emit(state.copyWith(
+          status: CheckoutStatus.success,
+          step: CheckoutStep.review,
+          address: event.data,
+          savedAddresses: updatedSaved,
+        ));
+        return;
+      }
+
       // Rates depend on the saved destination, so fetch them right away and
       // pre-select the first one (matches the reference app's auto-select).
       final methods = await _api.getShippingMethods();
@@ -172,6 +195,18 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
     try {
       await _api.saveCheckoutAddress(data);
       unawaited(PushNotificationService.instance.registerWithBackend(force: true));
+
+      if (preorderMode) {
+        // No shipping-speed choice for preorder items — see the matching
+        // branch in _onAddressSubmitted.
+        emit(state.copyWith(
+          status: CheckoutStatus.success,
+          step: CheckoutStep.review,
+          address: data,
+        ));
+        return;
+      }
+
       final methods = await _api.getShippingMethods();
       emit(state.copyWith(
         status: CheckoutStatus.success,
@@ -234,6 +269,12 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
     emit(state.copyWith(status: CheckoutStatus.loading, clearError: true));
     try {
       await _api.saveShippingMethod(method.code);
+      if (preorderMode) {
+        // No payment-method choice for preorder items — always online —
+        // so skip straight to Review instead of the Payment step.
+        emit(state.copyWith(status: CheckoutStatus.success, step: CheckoutStep.review));
+        return;
+      }
       final methods = await _api.getPaymentMethods();
       emit(state.copyWith(
         status: CheckoutStatus.success,
@@ -294,12 +335,13 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
       clearError: true,
     ));
     try {
-      final order =
-          await _api.placeOrder(razorpayPayment: event.razorpayPayment);
+      final orders = preorderMode
+          ? await _api.placePreorderOrders(razorpayPayment: event.razorpayPayment!)
+          : await _api.placeOrder(razorpayPayment: event.razorpayPayment);
       emit(state.copyWith(
         step: CheckoutStep.placed,
         status: CheckoutStatus.success,
-        placedOrder: order,
+        placedOrders: orders,
       ));
     } catch (e) {
       // Fall back to review so the user can retry — placing is transient.
@@ -318,7 +360,9 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
     final back = switch (state.step) {
       CheckoutStep.shipping => CheckoutStep.address,
       CheckoutStep.payment => CheckoutStep.shipping,
-      CheckoutStep.review => CheckoutStep.payment,
+      // No Shipping or Payment step in preorder mode — Review follows
+      // Address directly (see _onAddressSubmitted/_onSavedAddressSubmitted).
+      CheckoutStep.review => preorderMode ? CheckoutStep.address : CheckoutStep.payment,
       _ => state.step,
     };
     emit(state.copyWith(

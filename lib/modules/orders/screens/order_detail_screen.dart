@@ -11,6 +11,7 @@ import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
 import '../../../data/models/order_history_model.dart';
 import '../../../data/services/push_notification_service.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/media_scanner.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart' show kPageBg;
@@ -140,6 +141,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 full.paymentMethodCode ?? _order.paymentMethodCode,
             deliveredAt: full.deliveredAt ?? _order.deliveredAt,
             refundWindowDays: full.refundWindowDays ?? _order.refundWindowDays,
+            isPreorder: full.isPreorder || _order.isPreorder,
+            preorderDeliveryDate: full.preorderDeliveryDate ?? _order.preorderDeliveryDate,
+            preorderSlotLabel: full.preorderSlotLabel ?? _order.preorderSlotLabel,
           );
         });
       }
@@ -158,14 +162,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     return '$day/$m/${d.year}  $hh:$mm $period';
   }
 
-  // Whole-rupee amounts show with no decimals; anything with real paise
-  // (e.g. ₹4.38) keeps them. Computed client-side rather than trusting the
-  // API's formatted_* strings, which always render two decimals (₹21.00).
-  String _money(double v) {
-    final rounded = double.parse(v.toStringAsFixed(2));
-    return rounded == rounded.roundToDouble()
-        ? '₹${rounded.toStringAsFixed(0)}'
-        : '₹${rounded.toStringAsFixed(2)}';
+  // Computed client-side rather than trusting the API's formatted_*
+  // strings, which used to always render two decimals (₹21.00).
+  String _money(double v) => formatInr(v);
+
+  static const _monthNames = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// "17 Aug · 9 AM - 12 PM"-style summary of this order's preorder slot —
+  /// [Order.PreorderDeliveryDate]/[Order.PreorderSlotLabel] are resolved
+  /// snapshots taken at placement time, not live references.
+  String _formatPreorderDetailLine() {
+    final date = _order.preorderDeliveryDate;
+    final label = _order.preorderSlotLabel;
+    if (date == null) return label ?? '—';
+    final dateStr = '${date.day} ${_monthNames[date.month - 1]}';
+    return label != null ? '$dateStr · $label' : dateStr;
   }
 
   @override
@@ -231,6 +244,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 label: 'Payment',
                 value: _order.paymentMethodTitle ?? '—',
               ),
+              if (_order.isPreorder)
+                _kv(
+                  icon: Icons.event_available_outlined,
+                  label: 'Delivery Slot',
+                  value: _formatPreorderDetailLine(),
+                ),
             ]),
             const SizedBox(height: 12),
             _sectionTitle('Order Summary'),
@@ -781,7 +800,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final price =
         item.formattedTotal ??
         item.formattedPrice ??
-        '₹${item.total.toStringAsFixed(0)}';
+        formatInr(item.total);
     final status = _itemStatus(item);
     final muted = status?.$3 == true;
     return InkWell(
@@ -1140,9 +1159,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final state = (refund['state'] as String? ?? '').toLowerCase();
     final reason = refund['reason'] as String?;
     final total = refund['grand_total'];
-    final totalStr = total != null
-        ? '₹${(total as num).toStringAsFixed(0)}'
-        : null;
+    final totalStr = total != null ? formatInr(total as num) : null;
 
     final (bg, fg, icon, label, paymentNote) = switch (state) {
       'refunded' => (

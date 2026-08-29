@@ -13,7 +13,7 @@ import '../api/api_service.dart';
 ///       "tagline": "LIMITED TIME",
 ///       "imagePath": "banners/home-1.jpg",
 ///       "ctaLabel": "Shop Now",
-///       "linkType": "category",          // category | product | url | none
+///       "linkType": "category",          // category | product | vendor | url | none
 ///       "linkRef":  "42",                 // id or absolute url
 ///       "backgroundColor": "#1C63F2",     // optional, hex
 ///       "sortOrder": 0,
@@ -81,6 +81,7 @@ enum BannerLinkType {
   none,
   category,
   product,
+  vendor,
   url;
 
   static BannerLinkType fromRaw(String? raw) {
@@ -89,6 +90,8 @@ enum BannerLinkType {
         return BannerLinkType.category;
       case 'product':
         return BannerLinkType.product;
+      case 'vendor':
+        return BannerLinkType.vendor;
       case 'url':
       case 'link':
         return BannerLinkType.url;

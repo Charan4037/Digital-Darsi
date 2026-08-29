@@ -4,6 +4,13 @@ import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/vendor_models.dart';
 
+/// Formats a price for an editable numeric text field without losing a
+/// fractional part (e.g. 90.5) — a flat `toStringAsFixed(0)` would silently
+/// round it away, and `formatInr` isn't usable here since it prepends a
+/// currency symbol that this plain numeric field can't parse back.
+String _fmtEditablePrice(double price) =>
+    price == price.truncateToDouble() ? price.toStringAsFixed(0) : price.toString();
+
 class VendorAddEditProductScreen extends StatefulWidget {
   final VendorProduct? product;
   const VendorAddEditProductScreen({super.key, this.product});
@@ -41,8 +48,8 @@ class _VendorAddEditProductScreenState extends State<VendorAddEditProductScreen>
     _name = TextEditingController(text: p?.name ?? '');
     _sku = TextEditingController(text: p?.sku ?? '');
     _description = TextEditingController(text: p?.description ?? '');
-    _price = TextEditingController(text: p != null ? p.price.toStringAsFixed(0) : '');
-    _specialPrice = TextEditingController(text: p?.specialPrice != null ? p!.specialPrice!.toStringAsFixed(0) : '');
+    _price = TextEditingController(text: p != null ? _fmtEditablePrice(p.price) : '');
+    _specialPrice = TextEditingController(text: p?.specialPrice != null ? _fmtEditablePrice(p!.specialPrice!) : '');
     _stockQty = TextEditingController(text: p != null ? p.stockQty.toString() : '');
     _inStock = p?.inStock ?? true;
     _selectedCategory = p?.categoryName ?? _categories.first;

@@ -52,7 +52,10 @@ class CheckoutState {
   final List<PaymentMethod> paymentMethods;
   final PaymentMethod? selectedPayment;
 
-  final PlacedOrder? placedOrder;
+  /// The order(s) resulting from placing this checkout. Normally one entry;
+  /// a cart mixing regular and preorder items produces two (see
+  /// ApiService.placeOrder), since they can't share one delivery promise.
+  final List<PlacedOrder> placedOrders;
 
   const CheckoutState({
     this.step = CheckoutStep.address,
@@ -67,7 +70,7 @@ class CheckoutState {
     this.selectedShipping,
     this.paymentMethods = const [],
     this.selectedPayment,
-    this.placedOrder,
+    this.placedOrders = const [],
   });
 
   bool get isLoading => status == CheckoutStatus.loading;
@@ -89,7 +92,7 @@ class CheckoutState {
     List<PaymentMethod>? paymentMethods,
     PaymentMethod? selectedPayment,
     bool clearSelectedPayment = false,
-    PlacedOrder? placedOrder,
+    List<PlacedOrder>? placedOrders,
   }) {
     return CheckoutState(
       step: step ?? this.step,
@@ -110,7 +113,7 @@ class CheckoutState {
       selectedPayment: clearSelectedPayment
           ? null
           : (selectedPayment ?? this.selectedPayment),
-      placedOrder: placedOrder ?? this.placedOrder,
+      placedOrders: placedOrders ?? this.placedOrders,
     );
   }
 }

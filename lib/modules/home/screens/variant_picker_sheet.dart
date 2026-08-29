@@ -6,10 +6,13 @@ import '../../../data/api/api_service.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/product_details_model.dart';
 import '../../../data/models/product_model.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/core/state_views.dart';
+import '../../../utils/core/variant_quantity.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
+import 'home_screen.dart' show kEmerald;
 
 /// Modal bottom sheet that lets a user pick a variant of a configurable
 /// product without opening the full details screen. Pushed from product
@@ -65,8 +68,8 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
       // (matches the rest of the app's lookup convention).
       final key =
           (widget.preview.urlKey != null && widget.preview.urlKey!.isNotEmpty)
-              ? widget.preview.urlKey!
-              : widget.preview.sku;
+          ? widget.preview.urlKey!
+          : widget.preview.sku;
       if (key.isEmpty) {
         throw Exception('Product key missing');
       }
@@ -75,12 +78,10 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
       setState(() {
         _details = details;
         _loading = false;
-        // Auto-select the first in-stock variant so the user can add with a
-        // single tap when they don't care to choose.
-        if (details.variations.isNotEmpty) {
-          final firstAvailable =
-              details.variations.indexWhere((v) => v.inStock);
-          _selectedIndex = firstAvailable >= 0 ? firstAvailable : 0;
+        // Auto-select the smallest in-stock variant (e.g. 500g over 1kg) so
+        // the user can add with a single tap when they don't care to choose.
+        if (_sortedVariations.isNotEmpty) {
+          _selectedIndex = defaultVariantIndex(_sortedVariations);
         }
       });
     } catch (e) {
@@ -92,9 +93,14 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
     }
   }
 
+  // Reordered so the smallest quantity (e.g. 500g) shows first, ahead of
+  // 1kg, regardless of the order the backend returned them in.
+  List<ProductVariation> get _sortedVariations =>
+      sortedBySmallestFirst(_details?.variations ?? const []);
+
   ProductVariation? get _selectedVariation {
     final i = _selectedIndex;
-    final list = _details?.variations ?? const [];
+    final list = _sortedVariations;
     if (i == null || i < 0 || i >= list.length) return null;
     return list[i];
   }
@@ -111,6 +117,11 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
 
   int get _addToCartQuantity =>
       _selectedVariation?.minQty ?? _details?.minQty ?? widget.preview.minQty;
+
+  /// Prefer the freshly-loaded detail's preorder status once available;
+  /// fall back to the card's preview so the sheet doesn't flash "ADD TO
+  /// CART" then swap to "PREORDER" once the fetch completes.
+  bool get _isPreorder => _details?.isPreorder ?? widget.preview.isPreorder;
 
   bool get _addEnabled {
     if (_loading || _error != null) return false;
@@ -137,12 +148,12 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
       }
     }
     context.read<CartBloc>().add(
-          CartItemAdded(
-            productId: _addToCartProductId,
-            quantity: _addToCartQuantity,
-            selectedOptions: selected,
-          ),
-        );
+      CartItemAdded(
+        productId: _addToCartProductId,
+        quantity: _addToCartQuantity,
+        selectedOptions: selected,
+      ),
+    );
     Navigator.of(context).maybePop();
   }
 
@@ -295,8 +306,8 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
       );
     }
 
-    final details = _details!;
-    if (details.variations.isEmpty) {
+    final variations = _sortedVariations;
+    if (variations.isEmpty) {
       // Edge case: backend said hasVariants but the detail came back empty.
       // Render an empty-state with an enabled add (which falls back to the
       // parent product) so the user isn't stuck.
@@ -316,27 +327,27 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: List.generate(details.variations.length, (i) {
-        final v = details.variations[i];
+      children: List.generate(variations.length, (i) {
+        final v = variations[i];
         final selected = i == _selectedIndex;
         final disabled = !v.inStock;
-        final priceLabel = v.formattedPrice ??
-            (v.effectivePrice != null
-                ? '₹${v.effectivePrice!.toStringAsFixed(0)}'
-                : null);
+        final priceLabel =
+            v.formattedPrice ??
+            (v.effectivePrice != null ? formatInr(v.effectivePrice!) : null);
 
         final bgColor = selected
             ? AppColors.textColor
             : disabled
-                ? AppColors.surfaceMuted
-                : AppColors.surfaceColor;
+            ? AppColors.surfaceMuted
+            : AppColors.surfaceColor;
         final fgColor = selected
             ? Colors.white
             : disabled
-                ? AppColors.tertiaryTextColor
-                : AppColors.textColor;
-        final borderColor =
-            selected ? AppColors.textColor : AppColors.dividerColor;
+            ? AppColors.tertiaryTextColor
+            : AppColors.textColor;
+        final borderColor = selected
+            ? AppColors.textColor
+            : AppColors.dividerColor;
 
         return Material(
           color: bgColor,
@@ -345,8 +356,7 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
             borderRadius: BorderRadius.circular(10),
             onTap: disabled ? null : () => setState(() => _selectedIndex = i),
             child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 border: Border.all(color: borderColor, width: 1),
                 borderRadius: BorderRadius.circular(10),
@@ -392,9 +402,7 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
   Widget _buildFooter() {
     final disabled = !_addEnabled;
     final qty = _addToCartQuantity;
-    final priceText = _loading
-        ? '—'
-        : '₹${(_displayPrice * qty).toStringAsFixed(0)}';
+    final priceText = _loading ? '—' : formatInr(_displayPrice * qty);
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       decoration: const BoxDecoration(
@@ -436,7 +444,9 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
             child: SizedBox(
               height: 48,
               child: Material(
-                color: disabled ? AppColors.surfaceMuted : AppColors.textColor,
+                color: disabled
+                    ? AppColors.surfaceMuted
+                    : (_isPreorder ? kEmerald : AppColors.textColor),
                 borderRadius: BorderRadius.circular(12),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
@@ -446,7 +456,9 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.add_shopping_cart_rounded,
+                          _isPreorder
+                              ? Icons.event_available_rounded
+                              : Icons.add_shopping_cart_rounded,
                           size: 18,
                           color: disabled
                               ? AppColors.tertiaryTextColor
@@ -454,7 +466,7 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          'ADD TO CART',
+                          _isPreorder ? 'PREORDER' : 'ADD TO CART',
                           style: TextStyle(
                             color: disabled
                                 ? AppColors.tertiaryTextColor

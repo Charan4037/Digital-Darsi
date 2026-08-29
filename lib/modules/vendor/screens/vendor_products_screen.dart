@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../models/vendor_models.dart';
@@ -250,13 +251,13 @@ class _ProductCard extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      '₹${product.effectivePrice.toStringAsFixed(0)}',
+                      formatInr(product.effectivePrice),
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: kInk),
                     ),
                     if (discount > 0) ...[
                       const SizedBox(width: 6),
                       Text(
-                        '₹${product.price.toStringAsFixed(0)}',
+                        formatInr(product.price),
                         style: const TextStyle(fontSize: 11, color: kEyebrow, decoration: TextDecoration.lineThrough),
                       ),
                       const SizedBox(width: 4),

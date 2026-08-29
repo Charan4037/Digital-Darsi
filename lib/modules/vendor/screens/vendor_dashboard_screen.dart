@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/vendor_models.dart';
@@ -465,7 +466,7 @@ class _RecentOrderTile extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '₹${order.grandTotal.toStringAsFixed(0)}',
+                        formatInr(order.grandTotal),
                         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: kInk),
                       ),
                     ],

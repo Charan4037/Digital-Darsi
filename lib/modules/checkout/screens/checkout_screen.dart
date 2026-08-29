@@ -8,12 +8,15 @@ import '../../../data/models/order_history_model.dart';
 import '../../../data/models/saved_address_model.dart';
 import '../../../data/storage/order_history_storage.dart';
 import '../../../utils/core/core.dart';
+import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/payment/razorpay_service.dart';
 import '../../../utils/theme/app_colors.dart';
-import '../../home/screens/home_screen.dart' show kPageBg;
+import '../../home/screens/home_screen.dart'
+    show kPageBg, kEmerald, kEmeraldDark, kPillBg;
 import '../../addresses/widgets/address_form.dart';
 import '../../cart/bloc/cart_bloc.dart';
 import '../../cart/bloc/cart_event.dart';
+import '../../cart/widgets/preorder_slot_sheet.dart';
 import '../bloc/checkout_bloc.dart';
 import '../bloc/checkout_event.dart';
 import '../bloc/checkout_state.dart';
@@ -31,11 +34,70 @@ String _paymentDisplayTitle(PaymentMethod m) =>
 
 String? _paymentDisplaySubtitle(PaymentMethod m) =>
     m.method == _kOnlinePaymentMethod
-        ? 'Credit/Debit card, UPI, Netbanking, Wallets'
-        : m.description;
+    ? 'Credit/Debit card, UPI, Netbanking, Wallets'
+    : m.description;
 
 bool _isOnlinePayment(PaymentMethod? m) =>
     m != null && m.method == _kOnlinePaymentMethod;
+
+const _weekdayNames = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+const _monthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// "Tomorrow, 17 Aug · 9 AM - 12 PM"-style summary of one group's chosen
+/// preorder slot for the Review step's card. Empty string if nothing's
+/// chosen (callers only use this once [PreorderGroup.hasSelection] is true).
+String _formatPreorderReviewLine(PreorderGroup group) {
+  final date = group.selectedDate;
+  final slot = group.selectedSlot;
+  if (date == null || slot == null) return '';
+  final today = DateTime.now();
+  final tomorrow = DateTime(
+    today.year,
+    today.month,
+    today.day,
+  ).add(const Duration(days: 1));
+  final isTomorrow =
+      date.year == tomorrow.year &&
+      date.month == tomorrow.month &&
+      date.day == tomorrow.day;
+  final dayLabel = isTomorrow ? 'Tomorrow' : _weekdayNames[date.weekday - 1];
+  return '$dayLabel, ${date.day} ${_monthNames[date.month - 1]} · ${PreorderSlotSheet.fullSlotLabel(slot)}';
+}
+
+/// The group's chosen delivery slot as one sortable [DateTime] (its date +
+/// the slot's start time) — used to order preorder groups earliest-first,
+/// same numbering ("PREORDER DELIVERY 1", "2", …) as the cart screen uses
+/// for the same groups. Null if the group hasn't got a selection yet.
+DateTime? _groupSlotDateTime(PreorderGroup group) {
+  final date = group.selectedDate;
+  final slot = group.selectedSlot;
+  if (date == null || slot == null) return null;
+  final parts = slot.startTime.split(':');
+  final hour = int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 0;
+  final minute = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0;
+  return DateTime(date.year, date.month, date.day, hour, minute);
+}
 
 /// Single-screen checkout with 4 internal sub-steps (Address → Shipping →
 /// Payment → Review). Kept in one screen rather than 4 so the stepper stays
@@ -46,12 +108,17 @@ bool _isOnlinePayment(PaymentMethod? m) =>
 /// parent) and owns a [CheckoutBloc] it creates here. On successful order
 /// placement it navigates to [OrderSuccessScreen] and clears the cart.
 class CheckoutScreen extends StatelessWidget {
-  const CheckoutScreen({super.key});
+  /// True for the preorder-only phase of a two-phase checkout — see
+  /// CheckoutBloc.preorderMode. Defaults to false (today's plain flow).
+  final bool preorderMode;
+  const CheckoutScreen({super.key, this.preorderMode = false});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => CheckoutBloc()..add(const CheckoutStarted()),
+      create: (_) =>
+          CheckoutBloc(preorderMode: preorderMode)
+            ..add(const CheckoutStarted()),
       child: const _CheckoutView(),
     );
   }
@@ -74,94 +141,140 @@ class _CheckoutView extends StatelessWidget {
         }
       },
       child: Scaffold(
-      backgroundColor: kPageBg,
-      resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.textColor),
-        title: const Text(
-          'Checkout',
-          style: TextStyle(
-            color: AppColors.textColor,
-            fontWeight: FontWeight.bold,
-            fontSize: 20,
+        backgroundColor: kPageBg,
+        resizeToAvoidBottomInset: false,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          iconTheme: const IconThemeData(color: AppColors.textColor),
+          title: const Text(
+            'Checkout',
+            style: TextStyle(
+              color: AppColors.textColor,
+              fontWeight: FontWeight.bold,
+              fontSize: 20,
+            ),
+          ),
+        ),
+        body: SafeArea(
+          child: BlocConsumer<CheckoutBloc, CheckoutState>(
+            listenWhen: (prev, curr) =>
+                prev.step != curr.step ||
+                (prev.errorMessage != curr.errorMessage &&
+                    curr.errorMessage != null),
+            listener: (context, state) async {
+              if (state.errorMessage != null &&
+                  state.status == CheckoutStatus.failure) {
+                if (CoreUtils.isServiceAreaError(state.errorMessage!)) {
+                  CoreUtils.showServiceAreaDialog(context, state.errorMessage!);
+                } else {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(state.errorMessage!),
+                        backgroundColor: AppColors.errorColor,
+                      ),
+                    );
+                }
+              }
+              if (state.step == CheckoutStep.placed &&
+                  state.placedOrders.isNotEmpty) {
+                final checkoutBloc = context.read<CheckoutBloc>();
+                // Snapshot the order(s) into local history BEFORE the cart
+                // changes underneath us — once CartCleared/a refresh fires,
+                // state.cart no longer reflects what was just ordered.
+                // BagistoApi has no guest-facing order lookup endpoint, so the
+                // My Orders screen reads exclusively from this local store.
+                final cartState = context.read<CartBloc>().state;
+                _saveOrderToHistory(
+                  state,
+                  cartState.cart,
+                  preorderMode: checkoutBloc.preorderMode,
+                );
+
+                if (!checkoutBloc.preorderMode) {
+                  // Regular phase (or a cart that never had preorder items) —
+                  // this is always the last phase, so the cart is fully done.
+                  context.read<CartBloc>().add(const CartCleared());
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          OrderSuccessScreen(orders: state.placedOrders),
+                    ),
+                  );
+                  return;
+                }
+
+                // Preorder phase just finished — the backend only removed the
+                // preorder items it placed, so re-fetch (don't clear) to see
+                // whether any regular items are still waiting for their own,
+                // separate checkout.
+                CartModel? refreshedCart;
+                try {
+                  refreshedCart = await ApiService().getCart();
+                } catch (_) {}
+                if (!context.mounted) return;
+                context.read<CartBloc>().add(const CartLoadRequested());
+
+                final hasRemainingItems =
+                    refreshedCart != null && refreshedCart.items.isNotEmpty;
+                if (!hasRemainingItems) {
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          OrderSuccessScreen(orders: state.placedOrders),
+                    ),
+                  );
+                  return;
+                }
+
+                await _showPreorderPlacedInterstitial(
+                  context,
+                  state.placedOrders,
+                );
+                if (!context.mounted) return;
+                // Back to the cart (already pushed below this screen —
+                // see CartScreen._openCheckout), not straight into a new
+                // checkout for the regular items. The remaining items are
+                // paid for separately and not yet reviewed/confirmed by
+                // the customer, so they should land back on the cart to
+                // look them over and tap Checkout themselves when ready,
+                // rather than being auto-advanced into address entry.
+                Navigator.of(context).pop();
+              }
+            },
+            builder: (context, state) {
+              final preorderMode = context.read<CheckoutBloc>().preorderMode;
+              return Column(
+                children: [
+                  _StepIndicator(step: state.step, preorderMode: preorderMode),
+                  Expanded(child: _buildStepBody(context, state)),
+                ],
+              );
+            },
           ),
         ),
       ),
-      body: SafeArea(
-        child: BlocConsumer<CheckoutBloc, CheckoutState>(
-          listenWhen: (prev, curr) =>
-              prev.step != curr.step ||
-              (prev.errorMessage != curr.errorMessage &&
-                  curr.errorMessage != null),
-          listener: (context, state) {
-            if (state.errorMessage != null &&
-                state.status == CheckoutStatus.failure) {
-              if (CoreUtils.isServiceAreaError(state.errorMessage!)) {
-                CoreUtils.showServiceAreaDialog(context, state.errorMessage!);
-              } else {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(
-                    content: Text(state.errorMessage!),
-                    backgroundColor: AppColors.errorColor,
-                  ));
-              }
-            }
-            if (state.step == CheckoutStep.placed &&
-                state.placedOrder != null) {
-              // Snapshot the order into local history BEFORE clearing the
-              // cart — once CartCleared fires, state.cart items are gone.
-              // BagistoApi has no guest-facing order lookup endpoint, so the
-              // My Orders screen reads exclusively from this local store.
-              final cartState = context.read<CartBloc>().state;
-              _saveOrderToHistory(state, cartState.cart);
-
-              context.read<CartBloc>().add(const CartCleared());
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(
-                  builder: (_) =>
-                      OrderSuccessScreen(order: state.placedOrder!),
-                ),
-              );
-            }
-          },
-          builder: (context, state) {
-            return Column(
-              children: [
-                _StepIndicator(step: state.step),
-                Expanded(child: _buildStepBody(context, state)),
-              ],
-            );
-          },
-        ),
-      ),
-    ),
     );
   }
 
-  /// Builds an [OrderHistoryEntry] from everything we know about the just-
-  /// placed order and writes it to [OrderHistoryStorage]. Fire-and-forget —
-  /// if persistence fails the order still succeeded, so we don't surface an
-  /// error to the user.
-  void _saveOrderToHistory(CheckoutState state, CartModel? cart) {
-    final placed = state.placedOrder;
-    if (placed == null) return;
-
-    final items = (cart?.items ?? const <CartItemModel>[])
-        .map((i) => OrderHistoryItem(
-              id: i.id,
-              productId: i.productId,
-              name: i.name,
-              quantity: i.quantity,
-              price: i.price,
-              formattedPrice: i.formattedPrice,
-              total: i.total,
-              formattedTotal: i.formattedTotal,
-              imageUrl: i.baseImageUrl,
-            ))
-        .toList();
+  /// Builds one [OrderHistoryEntry] per placed order and writes them to
+  /// [OrderHistoryStorage]. In preorder mode, [state.placedOrders] holds one
+  /// order per preorder group — matched to [CartModel.preorderGroups]
+  /// *positionally*, since the backend builds both lists by iterating the
+  /// same PreorderService.ResolveForCartAsync result over the same cart
+  /// contents within one checkout session. In regular mode there's exactly
+  /// one order, covering whatever's left in the cart.
+  ///
+  /// Fire-and-forget — if persistence fails the order(s) still succeeded, so
+  /// we don't surface an error to the user.
+  void _saveOrderToHistory(
+    CheckoutState state,
+    CartModel? cart, {
+    required bool preorderMode,
+  }) {
+    if (state.placedOrders.isEmpty) return;
 
     final addr = state.address == null
         ? null
@@ -176,35 +289,161 @@ class _CheckoutView extends StatelessWidget {
             email: state.address!.email,
           );
 
-    final double shippingPrice = state.selectedShipping?.price ?? 0;
-    final double grandTotalWithShipping =
-        (cart?.grandTotal ?? 0) + shippingPrice;
+    final groups = cart?.preorderGroups ?? const <PreorderGroup>[];
+    for (int i = 0; i < state.placedOrders.length; i++) {
+      final placed = state.placedOrders[i];
+      final group = preorderMode && i < groups.length ? groups[i] : null;
+      final groupItems = group != null
+          ? (cart?.items ?? const <CartItemModel>[])
+                .where((it) => group.productIds.contains(it.productId))
+                .toList()
+          : (cart?.items ?? const <CartItemModel>[]);
 
-    final entry = OrderHistoryEntry(
-      incrementId: placed.incrementId ?? placed.id?.toString() ?? '—',
-      orderId: placed.id,
-      placedAt: DateTime.now(),
-      status: 'pending',
-      grandTotal: grandTotalWithShipping,
-      formattedGrandTotal:
-          '₹${grandTotalWithShipping.toStringAsFixed(0)}',
-      subTotal: cart?.subTotal ?? 0,
-      formattedSubTotal: cart?.formattedSubTotal,
-      taxTotal: cart?.taxTotal ?? 0,
-      discountAmount: cart?.discountAmount ?? 0,
-      itemsCount: cart?.itemsCount ?? items.length,
-      items: items,
-      address: addr,
-      shippingMethodTitle: state.selectedShipping?.title,
-      paymentMethodTitle: state.selectedPayment == null
-          ? null
-          : _paymentDisplayTitle(state.selectedPayment!),
-      paymentMethodCode: state.selectedPayment?.method,
+      final items = groupItems
+          .map(
+            (i) => OrderHistoryItem(
+              id: i.id,
+              productId: i.productId,
+              name: i.name,
+              quantity: i.quantity,
+              price: i.price,
+              formattedPrice: i.formattedPrice,
+              total: i.total,
+              formattedTotal: i.formattedTotal,
+              imageUrl: i.baseImageUrl,
+            ),
+          )
+          .toList();
+
+      final double groupSubTotal = groupItems.fold(
+        0.0,
+        (sum, i) => sum + i.total,
+      );
+      // Prefer the backend's own authoritative grand total for this order
+      // (each order is independently priced) — only fall back to a
+      // client-side estimate if it's missing for some reason.
+      final double grandTotal =
+          placed.grandTotal?.toDouble() ??
+          (groupSubTotal + (state.selectedShipping?.price ?? 0));
+
+      final slot = group?.selectedSlot;
+      final entry = OrderHistoryEntry(
+        incrementId: placed.incrementId ?? placed.id?.toString() ?? '—',
+        orderId: placed.id,
+        placedAt: DateTime.now(),
+        status: 'pending',
+        grandTotal: grandTotal,
+        formattedGrandTotal: formatInr(grandTotal),
+        subTotal: groupSubTotal,
+        formattedSubTotal: formatInr(groupSubTotal),
+        taxTotal: 0,
+        discountAmount: 0,
+        itemsCount: items.length,
+        items: items,
+        address: addr,
+        shippingMethodTitle: state.selectedShipping?.title,
+        paymentMethodTitle: preorderMode
+            ? 'Pay Online'
+            : (state.selectedPayment == null
+                  ? null
+                  : _paymentDisplayTitle(state.selectedPayment!)),
+        paymentMethodCode: preorderMode
+            ? 'moneytransfer'
+            : state.selectedPayment?.method,
+        isPreorder: placed.isPreorder,
+        preorderDeliveryDate: group?.selectedDate,
+        preorderSlotLabel: slot != null
+            ? PreorderSlotSheet.fullSlotLabel(slot)
+            : null,
+      );
+
+      // Intentional fire-and-forget — the screen has already navigated away
+      // by the time this future resolves.
+      OrderHistoryStorage.add(entry);
+    }
+  }
+
+  /// Brief acknowledgment shown between the two checkout phases — the
+  /// preorder items are paid for and placed, but there's still a second,
+  /// separate checkout coming for whatever regular items are left in the
+  /// cart, and the customer shouldn't be surprised by that.
+  Future<void> _showPreorderPlacedInterstitial(
+    BuildContext context,
+    List<PlacedOrder> orders,
+  ) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.successColor.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.check_circle_rounded,
+                  color: AppColors.successColor,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                orders.length > 1 ? 'Preorders placed!' : 'Preorder placed!',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textColor,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Your regular items are still in your cart — take a look and please proceed to checkout to complete the order. They\'ll be placed as a separate order.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.secondaryTextColor,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Continue',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-
-    // Intentional fire-and-forget — the screen has already navigated away
-    // by the time this future resolves.
-    OrderHistoryStorage.add(entry);
   }
 
   Widget _buildStepBody(BuildContext context, CheckoutState state) {
@@ -233,9 +472,14 @@ class _CheckoutView extends StatelessWidget {
 
 class _StepIndicator extends StatelessWidget {
   final CheckoutStep step;
-  const _StepIndicator({required this.step});
+  final bool preorderMode;
+  const _StepIndicator({required this.step, this.preorderMode = false});
 
   static const _labels = ['Address', 'Shipping', 'Payment', 'Review'];
+  // No Shipping (delivery is already fixed by the chosen slot, not a speed
+  // tier) or Payment (always online) step in preorder mode — see
+  // CheckoutBloc.preorderMode / _onAddressSubmitted.
+  static const _preorderLabels = ['Address', 'Review'];
 
   int get _index {
     switch (step) {
@@ -248,73 +492,61 @@ class _StepIndicator extends StatelessWidget {
       case CheckoutStep.review:
       case CheckoutStep.placing:
       case CheckoutStep.placed:
-        return 3;
+        return preorderMode ? 1 : 3;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    // Both a circles-and-connector row and a per-step segmented track put
+    // real visual weight into empty space between steps — with only 2 steps
+    // (preorder mode) that space dominates the row and reads as "stuff stuck
+    // in the corners" either way. A single "Step X of N" line over one
+    // continuous progress bar carries the same information without ever
+    // needing to distribute per-step chrome across the row, so it looks
+    // right at 2 steps and at 4.
+    final labels = preorderMode ? _preorderLabels : _labels;
     final current = _index;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: Row(
-        children: List.generate(_labels.length * 2 - 1, (i) {
-          if (i.isOdd) {
-            final leftDone = (i ~/ 2) < current;
-            return Expanded(
-              child: Container(
-                height: 2,
-                color: leftDone
-                    ? AppColors.primaryColor
-                    : AppColors.borderColor,
-              ),
-            );
-          }
-          final idx = i ~/ 2;
-          final done = idx < current;
-          final active = idx == current;
-          final color = (done || active)
-              ? AppColors.primaryColor
-              : AppColors.borderColor;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
+    final total = labels.length;
+    final progress = (current + 1) / total;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: (done || active) ? color : Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: color, width: 2),
-                ),
-                alignment: Alignment.center,
-                child: done
-                    ? const Icon(Icons.check, size: 16, color: Colors.white)
-                    : Text(
-                        '${idx + 1}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: active
-                              ? Colors.white
-                              : AppColors.secondaryTextColor,
-                        ),
-                      ),
-              ),
-              const SizedBox(height: 4),
               Text(
-                _labels[idx],
-                style: TextStyle(
-                  fontSize: 11,
-                  color: active
-                      ? AppColors.textColor
-                      : AppColors.secondaryTextColor,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                'STEP ${current + 1} OF $total',
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: AppColors.secondaryTextColor,
+                ),
+              ),
+              Text(
+                labels[current],
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryColor,
                 ),
               ),
             ],
-          );
-        }),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: AppColors.borderColor,
+              valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -355,6 +587,9 @@ class _SavedAddressPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final addresses = state.savedAddresses;
     final selected = state.selectedSavedAddress;
+    // Preorder mode skips Shipping/Payment entirely and goes straight to
+    // Review (see CheckoutBloc.preorderMode) — the button copy should match.
+    final preorderMode = context.read<CheckoutBloc>().preorderMode;
     return Column(
       children: [
         Expanded(
@@ -370,28 +605,28 @@ class _SavedAddressPicker extends StatelessWidget {
                   // Tapping a tile (or the radio) just changes the highlight.
                   // The user explicitly confirms with the Continue bar — same
                   // pattern the shipping/payment steps use.
-                  onTap: () => context
-                      .read<CheckoutBloc>()
-                      .add(CheckoutSavedAddressSelected(a)),
+                  onTap: () => context.read<CheckoutBloc>().add(
+                    CheckoutSavedAddressSelected(a),
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
               _AddNewAddressTile(
-                onTap: () => context
-                    .read<CheckoutBloc>()
-                    .add(const CheckoutAddNewAddressRequested()),
+                onTap: () => context.read<CheckoutBloc>().add(
+                  const CheckoutAddNewAddressRequested(),
+                ),
               ),
             ],
           ),
         ),
         _ContinueBar(
-          label: 'Continue to Shipping',
+          label: preorderMode ? 'Continue to Review' : 'Continue to Shipping',
           isLoading: state.isLoading,
           onPressed: selected == null
               ? null
-              : () => context
-                  .read<CheckoutBloc>()
-                  .add(CheckoutSavedAddressSubmitted(selected)),
+              : () => context.read<CheckoutBloc>().add(
+                  CheckoutSavedAddressSubmitted(selected),
+                ),
         ),
       ],
     );
@@ -465,10 +700,13 @@ class _SavedAddressTile extends StatelessWidget {
                       if (address.isDefault)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color:
-                                AppColors.primaryColor.withValues(alpha: 0.08),
+                            color: AppColors.primaryColor.withValues(
+                              alpha: 0.08,
+                            ),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: const Text(
@@ -596,21 +834,24 @@ class _AddressFormStep extends StatelessWidget {
   Widget build(BuildContext context) {
     // Slightly different submit label depending on whether the form is the
     // only path (no saved addresses) or an "add new" branch off the picker.
+    // Preorder mode skips Shipping/Payment entirely and goes straight to
+    // Review (see CheckoutBloc.preorderMode) — the button copy should match.
+    final preorderMode = context.read<CheckoutBloc>().preorderMode;
     final submitLabel = _canReturnToPicker
         ? 'Use this address & continue'
-        : 'Continue to Shipping';
+        : (preorderMode ? 'Continue to Review' : 'Continue to Shipping');
     final keyboardInset = MediaQuery.of(context).viewInsets.bottom;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + keyboardInset),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + keyboardInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_canReturnToPicker)
+          if (_canReturnToPicker) ...[
             TextButton.icon(
-              onPressed: () => context
-                  .read<CheckoutBloc>()
-                  .add(const CheckoutPickSavedAddressRequested()),
+              onPressed: () => context.read<CheckoutBloc>().add(
+                const CheckoutPickSavedAddressRequested(),
+              ),
               icon: const Icon(
                 Icons.arrow_back,
                 size: 18,
@@ -624,11 +865,16 @@ class _AddressFormStep extends StatelessWidget {
                 ),
               ),
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 8,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
+            const SizedBox(height: 12),
+          ],
           const _SectionTitle('Shipping Address'),
           const SizedBox(height: 12),
           AddressFormWidget(
@@ -637,33 +883,30 @@ class _AddressFormStep extends StatelessWidget {
             showSaveCheckbox: _showSaveOption,
             initialSaveForNextTime: true,
             isLoading: state.isLoading,
-            onSubmit: (input, {
-              required saveForNextTime,
-              required setAsDefault,
-            }) {
-              final data = CheckoutAddressData(
-                firstName: input.firstName,
-                lastName: input.lastName,
-                email: input.email,
-                phone: input.phone,
-                address: input.address,
-                city: input.city,
-                state: input.state,
-                country: input.country,
-                postcode: input.postcode,
-              );
-              context.read<CheckoutBloc>().add(
+            onSubmit:
+                (input, {required saveForNextTime, required setAsDefault}) {
+                  final data = CheckoutAddressData(
+                    firstName: input.firstName,
+                    lastName: input.lastName,
+                    email: input.email,
+                    phone: input.phone,
+                    address: input.address,
+                    city: input.city,
+                    state: input.state,
+                    country: input.country,
+                    postcode: input.postcode,
+                  );
+                  context.read<CheckoutBloc>().add(
                     CheckoutAddressSubmitted(
                       data,
                       // Guests can't write to the auth-only address book, so
                       // gate the save-back on real auth state, not on whether
                       // the book already has entries.
-                      saveForNextTime:
-                          state.isAuthenticated && saveForNextTime,
+                      saveForNextTime: state.isAuthenticated && saveForNextTime,
                       setAsDefault: state.isAuthenticated && setAsDefault,
                     ),
                   );
-            },
+                },
           ),
         ],
       ),
@@ -688,8 +931,7 @@ class _ShippingStep extends StatelessWidget {
               ? const _EmptyNotice(
                   icon: Icons.local_shipping_outlined,
                   title: 'No shipping methods available',
-                  subtitle:
-                      'Please check your address and try again.',
+                  subtitle: 'Please check your address and try again.',
                 )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -706,9 +948,9 @@ class _ShippingStep extends StatelessWidget {
                     final selected = state.selectedShipping?.code == m.code;
                     return _SelectableTile(
                       selected: selected,
-                      onTap: () => context
-                          .read<CheckoutBloc>()
-                          .add(CheckoutShippingSelected(m)),
+                      onTap: () => context.read<CheckoutBloc>().add(
+                        CheckoutShippingSelected(m),
+                      ),
                       title: m.title,
                       eta: m.etaLabel,
                       trailing: m.displayPrice,
@@ -719,14 +961,14 @@ class _ShippingStep extends StatelessWidget {
         _ContinueBar(
           label: 'Continue to Payment',
           isLoading: state.isLoading,
-          onBack: () => context
-              .read<CheckoutBloc>()
-              .add(const CheckoutBackStepRequested()),
+          onBack: () => context.read<CheckoutBloc>().add(
+            const CheckoutBackStepRequested(),
+          ),
           onPressed: state.selectedShipping == null
               ? null
-              : () => context
-                  .read<CheckoutBloc>()
-                  .add(const CheckoutShippingSubmitted()),
+              : () => context.read<CheckoutBloc>().add(
+                  const CheckoutShippingSubmitted(),
+                ),
         ),
       ],
     );
@@ -765,13 +1007,12 @@ class _PaymentStep extends StatelessWidget {
                       );
                     }
                     final m = state.paymentMethods[index - 1];
-                    final selected =
-                        state.selectedPayment?.method == m.method;
+                    final selected = state.selectedPayment?.method == m.method;
                     return _SelectableTile(
                       selected: selected,
-                      onTap: () => context
-                          .read<CheckoutBloc>()
-                          .add(CheckoutPaymentSelected(m)),
+                      onTap: () => context.read<CheckoutBloc>().add(
+                        CheckoutPaymentSelected(m),
+                      ),
                       title: _paymentDisplayTitle(m),
                       subtitle: _paymentDisplaySubtitle(m),
                     );
@@ -781,14 +1022,14 @@ class _PaymentStep extends StatelessWidget {
         _ContinueBar(
           label: 'Review Order',
           isLoading: state.isLoading,
-          onBack: () => context
-              .read<CheckoutBloc>()
-              .add(const CheckoutBackStepRequested()),
+          onBack: () => context.read<CheckoutBloc>().add(
+            const CheckoutBackStepRequested(),
+          ),
           onPressed: state.selectedPayment == null
               ? null
-              : () => context
-                  .read<CheckoutBloc>()
-                  .add(const CheckoutPaymentSubmitted()),
+              : () => context.read<CheckoutBloc>().add(
+                  const CheckoutPaymentSubmitted(),
+                ),
         ),
       ],
     );
@@ -813,7 +1054,49 @@ class _ReviewStepState extends State<_ReviewStep> {
   /// gateway runs outside our async code.
   bool _gatewayInFlight = false;
 
+  /// Re-entrancy guard against a fast double-tap on "Pay & Place Order"
+  /// firing _onPlaceOrder twice before the button's `isLoading` state (set
+  /// via setState/bloc, which only takes effect on the next frame) actually
+  /// disables it. Set synchronously as the very first statement in
+  /// _onPlaceOrder — not through setState — so it blocks a re-entrant call
+  /// immediately, with no dependency on rebuild timing.
+  bool _placingOrder = false;
+
   final ApiService _api = ApiService();
+
+  /// The authoritative preorder charge from the backend (tax + coupon
+  /// discount included) — see ApiService.getPreorderTotal. A naive
+  /// client-side sum of item prices can silently diverge from the amount
+  /// CreateRazorpayOrderAsync actually charges, so the Review step must show
+  /// (and pay) this figure once it's loaded, not its own estimate. Null
+  /// while loading or if the fetch failed — the Pay button stays disabled
+  /// in preorder mode until this resolves, so we never charge an amount the
+  /// customer wasn't shown.
+  PreorderTotal? _preorderTotal;
+  bool _totalLoading = false;
+  String? _totalError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (context.read<CheckoutBloc>().preorderMode) {
+      _loadPreorderTotal();
+    }
+  }
+
+  Future<void> _loadPreorderTotal() async {
+    setState(() {
+      _totalLoading = true;
+      _totalError = null;
+    });
+    final total = await _api.getPreorderTotal();
+    if (!mounted) return;
+    setState(() {
+      _totalLoading = false;
+      _preorderTotal = total;
+      _totalError = total == null ? 'Could not confirm the total.' : null;
+    });
+  }
 
   /// Orchestrates the full online-payment flow:
   ///   1. Fetch the gateway config (public key) from the backend.
@@ -831,22 +1114,50 @@ class _ReviewStepState extends State<_ReviewStep> {
   /// COD / offline methods skip the gateway entirely and call place-order
   /// directly.
   Future<void> _onPlaceOrder() async {
+    if (_placingOrder) return;
+    _placingOrder = true;
+    try {
+      await _placeOrder();
+    } finally {
+      _placingOrder = false;
+    }
+  }
+
+  Future<void> _placeOrder() async {
     final cartState = context.read<CartBloc>().state;
     final cart = cartState.cart;
     final state = widget.state;
+    final preorderMode = context.read<CheckoutBloc>().preorderMode;
 
-    if (!_isOnlinePayment(state.selectedPayment) || cart == null) {
-      context
-          .read<CheckoutBloc>()
-          .add(const CheckoutPlaceOrderRequested());
+    // Preorder items are always paid online — there's no COD path to fall
+    // back to, so this branch only ever applies to the regular phase.
+    if (!preorderMode &&
+        (!_isOnlinePayment(state.selectedPayment) || cart == null)) {
+      context.read<CheckoutBloc>().add(const CheckoutPlaceOrderRequested());
       return;
     }
+    if (cart == null) return;
 
     // Include the selected shipping fee in the Razorpay charge. Cart totals
     // are recomputed locally (see CartBloc), so cart.grandTotal does not yet
-    // include shipping — we add it here.
+    // include shipping — we add it here. Regular mode's cart.grandTotal
+    // already excludes any preorder items by the time this screen exists.
+    //
+    // Preorder mode instead uses the server-confirmed _preorderTotal (see
+    // ApiService.getPreorderTotal) — the same figure already shown on this
+    // screen and the same one CreateRazorpayOrderAsync will independently
+    // recompute, so what the customer sees, agrees to, and gets charged are
+    // always identical. The button is disabled until this resolves (see
+    // build()), so reaching here with it still null shouldn't happen — this
+    // is a defensive backstop, not the primary guard.
     final double shippingPrice = state.selectedShipping?.price ?? 0;
-    final double payableTotal = cart.grandTotal + shippingPrice;
+    if (preorderMode && _preorderTotal == null) {
+      _showError('Still confirming the total — please wait a moment.');
+      return;
+    }
+    final double payableTotal = preorderMode
+        ? _preorderTotal!.grandTotal
+        : cart.grandTotal + shippingPrice;
 
     if (payableTotal <= 0) {
       _showError('Cart total is zero — nothing to charge.');
@@ -864,7 +1175,9 @@ class _ReviewStepState extends State<_ReviewStep> {
       final razorpayCfg = config?.razorpay;
       if (razorpayCfg?.isUsable != true) {
         if (!mounted) return;
-        _showError('Online payment is currently unavailable. Please choose Cash on Delivery.');
+        _showError(
+          'Online payment is currently unavailable. Please choose Cash on Delivery.',
+        );
         return;
       }
 
@@ -877,6 +1190,7 @@ class _ReviewStepState extends State<_ReviewStep> {
           amount: payableTotal,
           cartId: cart.id,
           currency: razorpayCfg?.currency ?? 'INR',
+          preorderOnly: preorderMode,
         );
       } catch (e) {
         if (!mounted) return;
@@ -885,13 +1199,17 @@ class _ReviewStepState extends State<_ReviewStep> {
       }
       if (serverOrder == null) {
         if (!mounted) return;
-        _showError('Online payment is temporarily unavailable — try Cash on Delivery or again shortly.');
+        _showError(
+          'Online payment is temporarily unavailable — try Cash on Delivery or again shortly.',
+        );
         return;
       }
 
       // The backend may echo a different keyId in the order response (useful
       // when the key is tied to the account that owns the order). Prefer it.
-      final effectiveKey = serverOrder.keyId.isNotEmpty ? serverOrder.keyId : razorpayCfg!.keyId;
+      final effectiveKey = serverOrder.keyId.isNotEmpty
+          ? serverOrder.keyId
+          : razorpayCfg!.keyId;
 
       // Step 3 — pop the gateway.
       final service = RazorpayService();
@@ -933,15 +1251,17 @@ class _ReviewStepState extends State<_ReviewStep> {
       final verified = await _api.verifyRazorpayPayment(details);
       if (!mounted) return;
       if (verified != true) {
-        _showError('Payment verification failed. Please contact support if you were charged.');
+        _showError(
+          'Payment verification failed. Please contact support if you were charged.',
+        );
         return;
       }
 
       // Step 5 — place the order with the razorpay ids attached.
       if (!mounted) return;
       context.read<CheckoutBloc>().add(
-            CheckoutPlaceOrderRequested(razorpayPayment: details),
-          );
+        CheckoutPlaceOrderRequested(razorpayPayment: details),
+      );
     } finally {
       if (mounted) setState(() => _gatewayInFlight = false);
     }
@@ -950,10 +1270,9 @@ class _ReviewStepState extends State<_ReviewStep> {
   void _showError(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(message),
-        backgroundColor: AppColors.errorColor,
-      ));
+      ..showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: AppColors.errorColor),
+      );
   }
 
   String _clean(Object e) {
@@ -969,15 +1288,27 @@ class _ReviewStepState extends State<_ReviewStep> {
     final cartState = context.watch<CartBloc>().state;
     final cart = cartState.cart;
     final state = widget.state;
-    final isOnline = _isOnlinePayment(state.selectedPayment);
+    final preorderMode = context.read<CheckoutBloc>().preorderMode;
+    // Preorder items are always paid online — there's no selectedPayment to
+    // check in preorder mode (the Payment step is skipped entirely).
+    final isOnline = preorderMode || _isOnlinePayment(state.selectedPayment);
     return Column(
       children: [
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             children: [
-              const _SectionTitle('Review Order'),
+              _SectionTitle(preorderMode ? 'Review Preorder' : 'Review Order'),
               const SizedBox(height: 12),
+              if (preorderMode && cart != null && cart.hasAllPreorderSelections)
+                _PreorderItemsCard(cart: cart),
+              if (preorderMode &&
+                  cart != null &&
+                  cart.items.any((i) => i.isPreorder) &&
+                  cart.items.any((i) => !i.isPreorder))
+                const _MixedOrderNotice(),
+              if (!preorderMode && cart != null && cart.items.isNotEmpty)
+                _RegularItemsCard(cart: cart),
               if (state.address != null)
                 _ReviewCard(
                   title: 'Delivery Address',
@@ -1000,24 +1331,41 @@ class _ReviewStepState extends State<_ReviewStep> {
                     state.selectedShipping!.displayPrice,
                   ],
                 ),
-              if (state.selectedPayment != null)
+              if (preorderMode)
+                const _ReviewCard(
+                  title: 'Payment',
+                  icon: Icons.payment_outlined,
+                  lines: ['Pay Online (required for preorder items)'],
+                )
+              else if (state.selectedPayment != null)
                 _ReviewCard(
                   title: 'Payment',
                   icon: Icons.payment_outlined,
                   lines: [_paymentDisplayTitle(state.selectedPayment!)],
                 ),
-              if (cart != null)
+              if (preorderMode)
+                _PreorderTotalCard(
+                  total: _preorderTotal,
+                  loading: _totalLoading,
+                  error: _totalError,
+                  onRetry: _loadPreorderTotal,
+                )
+              else if (cart != null)
                 _OrderSummary(cart: cart, shipping: state.selectedShipping),
             ],
           ),
         ),
         _ContinueBar(
           label: isOnline ? 'Pay & Place Order' : 'Place Order',
-          isLoading: state.isLoading || _gatewayInFlight,
-          onBack: () => context
-              .read<CheckoutBloc>()
-              .add(const CheckoutBackStepRequested()),
-          onPressed: _onPlaceOrder,
+          isLoading: state.isLoading || _gatewayInFlight || _totalLoading,
+          onBack: () => context.read<CheckoutBloc>().add(
+            const CheckoutBackStepRequested(),
+          ),
+          // Preorder mode can't safely charge until the server-confirmed
+          // total has loaded — see _preorderTotal.
+          onPressed: (preorderMode && _preorderTotal == null)
+              ? null
+              : _onPlaceOrder,
         ),
       ],
     );
@@ -1098,8 +1446,7 @@ class _SelectableTile extends StatelessWidget {
           color: AppColors.surfaceColor,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color:
-                selected ? AppColors.primaryColor : AppColors.borderColor,
+            color: selected ? AppColors.primaryColor : AppColors.borderColor,
             width: selected ? 2 : 1,
           ),
           boxShadow: [
@@ -1148,7 +1495,9 @@ class _SelectableTile extends StatelessWidget {
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.successColor.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(6),
@@ -1195,6 +1544,397 @@ class _SelectableTile extends StatelessWidget {
   }
 }
 
+/// Shown on the Review step when a cart mixes regular and preorder items —
+/// they can't share one delivery promise, so checkout will place two orders.
+class _MixedOrderNotice extends StatelessWidget {
+  const _MixedOrderNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kEmerald.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.call_split_rounded, color: kEmeraldDark, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'You\'re paying for your preorder items now. Your regular '
+              'items ship on a different schedule, so they\'ll be a '
+              'separate checkout right after this.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textColor.withValues(alpha: 0.85),
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One standalone card per preorder group — its own header, items, and
+/// delivery slot — rather than several groups packed into one shared card
+/// separated only by an internal divider. With 2+ groups a shared card read
+/// as one undifferentiated block; a genuine card boundary per group (own
+/// background, border, shadow, spacing) is what actually says "these are
+/// separate deliveries," matching the same per-group cards the cart screen
+/// already uses for these same groups.
+class _PreorderItemsCard extends StatelessWidget {
+  final CartModel cart;
+
+  const _PreorderItemsCard({required this.cart});
+
+  @override
+  Widget build(BuildContext context) {
+    // Earliest-slot-first — same order/numbering the cart screen uses for
+    // these same groups, so "PREORDER DELIVERY 1" means the same group on
+    // both screens rather than whatever order the backend happened to list
+    // rules in.
+    final groups = [...cart.preorderGroups]
+      ..sort((a, b) {
+        final dateA = _groupSlotDateTime(a);
+        final dateB = _groupSlotDateTime(b);
+        if (dateA == null && dateB == null) return a.ruleId.compareTo(b.ruleId);
+        if (dateA == null) return 1;
+        if (dateB == null) return -1;
+        return dateA.compareTo(dateB);
+      });
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        children: [
+          for (var i = 0; i < groups.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            _preorderGroupCard(
+              i,
+              groups[i],
+              cart.items
+                  .where((it) => groups[i].productIds.contains(it.productId))
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _preorderGroupCard(
+    int i,
+    PreorderGroup group,
+    List<CartItemModel> groupItems,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.35), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              color: kEmerald.withValues(alpha: 0.10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: kEmerald,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      '${i + 1}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'PREORDER DELIVERY ${i + 1}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        letterSpacing: 0.4,
+                        color: kEmeraldDark,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kPillBg,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '${groupItems.length} ${groupItems.length == 1 ? 'item' : 'items'}',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.secondaryTextColor,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.event_available_outlined,
+                    size: 15,
+                    color: kEmeraldDark,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _formatPreorderReviewLine(group),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.dividerColor),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var k = 0; k < groupItems.length; k++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            // Name and "× qty" used to be one string
+                            // truncated as a whole — a long name could
+                            // ellipsize the quantity away entirely. Only
+                            // the name shrinks now; "${k+1}." and "× qty"
+                            // are separate Text widgets so they're always
+                            // fully visible.
+                            child: Row(
+                              children: [
+                                Text(
+                                  '${k + 1}. ',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: kEmeraldDark,
+                                  ),
+                                ),
+                                Flexible(
+                                  child: Text(
+                                    groupItems[k].name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textColor,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  ' × ${groupItems[k].quantity}',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            groupItems[k].formattedTotal ??
+                                formatInr(groupItems[k].total),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.textColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Line-item breakdown for a regular (non-preorder) order — mirrors
+/// [_PreorderItemsCard]'s layout so cart contents show up on review
+/// regardless of checkout mode, instead of jumping straight to totals.
+class _RegularItemsCard extends StatelessWidget {
+  final CartModel cart;
+
+  const _RegularItemsCard({required this.cart});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = cart.items;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.3), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.shopping_bag_outlined,
+                color: kEmeraldDark,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'ITEMS',
+                  style: TextStyle(
+                    fontSize: 12,
+                    letterSpacing: 0.4,
+                    color: kEmeraldDark,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: kPillBg,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '${items.length} ${items.length == 1 ? 'item' : 'items'}',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.secondaryTextColor,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: AppColors.dividerColor),
+          const SizedBox(height: 10),
+          for (var k = 0; k < items.length; k++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Text(
+                          '${k + 1}. ',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: kEmeraldDark,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            items[k].name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textColor,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          ' × ${items[k].quantity}',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    items[k].formattedTotal ?? formatInr(items[k].total),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.textColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ReviewCard extends StatelessWidget {
   final String title;
   final IconData icon;
@@ -1214,6 +1954,7 @@ class _ReviewCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceColor,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.3), width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -1230,10 +1971,10 @@ class _ReviewCard extends StatelessWidget {
             height: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppColors.primaryColor.withValues(alpha: 0.08),
+              color: kEmerald.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(icon, color: AppColors.primaryColor, size: 18),
+            child: Icon(icon, color: kEmeraldDark, size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1270,13 +2011,174 @@ class _ReviewCard extends StatelessWidget {
   }
 }
 
+/// Preorder-mode's summary card. Unlike [_OrderSummary] (which reads the
+/// cart's own pre-computed subtotal/tax/extra-charges — all whole-cart
+/// aggregates), there's no cart-level total scoped to just the preorder
+/// items stored on the client cart model. [total] is fetched from
+/// GET /api/shop/preorder/total (ApiService.getPreorderTotal) — the same
+/// tax-and-discount-inclusive figure CreateRazorpayOrderAsync will actually
+/// charge — so what's shown here always matches what gets paid; there is no
+/// separate "estimate" that can diverge from the real charge.
+///
+/// Full breakdown (subtotal, tax, discount, extra charges, total) — the
+/// same shape [_OrderSummary] uses for the regular checkout, so both modes
+/// read consistently; only the source of the numbers differs (this one
+/// comes from the server-confirmed [PreorderTotal], not the local cart).
+class _PreorderTotalCard extends StatelessWidget {
+  final PreorderTotal? total;
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  const _PreorderTotalCard({
+    required this.total,
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  Widget _row(String label, String value, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: bold ? 16 : 14,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textColor,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: bold ? 18 : 14,
+              fontWeight: FontWeight.bold,
+              color: bold ? kEmeraldDark : AppColors.textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = total;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.3), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: kEmerald,
+                  ),
+                ),
+              ),
+            )
+          else if (error != null) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Total to pay',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textColor,
+                  ),
+                ),
+                const Text(
+                  '—',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.secondaryTextColor,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    error!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.errorColor,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRetry,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 0),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Retry',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: kEmeraldDark,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (t != null) ...[
+            _row('Subtotal', formatInr(t.subTotal)),
+            if (t.taxAmount > 0) _row('Tax', formatInr(t.taxAmount)),
+            if (t.discountAmount > 0)
+              _row('Discount', '- ${formatInr(t.discountAmount)}'),
+            for (final charge in t.extraCharges)
+              _row(
+                charge.name,
+                charge.formattedAmount ?? formatInr(charge.amount),
+              ),
+            const Divider(height: 20, color: AppColors.dividerColor),
+            _row(
+              'Total to pay',
+              t.formattedGrandTotal ?? formatInr(t.grandTotal),
+              bold: true,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _OrderSummary extends StatelessWidget {
   final CartModel cart;
   final ShippingMethod? shipping;
   const _OrderSummary({required this.cart, this.shipping});
 
-  String _fmt(double v, String? formatted) =>
-      formatted ?? '\u20B9${v.toStringAsFixed(0)}';
+  String _fmt(double v, String? formatted) => formatted ?? formatInr(v);
 
   @override
   Widget build(BuildContext context) {
@@ -1288,6 +2190,7 @@ class _OrderSummary extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceColor,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.3), width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -1310,10 +2213,12 @@ class _OrderSummary extends StatelessWidget {
             _row(charge.name, _fmt(charge.amount, null)),
           if (shipping != null)
             _row(
-              shipping!.title.isEmpty ? 'Shipping' : 'Shipping (${shipping!.title})',
+              shipping!.title.isEmpty
+                  ? 'Shipping'
+                  : 'Shipping (${shipping!.title})',
               shippingPrice > 0 ? _fmt(shippingPrice, null) : 'Free',
             ),
-          const Divider(height: 20, color: AppColors.dividerColor),
+          Divider(height: 20, color: kEmerald.withValues(alpha: 0.15)),
           _row('Total', _fmt(total, null), bold: true),
         ],
       ),
@@ -1339,7 +2244,7 @@ class _OrderSummary extends StatelessWidget {
             style: TextStyle(
               fontSize: bold ? 18 : 14,
               fontWeight: FontWeight.bold,
-              color: AppColors.textColor,
+              color: bold ? kEmeraldDark : AppColors.textColor,
             ),
           ),
         ],
@@ -1450,8 +2355,9 @@ class _ContinueBar extends StatelessWidget {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryColor,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor:
-                      AppColors.primaryColor.withValues(alpha: 0.4),
+                  disabledBackgroundColor: AppColors.primaryColor.withValues(
+                    alpha: 0.4,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

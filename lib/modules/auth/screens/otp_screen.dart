@@ -298,7 +298,14 @@ class _OTPScreenState extends State<OTPScreen> {
               padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 48,
+                  // Must also subtract bottomInset (mirrored in the
+                  // SingleChildScrollView's own bottom padding above) — the
+                  // Spacer() below fills exactly this minHeight, so leaving
+                  // it out forces the button flush against the physical
+                  // screen edge, ignoring the safe-area/keyboard gap that
+                  // padding reserves after it (it just scrolls off-screen
+                  // at the default scroll offset instead of being visible).
+                  minHeight: constraints.maxHeight - 48 - bottomInset,
                 ),
                 child: IntrinsicHeight(
                   child: Column(
