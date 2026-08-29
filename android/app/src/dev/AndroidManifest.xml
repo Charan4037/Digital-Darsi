@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- dev-only: the debug/QA API base URL (ApiConfig._devBaseUrl) is a
+         plain-HTTP LAN address, which Android blocks by default on
+         targetSdk 28+. Scoped to this flavor only — the prod flavor
+         inherits no override and stays on the secure default (cleartext
+         blocked), since the prod API is HTTPS-only. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

@@ -4,13 +4,10 @@
          The app must also call permission_handler / FCM requestPermission()
          at runtime to actually be granted. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- Required to save files to public Downloads folder on Android 11+ -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <application
         android:label="DarsiOnlineStore"
         android:name="${applicationName}"
-        android:icon="@mipmap/launcher_icon"
-        android:usesCleartextTraffic="true">
+        android:icon="@mipmap/launcher_icon">
         <!-- FCM defaults. Without these, system-rendered notifications use
              a generic icon and post to a fallback channel that may be
              muted by the user. The "default" channel is created at runtime
@@ -54,6 +51,18 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https"
                       android:host="digital-darsi-prod.web.app"
+                      android:pathPrefix="/product/"/>
+            </intent-filter>
+            <!-- Real production storefront domain (see ApiConfig._prodStoreFrontUrl)
+                 — the entry above alone only matches the Firebase Hosting URL,
+                 so links shared from the actual website fell back to the
+                 browser instead of opening the app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"
+                      android:host="digitaldarsi.com"
                       android:pathPrefix="/product/"/>
             </intent-filter>
         </activity>
