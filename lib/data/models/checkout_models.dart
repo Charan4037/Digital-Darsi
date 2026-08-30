@@ -307,6 +307,60 @@ class PreorderTotal {
   }
 }
 
+/// The authoritative charge for just the cart's regular (non-preorder)
+/// items — the counterpart to [PreorderTotal] for the other bucket. A mixed
+/// cart's own combined totals (CartModel.subTotal/grandTotal/extraCharges)
+/// may still include preorder items still waiting on their own, separate
+/// checkout, so the Review step fetches this instead of trusting those —
+/// see ApiService.getRegularItemsTotal / GET /api/shop/regular-items/total.
+class RegularItemsTotal {
+  final int itemCount;
+  final double subTotal;
+  final double taxAmount;
+  final double discountAmount;
+  final double shippingAmount;
+  final String? shippingTitle;
+  final String? shippingDescription;
+  final List<PreorderExtraCharge> extraCharges;
+  final double extraChargesTotal;
+  final double grandTotal;
+  final String? formattedGrandTotal;
+
+  const RegularItemsTotal({
+    this.itemCount = 0,
+    this.subTotal = 0,
+    this.taxAmount = 0,
+    this.discountAmount = 0,
+    this.shippingAmount = 0,
+    this.shippingTitle,
+    this.shippingDescription,
+    this.extraCharges = const [],
+    this.extraChargesTotal = 0,
+    required this.grandTotal,
+    this.formattedGrandTotal,
+  });
+
+  factory RegularItemsTotal.fromJson(Map<String, dynamic> json) {
+    final extraCharges = ((json['extra_charges'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(PreorderExtraCharge.fromJson)
+        .toList();
+    return RegularItemsTotal(
+      itemCount: (json['item_count'] as num?)?.toInt() ?? 0,
+      subTotal: (json['sub_total'] as num?)?.toDouble() ?? 0,
+      taxAmount: (json['tax_amount'] as num?)?.toDouble() ?? 0,
+      discountAmount: (json['discount_amount'] as num?)?.toDouble() ?? 0,
+      shippingAmount: (json['shipping_amount'] as num?)?.toDouble() ?? 0,
+      shippingTitle: json['shipping_title'] as String?,
+      shippingDescription: json['shipping_description'] as String?,
+      extraCharges: extraCharges,
+      extraChargesTotal: (json['extra_charges_total'] as num?)?.toDouble() ?? 0,
+      grandTotal: (json['grand_total'] as num?)?.toDouble() ?? 0,
+      formattedGrandTotal: json['formatted_grand_total'] as String?,
+    );
+  }
+}
+
 /// Bundle of Razorpay transaction fields the app collects post-payment and
 /// forwards to the backend for verification + order linking.
 class RazorpayPaymentDetails {

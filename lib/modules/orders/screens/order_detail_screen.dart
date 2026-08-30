@@ -745,6 +745,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
       ),
     );
@@ -1134,14 +1136,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: bold ? 16 : 14,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-              color: bold ? AppColors.textColor : AppColors.secondaryTextColor,
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: bold ? 16 : 14,
+                fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                color: bold ? AppColors.textColor : AppColors.secondaryTextColor,
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             value,
             style: TextStyle(

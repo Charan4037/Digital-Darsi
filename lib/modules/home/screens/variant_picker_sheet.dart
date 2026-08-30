@@ -365,16 +365,21 @@ class _VariantPickerSheetState extends State<VariantPickerSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    v.value.isEmpty ? v.label : v.value,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: fgColor,
-                      letterSpacing: -0.1,
-                      decoration: disabled
-                          ? TextDecoration.lineThrough
-                          : TextDecoration.none,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    child: Text(
+                      v.value.isEmpty ? v.label : v.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: fgColor,
+                        letterSpacing: -0.1,
+                        decoration: disabled
+                            ? TextDecoration.lineThrough
+                            : TextDecoration.none,
+                      ),
                     ),
                   ),
                   if (priceLabel != null && priceLabel.isNotEmpty) ...[

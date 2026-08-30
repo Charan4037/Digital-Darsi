@@ -1392,6 +1392,110 @@ class AdminApiService {
   }
 
   // ===========================================================================
+  // ROADBLOCK POPUP (home-screen one-time interstitial — /admin/roadblocks)
+  // ===========================================================================
+
+  Future<List<AdminRoadblock>> getRoadblocks() async {
+    final url = '$baseUrl/api/v1/admin/roadblocks';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load roadblock popups');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminRoadblock.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<AdminRoadblock> createRoadblock({
+    required File imageFile,
+    AdminBannerLinkType linkType = AdminBannerLinkType.none,
+    String? linkUrl,
+    int? categoryId,
+    int? productId,
+    int? vendorId,
+    int sortOrder = 0,
+    bool isActive = true,
+  }) async {
+    final url = '$baseUrl/api/v1/admin/roadblocks';
+    if (kDebugMode) {
+      debugPrint('[AdminAPI] --> POST $url (multipart roadblock)');
+    }
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      final request = http.MultipartRequest('POST', Uri.parse(url));
+      request.headers.addAll(authHeaders);
+      request.fields['linkType'] = linkType.apiValue;
+      if (linkUrl != null) request.fields['linkUrl'] = linkUrl;
+      if (categoryId != null) request.fields['categoryId'] = '$categoryId';
+      if (productId != null) request.fields['productId'] = '$productId';
+      if (vendorId != null) request.fields['vendorId'] = '$vendorId';
+      request.fields['sortOrder'] = '$sortOrder';
+      request.fields['isActive'] = '$isActive';
+      request.files.add(
+        await http.MultipartFile.fromPath('image', imageFile.path),
+      );
+      final streamed = await request.send().timeout(_requestTimeout);
+      return http.Response.fromStream(streamed);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to create roadblock popup');
+    final json = _decodeObject(response);
+    return AdminRoadblock.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  /// [imageFile] is optional — omit to keep the current image while changing
+  /// only the target/order/active state. [linkType] is always sent when
+  /// provided (even "none") since the server treats an omitted linkType as
+  /// "leave the link unchanged".
+  Future<AdminRoadblock> updateRoadblock(
+    int id, {
+    File? imageFile,
+    AdminBannerLinkType? linkType,
+    String? linkUrl,
+    int? categoryId,
+    int? productId,
+    int? vendorId,
+    int? sortOrder,
+    bool? isActive,
+  }) async {
+    final url = '$baseUrl/api/v1/admin/roadblocks/$id';
+    if (kDebugMode) {
+      debugPrint('[AdminAPI] --> PUT $url (multipart roadblock)');
+    }
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      final request = http.MultipartRequest('PUT', Uri.parse(url));
+      request.headers.addAll(authHeaders);
+      request.headers['X-Http-Method-Override'] = 'PUT';
+      if (linkType != null) request.fields['linkType'] = linkType.apiValue;
+      if (linkUrl != null) request.fields['linkUrl'] = linkUrl;
+      if (categoryId != null) request.fields['categoryId'] = '$categoryId';
+      if (productId != null) request.fields['productId'] = '$productId';
+      if (vendorId != null) request.fields['vendorId'] = '$vendorId';
+      if (sortOrder != null) request.fields['sortOrder'] = '$sortOrder';
+      if (isActive != null) request.fields['isActive'] = '$isActive';
+      if (imageFile != null) {
+        request.files.add(
+          await http.MultipartFile.fromPath('image', imageFile.path),
+        );
+      }
+      final streamed = await request.send().timeout(_requestTimeout);
+      return http.Response.fromStream(streamed);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to update roadblock popup');
+    final json = _decodeObject(response);
+    return AdminRoadblock.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<String> deleteRoadblock(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/roadblocks/$id');
+    _throwOnError(response, 'Failed to delete roadblock popup');
+    return _extractMessage(response, 'Roadblock popup deleted');
+  }
+
+  // ===========================================================================
   // SERVICE AREAS (delivery pincode allowlist — /admin/service-areas)
   // ===========================================================================
 

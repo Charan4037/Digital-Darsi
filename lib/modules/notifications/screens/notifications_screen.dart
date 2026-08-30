@@ -419,7 +419,12 @@ class _NotificationDetailSheet extends StatelessWidget {
             color: AppColors.surfaceColor,
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Column(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -485,6 +490,8 @@ class _NotificationDetailSheet extends StatelessWidget {
                 ),
               ),
             ],
+              ),
+            ),
           ),
         ),
       ),

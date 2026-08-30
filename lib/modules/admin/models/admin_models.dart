@@ -1193,6 +1193,59 @@ class AdminBanner {
   );
 }
 
+/// The home-screen "roadblock" popup — a one-time interstitial shown when
+/// the app opens, regardless of which store section (Food Store, Build
+/// Store, etc.) is selected. Reuses [AdminBannerLinkType] since the
+/// tap-navigation rules are identical to banners; unlike banners there's no
+/// site scoping, no title/subtitle (the whole creative is baked into the
+/// image), and it has an [isActive] on/off switch.
+class AdminRoadblock {
+  final int id;
+  String? imageUrl;
+  AdminBannerLinkType linkType;
+  String? linkUrl;
+  int? categoryId;
+  String? categoryName;
+  int? productId;
+  String? productName;
+  int? vendorId;
+  String? vendorName;
+  int sortOrder;
+  bool isActive;
+
+  AdminRoadblock({
+    required this.id,
+    this.imageUrl,
+    this.linkType = AdminBannerLinkType.none,
+    this.linkUrl,
+    this.categoryId,
+    this.categoryName,
+    this.productId,
+    this.productName,
+    this.vendorId,
+    this.vendorName,
+    required this.sortOrder,
+    this.isActive = true,
+  });
+
+  factory AdminRoadblock.fromJson(Map<String, dynamic> json) => AdminRoadblock(
+    id: _numToInt(json['id']),
+    imageUrl: json['imageUrl'] as String?,
+    linkType: AdminBannerLinkType.fromApi(json['linkType'] as String?),
+    linkUrl: json['linkUrl'] as String?,
+    categoryId: json['categoryId'] == null
+        ? null
+        : _numToInt(json['categoryId']),
+    categoryName: json['categoryName'] as String?,
+    productId: json['productId'] == null ? null : _numToInt(json['productId']),
+    productName: json['productName'] as String?,
+    vendorId: json['vendorId'] == null ? null : _numToInt(json['vendorId']),
+    vendorName: json['vendorName'] as String?,
+    sortOrder: _numToInt(json['sortOrder']),
+    isActive: json['isActive'] as bool? ?? true,
+  );
+}
+
 const Map<String, String> kBannerSiteKeys = {
   'foodstore': 'Food Store',
   'buildstore': 'Build Store',

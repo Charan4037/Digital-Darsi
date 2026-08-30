@@ -11,10 +11,13 @@ import '../../../data/api/auth_storage.dart';
 import '../../../data/home_refresh_signal.dart';
 import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/push_notification_service.dart';
+import '../../../data/services/roadblock_session_gate.dart';
 import '../../../data/models/banner_model.dart';
 import '../../../data/models/cart_model.dart';
 import '../../../data/models/category_model.dart';
 import '../../../data/models/product_model.dart';
+import '../../../data/models/roadblock_model.dart';
+import '../widgets/roadblock_popup.dart';
 import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/core/variant_quantity.dart';
@@ -85,13 +88,17 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
       final pending = DeepLinkService.instance.pendingUrlKey;
       if (pending != null) {
         DeepLinkService.instance.clearPending();
+        RoadblockSessionGate.suppressForThisLaunch();
         _openProductFromDeepLink(pending);
       }
       // Cold start via a tapped push notification (app was terminated) —
       // PushNotificationService.initialize() captured this before the UI
       // existed to navigate anywhere; consume it now that we can.
       final pendingTap = PushNotificationService.instance.consumePendingTap();
-      if (pendingTap != null) _handlePushTap(pendingTap);
+      if (pendingTap != null) {
+        RoadblockSessionGate.suppressForThisLaunch();
+        _handlePushTap(pendingTap);
+      }
     });
     DeepLinkService.instance.startListening(_openProductFromDeepLink);
     // Foreground/background tap on a push (app already running) — see
@@ -821,6 +828,41 @@ class _HomePageState extends State<_HomePage> {
     if (!isSameStore || _banners.isEmpty) {
       _loadBanners(_mainCategories[index].slug);
     }
+    _maybeShowRoadblock();
+  }
+
+  /// Shows the home-screen roadblock popups, at most once per app session
+  /// (see [RoadblockSessionGate]) — global, independent of which store tab
+  /// triggered this check. Keeps retrying on every store-tab switch/refresh
+  /// until it actually succeeds, so neither a transient fetch failure nor
+  /// an admin uploading a popup after the app was already open permanently
+  /// misses the window to show it.
+  Future<void> _maybeShowRoadblock() async {
+    if (!RoadblockSessionGate.canCheck) return;
+    final roadblocks = await _api.getRoadblocks();
+    if (roadblocks.isEmpty || !mounted || !RoadblockSessionGate.canCheck) {
+      return;
+    }
+    RoadblockSessionGate.markShown();
+    await _showRoadblocksInSequence(roadblocks);
+  }
+
+  /// Shows each active roadblock one after another — the next only appears
+  /// once the current one is dismissed. If the user taps a popup to
+  /// navigate somewhere, that ends the sequence for this session instead of
+  /// continuing to interrupt them with whatever's left in the queue.
+  Future<void> _showRoadblocksInSequence(List<RoadblockModel> roadblocks) async {
+    for (final roadblock in roadblocks) {
+      if (!mounted) return;
+      final tapped = await showRoadblockPopup(context, roadblock);
+      if (tapped) {
+        await _navigateForLink(
+          linkType: roadblock.linkType,
+          linkRef: roadblock.linkRef,
+        );
+        return;
+      }
+    }
   }
 
   /// Home category tab strip: filter the page to one of the selected store's
@@ -1291,22 +1333,38 @@ class _HomePageState extends State<_HomePage> {
   }
 
   Future<void> _onBannerTapped(BannerModel banner) async {
-    switch (banner.linkType) {
+    await _navigateForLink(
+      linkType: banner.linkType,
+      linkRef: banner.linkRef,
+      title: banner.title,
+    );
+  }
+
+  /// Shared category/product/vendor/url navigation for anything driven by a
+  /// [BannerLinkType] + linkRef pair — used by both the banner carousel
+  /// ([_onBannerTapped]) and the roadblock popup ([_maybeShowRoadblock]),
+  /// so they never fall out of sync on how a link type resolves.
+  Future<void> _navigateForLink({
+    required BannerLinkType linkType,
+    String? linkRef,
+    String? title,
+  }) async {
+    switch (linkType) {
       case BannerLinkType.category:
-        final id = int.tryParse(banner.linkRef ?? '');
+        final id = int.tryParse(linkRef ?? '');
         if (id == null) return;
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => CategoryProductsScreen(
               categoryId: id,
-              categoryName: banner.title ?? 'Category',
+              categoryName: title ?? 'Category',
               accentColor: _currentThemeColor,
             ),
           ),
         );
         break;
       case BannerLinkType.product:
-        final urlKey = banner.linkRef;
+        final urlKey = linkRef;
         if (urlKey == null || urlKey.isEmpty) return;
         Navigator.of(context).push(
           MaterialPageRoute(
@@ -1315,20 +1373,20 @@ class _HomePageState extends State<_HomePage> {
         );
         break;
       case BannerLinkType.vendor:
-        final id = int.tryParse(banner.linkRef ?? '');
+        final id = int.tryParse(linkRef ?? '');
         if (id == null) return;
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => VendorStoreScreen(
               vendorId: id,
-              vendorName: banner.title ?? 'Vendor',
+              vendorName: title ?? 'Vendor',
               accentColor: _currentThemeColor,
             ),
           ),
         );
         break;
       case BannerLinkType.url:
-        final raw = banner.linkRef;
+        final raw = linkRef;
         if (raw == null || raw.isEmpty) return;
         final uri = Uri.tryParse(raw);
         if (uri == null) return;
@@ -1337,7 +1395,7 @@ class _HomePageState extends State<_HomePage> {
         }
         break;
       case BannerLinkType.none:
-        debugPrint('[Home] Banner ${banner.id} tapped (no link)');
+        debugPrint('[Home] Link tapped (no link)');
         break;
     }
   }

@@ -193,23 +193,12 @@ class _CheckoutView extends StatelessWidget {
                   preorderMode: checkoutBloc.preorderMode,
                 );
 
-                if (!checkoutBloc.preorderMode) {
-                  // Regular phase (or a cart that never had preorder items) —
-                  // this is always the last phase, so the cart is fully done.
-                  context.read<CartBloc>().add(const CartCleared());
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          OrderSuccessScreen(orders: state.placedOrders),
-                    ),
-                  );
-                  return;
-                }
-
-                // Preorder phase just finished — the backend only removed the
-                // preorder items it placed, so re-fetch (don't clear) to see
-                // whether any regular items are still waiting for their own,
-                // separate checkout.
+                // Whichever bucket (preorder or regular) was just placed,
+                // the backend only removed that bucket's own items — the
+                // other bucket may still be sitting in the cart waiting for
+                // its own, separate checkout, since the customer can now
+                // place either one first. Always re-fetch (never blindly
+                // clear) to find out.
                 CartModel? refreshedCart;
                 try {
                   refreshedCart = await ApiService().getCart();
@@ -229,18 +218,19 @@ class _CheckoutView extends StatelessWidget {
                   return;
                 }
 
-                await _showPreorderPlacedInterstitial(
+                await _showBucketPlacedInterstitial(
                   context,
                   state.placedOrders,
+                  justPlacedPreorder: checkoutBloc.preorderMode,
                 );
                 if (!context.mounted) return;
                 // Back to the cart (already pushed below this screen —
-                // see CartScreen._openCheckout), not straight into a new
-                // checkout for the regular items. The remaining items are
+                // see CartScreen._openCheckoutFor), not straight into a new
+                // checkout for the other bucket. The remaining items are
                 // paid for separately and not yet reviewed/confirmed by
                 // the customer, so they should land back on the cart to
-                // look them over and tap Checkout themselves when ready,
-                // rather than being auto-advanced into address entry.
+                // look them over and tap Proceed to Buy themselves when
+                // ready, rather than being auto-advanced into address entry.
                 Navigator.of(context).pop();
               }
             },
@@ -363,14 +353,22 @@ class _CheckoutView extends StatelessWidget {
     }
   }
 
-  /// Brief acknowledgment shown between the two checkout phases — the
-  /// preorder items are paid for and placed, but there's still a second,
-  /// separate checkout coming for whatever regular items are left in the
-  /// cart, and the customer shouldn't be surprised by that.
-  Future<void> _showPreorderPlacedInterstitial(
+  /// Brief acknowledgment shown when one bucket of a mixed cart's checkout
+  /// finishes while the other bucket still has items waiting — the
+  /// customer can place either bucket first now (see CartScreen's two
+  /// independent "Proceed to Buy" panels), so this reads symmetrically in
+  /// both directions instead of assuming preorder always ran first.
+  Future<void> _showBucketPlacedInterstitial(
     BuildContext context,
-    List<PlacedOrder> orders,
-  ) {
+    List<PlacedOrder> orders, {
+    required bool justPlacedPreorder,
+  }) {
+    final title = justPlacedPreorder
+        ? (orders.length > 1 ? 'Preorders placed!' : 'Preorder placed!')
+        : 'Order placed!';
+    final body = justPlacedPreorder
+        ? 'Your regular items are still in your cart — take a look and please proceed to checkout to complete the order. They\'ll be placed as a separate order.'
+        : 'Your preorder items are still in your cart — take a look and please proceed to checkout to complete the order. They\'ll be placed as a separate order.';
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -398,7 +396,7 @@ class _CheckoutView extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                orders.length > 1 ? 'Preorders placed!' : 'Preorder placed!',
+                title,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 17,
@@ -407,15 +405,28 @@ class _CheckoutView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
-                'Your regular items are still in your cart — take a look and please proceed to checkout to complete the order. They\'ll be placed as a separate order.',
+              Text(
+                body,
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 13,
                   color: AppColors.secondaryTextColor,
                   height: 1.45,
                 ),
               ),
+              // Same order-id card the final OrderSuccessScreen shows — a
+              // customer landing here has just as genuinely placed an
+              // order as one landing on that screen, and should see the
+              // same confirmation reference, not a bare acknowledgment.
+              if (orders.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                ...orders.map(
+                  (o) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: OrderIdCard(order: o),
+                  ),
+                ),
+              ],
               const SizedBox(height: 22),
               SizedBox(
                 width: double.infinity,
@@ -865,10 +876,7 @@ class _AddressFormStep extends StatelessWidget {
                 ),
               ),
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 4,
-                  vertical: 8,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
@@ -1076,11 +1084,25 @@ class _ReviewStepState extends State<_ReviewStep> {
   bool _totalLoading = false;
   String? _totalError;
 
+  /// The regular-mode counterpart of [_preorderTotal] — see
+  /// ApiService.getRegularItemsTotal. A mixed cart's own combined totals
+  /// (CartModel.subTotal/grandTotal/extraCharges) may still include
+  /// preorder items still waiting on their own, separate checkout, so this
+  /// bucket-scoped figure is what the Review step must show (and pay), not
+  /// the cart's raw totals. Null while loading or if the fetch failed — the
+  /// place-order button stays disabled in regular mode until this resolves,
+  /// same reasoning as [_preorderTotal].
+  RegularItemsTotal? _regularItemsTotal;
+  bool _regularTotalLoading = false;
+  String? _regularTotalError;
+
   @override
   void initState() {
     super.initState();
     if (context.read<CheckoutBloc>().preorderMode) {
       _loadPreorderTotal();
+    } else {
+      _loadRegularItemsTotal();
     }
   }
 
@@ -1095,6 +1117,22 @@ class _ReviewStepState extends State<_ReviewStep> {
       _totalLoading = false;
       _preorderTotal = total;
       _totalError = total == null ? 'Could not confirm the total.' : null;
+    });
+  }
+
+  Future<void> _loadRegularItemsTotal() async {
+    setState(() {
+      _regularTotalLoading = true;
+      _regularTotalError = null;
+    });
+    final total = await _api.getRegularItemsTotal();
+    if (!mounted) return;
+    setState(() {
+      _regularTotalLoading = false;
+      _regularItemsTotal = total;
+      _regularTotalError = total == null
+          ? 'Could not confirm the total.'
+          : null;
     });
   }
 
@@ -1138,26 +1176,29 @@ class _ReviewStepState extends State<_ReviewStep> {
     }
     if (cart == null) return;
 
-    // Include the selected shipping fee in the Razorpay charge. Cart totals
-    // are recomputed locally (see CartBloc), so cart.grandTotal does not yet
-    // include shipping — we add it here. Regular mode's cart.grandTotal
-    // already excludes any preorder items by the time this screen exists.
-    //
-    // Preorder mode instead uses the server-confirmed _preorderTotal (see
-    // ApiService.getPreorderTotal) — the same figure already shown on this
-    // screen and the same one CreateRazorpayOrderAsync will independently
-    // recompute, so what the customer sees, agrees to, and gets charged are
-    // always identical. The button is disabled until this resolves (see
-    // build()), so reaching here with it still null shouldn't happen — this
-    // is a defensive backstop, not the primary guard.
-    final double shippingPrice = state.selectedShipping?.price ?? 0;
+    // Both modes charge the server-confirmed total — _preorderTotal for the
+    // preorder bucket (see ApiService.getPreorderTotal), _regularItemsTotal
+    // for the regular bucket (see ApiService.getRegularItemsTotal), already
+    // shipping-inclusive. Neither ever falls back to the cart's own
+    // combined totals (cart.grandTotal) — a mixed cart's whole-cart figures
+    // can still include the OTHER bucket's items, which are not being
+    // bought in this transaction. What CreateRazorpayOrderAsync
+    // independently recomputes server-side always matches what's shown
+    // here, so what the customer sees, agrees to, and gets charged stay
+    // identical. The button is disabled until the relevant total resolves
+    // (see build()), so reaching here with it still null shouldn't happen —
+    // this is a defensive backstop, not the primary guard.
     if (preorderMode && _preorderTotal == null) {
+      _showError('Still confirming the total — please wait a moment.');
+      return;
+    }
+    if (!preorderMode && _regularItemsTotal == null) {
       _showError('Still confirming the total — please wait a moment.');
       return;
     }
     final double payableTotal = preorderMode
         ? _preorderTotal!.grandTotal
-        : cart.grandTotal + shippingPrice;
+        : _regularItemsTotal!.grandTotal;
 
     if (payableTotal <= 0) {
       _showError('Cart total is zero — nothing to charge.');
@@ -1220,8 +1261,9 @@ class _ReviewStepState extends State<_ReviewStep> {
           amount: serverOrder.amountInRupees,
           currency: serverOrder.currency,
           razorpayOrderId: serverOrder.orderId,
-          orderDescription:
-              'Order for ${cart.itemsCount} item${cart.itemsCount == 1 ? '' : 's'}',
+          orderDescription: preorderMode
+              ? 'Order for ${cart.itemsCount} item${cart.itemsCount == 1 ? '' : 's'}'
+              : 'Order for ${_regularItemsTotal?.itemCount ?? cart.itemsCount} item${(_regularItemsTotal?.itemCount ?? cart.itemsCount) == 1 ? '' : 's'}',
           name: state.address?.fullName ?? 'Customer',
           email: state.address?.email ?? '',
           contact: state.address?.phone ?? '',
@@ -1307,7 +1349,9 @@ class _ReviewStepState extends State<_ReviewStep> {
                   cart.items.any((i) => i.isPreorder) &&
                   cart.items.any((i) => !i.isPreorder))
                 const _MixedOrderNotice(),
-              if (!preorderMode && cart != null && cart.items.isNotEmpty)
+              if (!preorderMode &&
+                  cart != null &&
+                  cart.items.any((i) => !i.isPreorder))
                 _RegularItemsCard(cart: cart),
               if (state.address != null)
                 _ReviewCard(
@@ -1350,20 +1394,31 @@ class _ReviewStepState extends State<_ReviewStep> {
                   error: _totalError,
                   onRetry: _loadPreorderTotal,
                 )
-              else if (cart != null)
-                _OrderSummary(cart: cart, shipping: state.selectedShipping),
+              else
+                _RegularTotalCard(
+                  total: _regularItemsTotal,
+                  loading: _regularTotalLoading,
+                  error: _regularTotalError,
+                  onRetry: _loadRegularItemsTotal,
+                ),
             ],
           ),
         ),
         _ContinueBar(
           label: isOnline ? 'Pay & Place Order' : 'Place Order',
-          isLoading: state.isLoading || _gatewayInFlight || _totalLoading,
+          isLoading:
+              state.isLoading ||
+              _gatewayInFlight ||
+              _totalLoading ||
+              _regularTotalLoading,
           onBack: () => context.read<CheckoutBloc>().add(
             const CheckoutBackStepRequested(),
           ),
-          // Preorder mode can't safely charge until the server-confirmed
-          // total has loaded — see _preorderTotal.
-          onPressed: (preorderMode && _preorderTotal == null)
+          // Neither mode can safely place/charge until its server-confirmed
+          // total has loaded — see _preorderTotal / _regularItemsTotal.
+          onPressed:
+              (preorderMode && _preorderTotal == null) ||
+                  (!preorderMode && _regularItemsTotal == null)
               ? null
               : _onPlaceOrder,
         ),
@@ -1816,7 +1871,10 @@ class _RegularItemsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = cart.items;
+    // A mixed cart may still have preorder items sitting untouched here —
+    // this card must only ever list what this (regular) checkout will
+    // actually place, never the whole cart.
+    final items = cart.items.where((i) => !i.isPreorder).toList();
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -1855,10 +1913,7 @@ class _RegularItemsCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 3,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: kPillBg,
                   borderRadius: BorderRadius.circular(6),
@@ -2043,14 +2098,19 @@ class _PreorderTotalCard extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: bold ? 16 : 14,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textColor,
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: bold ? 16 : 14,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textColor,
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             value,
             style: TextStyle(
@@ -2173,18 +2233,61 @@ class _PreorderTotalCard extends StatelessWidget {
   }
 }
 
-class _OrderSummary extends StatelessWidget {
-  final CartModel cart;
-  final ShippingMethod? shipping;
-  const _OrderSummary({required this.cart, this.shipping});
+/// The regular-mode counterpart of [_PreorderTotalCard] — same
+/// loading/error/retry shape, but for [RegularItemsTotal] (which, unlike
+/// the preorder total, carries its own shipping line since regular orders
+/// do get a shipping-speed charge). Replaces the old _OrderSummary, which
+/// read straight from CartModel's own combined totals — no longer safe
+/// once a mixed cart can still have preorder items sitting untouched
+/// alongside the regular items actually being bought in this checkout.
+class _RegularTotalCard extends StatelessWidget {
+  final RegularItemsTotal? total;
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
 
-  String _fmt(double v, String? formatted) => formatted ?? formatInr(v);
+  const _RegularTotalCard({
+    required this.total,
+    required this.loading,
+    required this.error,
+    required this.onRetry,
+  });
+
+  Widget _row(String label, String value, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: bold ? 16 : 14,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: bold ? 18 : 14,
+              fontWeight: FontWeight.bold,
+              color: bold ? kEmeraldDark : AppColors.textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final double shippingPrice = shipping?.price ?? 0;
-    final double total = cart.grandTotal + shippingPrice;
-
+    final t = total;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -2200,53 +2303,97 @@ class _OrderSummary extends StatelessWidget {
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _row('Subtotal', _fmt(cart.subTotal, cart.formattedSubTotal)),
-          if (cart.taxTotal > 0)
-            _row('Tax', _fmt(cart.taxTotal, cart.formattedTaxTotal)),
-          if (cart.discountAmount > 0)
-            _row(
-              'Discount',
-              '- ${_fmt(cart.discountAmount, cart.formattedDiscountAmount)}',
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: kEmerald,
+                  ),
+                ),
+              ),
+            )
+          else if (error != null) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Total',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textColor,
+                  ),
+                ),
+                const Text(
+                  '—',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.secondaryTextColor,
+                  ),
+                ),
+              ],
             ),
-          for (final charge in cart.extraCharges)
-            _row(charge.name, _fmt(charge.amount, null)),
-          if (shipping != null)
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    error!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.errorColor,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRetry,
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 0),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Retry',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: kEmeraldDark,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (t != null) ...[
+            _row('Subtotal', formatInr(t.subTotal)),
+            if (t.taxAmount > 0) _row('Tax', formatInr(t.taxAmount)),
+            if (t.discountAmount > 0)
+              _row('Discount', '- ${formatInr(t.discountAmount)}'),
+            for (final charge in t.extraCharges)
+              _row(
+                charge.name,
+                charge.formattedAmount ?? formatInr(charge.amount),
+              ),
             _row(
-              shipping!.title.isEmpty
+              (t.shippingTitle == null || t.shippingTitle!.isEmpty)
                   ? 'Shipping'
-                  : 'Shipping (${shipping!.title})',
-              shippingPrice > 0 ? _fmt(shippingPrice, null) : 'Free',
+                  : 'Shipping (${t.shippingTitle})',
+              t.shippingAmount > 0 ? formatInr(t.shippingAmount) : 'Free',
             ),
-          Divider(height: 20, color: kEmerald.withValues(alpha: 0.15)),
-          _row('Total', _fmt(total, null), bold: true),
-        ],
-      ),
-    );
-  }
-
-  Widget _row(String label, String value, {bool bold = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: bold ? 16 : 14,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textColor,
+            const Divider(height: 20, color: AppColors.dividerColor),
+            _row(
+              'Total',
+              t.formattedGrandTotal ?? formatInr(t.grandTotal),
+              bold: true,
             ),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: bold ? 18 : 14,
-              fontWeight: FontWeight.bold,
-              color: bold ? kEmeraldDark : AppColors.textColor,
-            ),
-          ),
+          ],
         ],
       ),
     );

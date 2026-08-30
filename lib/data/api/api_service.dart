@@ -8,6 +8,7 @@ import '../../utils/constants/api_config.dart';
 import '../../utils/core/currency_formatter.dart';
 import '../../utils/locale/locale_service.dart';
 import '../models/banner_model.dart';
+import '../models/roadblock_model.dart';
 import '../models/category_model.dart';
 import '../models/customer_profile_model.dart';
 import '../models/product_model.dart';
@@ -633,6 +634,30 @@ class ApiService {
     }
   }
 
+  /// All active home-screen roadblock popups, in the order they should be
+  /// shown (one after another, each dismissed before the next appears) —
+  /// global, regardless of which store section is selected. Fails soft to
+  /// `[]` so a network hiccup just skips the popups rather than blocking
+  /// the home screen.
+  Future<List<RoadblockModel>> getRoadblocks() async {
+    try {
+      final response = await _get('$baseUrl/api/v1/roadblock');
+      if (response.statusCode != 200 || response.body.isEmpty) return const [];
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return const [];
+      final data = decoded['data'];
+      if (data is! List) return const [];
+      return data
+          .whereType<Map<String, dynamic>>()
+          .map(RoadblockModel.fromJson)
+          .where((r) => r.isRenderable)
+          .toList();
+    } catch (e) {
+      debugPrint('[API] getRoadblocks error: $e');
+      return const [];
+    }
+  }
+
   /// Fetch checkout configuration — currently just the minimum order value.
   /// Returns [CheckoutSettings.zero] on any failure so the UI stays permissive
   /// when the network is unavailable.
@@ -952,6 +977,29 @@ class ApiService {
       return null;
     } catch (e) {
       debugPrint('[API] getPreorderTotal error: $e');
+      return null;
+    }
+  }
+
+  /// The authoritative charge for just the cart's regular items — see
+  /// [RegularItemsTotal]. The Review step's non-preorder branch must use
+  /// this instead of the cart's own combined totals once a mixed cart can
+  /// check out either bucket first.
+  Future<RegularItemsTotal?> getRegularItemsTotal() async {
+    try {
+      final response = await _get(
+        '$baseUrl/api/shop/regular-items/total',
+        headers: await _cartHeaders(),
+      );
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        return RegularItemsTotal.fromJson(json);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[API] getRegularItemsTotal error: $e');
       return null;
     }
   }

@@ -6,6 +6,7 @@ import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
+import 'admin_roadblock_screen.dart';
 import 'admin_service_areas_screen.dart';
 import 'admin_extra_charges_screen.dart';
 import 'admin_delivery_types_screen.dart';
@@ -346,6 +347,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.event_busy_rounded, label: 'Refund Window', color: const Color(0xFF8E2E5A), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRefundSettingsScreen()))),
       if (_canRead('banners'))
         _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
+      if (_canRead('roadblocks'))
+        _ActionData(icon: Icons.filter_frames_rounded, label: 'Roadblock Popup', color: const Color(0xFF7C3AED), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRoadblockScreen()))),
       if (_canRead('service_areas'))
         _ActionData(icon: Icons.location_on_rounded, label: 'Service Areas', color: const Color(0xFF2E7DC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminServiceAreasScreen()))),
       if (_canRead('extra_charges'))

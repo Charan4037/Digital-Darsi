@@ -22,7 +22,9 @@ class ApiConfig {
   // Keep both URLs in source so a checkout-and-run works without env flags.
   // Update these as the deployment topology evolves.
   static const String _devBaseUrl = 'http://192.168.0.124:8000';
-  static const String _prodBaseUrl = 'http://192.168.0.124:5246';
+  // LOCAL TESTING ONLY via `adb reverse tcp:5246 tcp:5246` — revert to the
+  // real prod URL below before building any release/share APK.
+  static const String _prodBaseUrl = 'http://127.0.0.1:5246';
   // static const String _prodBaseUrl = 'https://api.digitaldarsi.in';
 
   static const String _devStoreFrontUrl = 'http://192.168.0.118:3000';

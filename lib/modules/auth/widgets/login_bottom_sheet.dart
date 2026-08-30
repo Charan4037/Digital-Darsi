@@ -258,8 +258,9 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
   }
 
   Widget _buildPhoneStep() {
-    return Column(
+    return SingleChildScrollView(
       key: const ValueKey('phone'),
+      child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -361,6 +362,7 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
         ),
         const SizedBox(height: 4),
       ],
+      ),
     );
   }
 
@@ -380,8 +382,9 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
       ),
     );
 
-    return Column(
+    return SingleChildScrollView(
       key: const ValueKey('otp'),
+      child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -469,6 +472,7 @@ class _LoginBottomSheetState extends State<LoginBottomSheet> {
         ),
         const SizedBox(height: 4),
       ],
+      ),
     );
   }
 }
