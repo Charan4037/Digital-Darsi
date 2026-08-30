@@ -23,7 +23,9 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
       _store = _store.copyWith(isActive: !_store.isActive);
       _togglingStore = false;
     });
-    _showSnack(_store.isActive ? 'Store is now Active' : 'Store is now Inactive');
+    _showSnack(
+      _store.isActive ? 'Store is now Active' : 'Store is now Inactive',
+    );
   }
 
   void _showSnack(String msg) {
@@ -88,7 +90,11 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
       automaticallyImplyLeading: false,
       title: const Text(
         'Store Profile',
-        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: kInk),
+        style: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w900,
+          color: kInk,
+        ),
       ),
       actions: [
         IconButton(
@@ -137,7 +143,11 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
                   color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(Icons.storefront_rounded, color: Colors.white, size: 30),
+                child: const Icon(
+                  Icons.storefront_rounded,
+                  color: Colors.white,
+                  size: 30,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -155,7 +165,11 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
                     const SizedBox(height: 3),
                     Row(
                       children: [
-                        const Icon(Icons.person_outline, color: Colors.white70, size: 14),
+                        const Icon(
+                          Icons.person_outline,
+                          color: Colors.white70,
+                          size: 14,
+                        ),
                         const SizedBox(width: 4),
                         Text(
                           _store.ownerName,
@@ -175,7 +189,10 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
                   ? const SizedBox(
                       width: 24,
                       height: 24,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.5,
+                      ),
                     )
                   : GestureDetector(
                       onTap: _toggleStoreStatus,
@@ -186,7 +203,9 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
                             width: 50,
                             height: 28,
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: isActive ? 0.3 : 0.15),
+                              color: Colors.white.withValues(
+                                alpha: isActive ? 0.3 : 0.15,
+                              ),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.6),
@@ -296,13 +315,23 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label,
-                  style: const TextStyle(
-                      fontSize: 11, color: kMuted, fontWeight: FontWeight.w600)),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: kMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 3),
-              Text(value,
-                  style: const TextStyle(
-                      fontSize: 14, color: kInk, fontWeight: FontWeight.w600)),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: kInk,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
           ),
         ),
@@ -315,17 +344,33 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
   Widget _buildStatsRow() {
     return Row(
       children: [
-        _statChip(Icons.star_rounded, kVendorStats.avgRating.toStringAsFixed(1),
-            'Avg Rating', const Color(0xFFF59E0B)),
+        _statChip(
+          Icons.star_rounded,
+          kVendorStats.avgRating.toStringAsFixed(1),
+          'Avg Rating',
+          const Color(0xFFF59E0B),
+        ),
         const SizedBox(width: 12),
-        _statChip(Icons.rate_review_outlined, '${kVendorStats.totalReviews}',
-            'Reviews', kEmerald),
+        _statChip(
+          Icons.rate_review_outlined,
+          '${kVendorStats.totalReviews}',
+          'Reviews',
+          kEmerald,
+        ),
         const SizedBox(width: 12),
-        _statChip(Icons.inventory_2_outlined, '${kVendorStats.totalProducts}',
-            'Products', const Color(0xFF7C3AED)),
+        _statChip(
+          Icons.inventory_2_outlined,
+          '${kVendorStats.totalProducts}',
+          'Products',
+          const Color(0xFF7C3AED),
+        ),
         const SizedBox(width: 12),
-        _statChip(Icons.receipt_long_outlined, '${kVendorStats.totalOrders}',
-            'Orders', const Color(0xFF0284C7)),
+        _statChip(
+          Icons.receipt_long_outlined,
+          '${kVendorStats.totalOrders}',
+          'Orders',
+          const Color(0xFF0284C7),
+        ),
       ],
     );
   }
@@ -346,13 +391,19 @@ class _VendorProfileScreenState extends State<VendorProfileScreen> {
             Text(
               value,
               style: TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w900, color: color),
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: color,
+              ),
             ),
             const SizedBox(height: 2),
             Text(
               label,
               style: const TextStyle(
-                  fontSize: 10, color: kEyebrow, fontWeight: FontWeight.w500),
+                fontSize: 10,
+                color: kEyebrow,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -425,7 +476,9 @@ class _EditStoreSheetState extends State<_EditStoreSheet> {
     final updated = widget.store.copyWith(
       storeName: _storeName.text.trim(),
       ownerName: _ownerName.text.trim(),
-      description: _description.text.trim().isEmpty ? null : _description.text.trim(),
+      description: _description.text.trim().isEmpty
+          ? null
+          : _description.text.trim(),
       phone: _phone.text.trim().isEmpty ? null : _phone.text.trim(),
       email: _email.text.trim().isEmpty ? null : _email.text.trim(),
       address: _address.text.trim().isEmpty ? null : _address.text.trim(),
@@ -437,12 +490,16 @@ class _EditStoreSheetState extends State<_EditStoreSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    // System gesture/nav bar inset — added on top of the keyboard inset so
+    // the "Save Changes" button never sits flush against it when the
+    // keyboard is closed.
+    final safeAreaBottom = MediaQuery.paddingOf(context).bottom;
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottom),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottom + safeAreaBottom),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -462,7 +519,10 @@ class _EditStoreSheetState extends State<_EditStoreSheet> {
             const Text(
               'Edit Store Profile',
               style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w900, color: kInk),
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: kInk,
+              ),
             ),
             const SizedBox(height: 20),
             Form(
@@ -477,7 +537,11 @@ class _EditStoreSheetState extends State<_EditStoreSheet> {
                   const SizedBox(height: 14),
                   _field('Phone', _phone, keyboardType: TextInputType.phone),
                   const SizedBox(height: 14),
-                  _field('Email', _email, keyboardType: TextInputType.emailAddress),
+                  _field(
+                    'Email',
+                    _email,
+                    keyboardType: TextInputType.emailAddress,
+                  ),
                   const SizedBox(height: 14),
                   _field('Address', _address, maxLines: 2),
                 ],
@@ -493,18 +557,25 @@ class _EditStoreSheetState extends State<_EditStoreSheet> {
                   backgroundColor: kEmerald,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 child: _saving
                     ? const SizedBox(
                         width: 22,
                         height: 22,
                         child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2.5),
+                          color: Colors.white,
+                          strokeWidth: 2.5,
+                        ),
                       )
-                    : const Text('Save Changes',
+                    : const Text(
+                        'Save Changes',
                         style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700)),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
               ),
             ),
           ],
@@ -513,18 +584,23 @@ class _EditStoreSheetState extends State<_EditStoreSheet> {
     );
   }
 
-  Widget _field(String label, TextEditingController ctrl,
-      {bool required = false,
-      int maxLines = 1,
-      TextInputType keyboardType = TextInputType.text}) {
+  Widget _field(
+    String label,
+    TextEditingController ctrl, {
+    bool required = false,
+    int maxLines = 1,
+    TextInputType keyboardType = TextInputType.text,
+  }) {
     return TextFormField(
       controller: ctrl,
       keyboardType: keyboardType,
       maxLines: maxLines,
       decoration: InputDecoration(
         labelText: label,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: kCardBorder),

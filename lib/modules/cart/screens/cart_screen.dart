@@ -132,13 +132,15 @@ class _CartScreenState extends State<CartScreen> {
   bool _preorderDialogShown = false;
 
   // Whether each bucket's OWN items actually trigger an admin-configured
-  // extra charge — CartModel.extraCharges is a single whole-cart figure,
-  // which isn't accurate per bucket once a mixed cart can check out either
-  // one independently (a category-scoped charge might apply to only one
-  // bucket's items, not both). Null while not yet fetched/loading — the
-  // "Additional Charges" note stays hidden rather than risk showing it
-  // when it doesn't actually apply to that bucket. Fetched from the same
-  // authoritative endpoints the checkout Review step already uses (see
+  // extra charge — only fetched/used for a mixed cart, where the combined
+  // Bill Summary card is hidden (it can't accurately represent 2 separate
+  // orders at once, see _buildBody), so this lightweight per-bucket hint on
+  // each "Proceed to Buy" panel is the only extra-charges signal shown. A
+  // non-mixed cart still shows the itemized Bill Summary instead, which
+  // already covers this — no hint needed there. Null while not yet
+  // fetched/loading — the note stays hidden rather than risk showing it
+  // when it doesn't actually apply. Fetched from the same authoritative
+  // endpoints the checkout Review step already uses (see
   // ApiService.getPreorderTotal/getRegularItemsTotal), not recomputed
   // client-side.
   bool? _preorderHasExtraCharges;
@@ -165,7 +167,7 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   /// A cheap signature of the cart's actual contents (id + quantity per
-  /// item) — used to decide whether the bucket extra-charge totals need
+  /// item) — used to decide whether the bucket extra-charge flags need
   /// re-fetching, so a cart-state emission that doesn't change what's in
   /// the cart (e.g. a preorder slot pick) doesn't trigger a redundant
   /// network round trip.
@@ -176,20 +178,15 @@ class _CartScreenState extends State<CartScreen> {
 
   Future<void> _maybeRefreshExtraCharges(CartState state) async {
     final cart = state.cart;
-    if (cart == null) return;
+    // Only relevant for a mixed cart — see the field doc above.
+    if (cart == null || !_isMixedPreorderCart(cart)) return;
     final signature = _cartSignature(cart);
     if (signature == _extraChargesFetchSignature) return;
     _extraChargesFetchSignature = signature;
 
-    final hasPreorderItems = cart.items.any((i) => i.isPreorder);
-    final hasRegularItems = cart.items.any((i) => !i.isPreorder);
     final api = ApiService();
-    final preorderFuture = hasPreorderItems
-        ? api.getPreorderTotal()
-        : Future<PreorderTotal?>.value(null);
-    final regularFuture = hasRegularItems
-        ? api.getRegularItemsTotal()
-        : Future<RegularItemsTotal?>.value(null);
+    final Future<PreorderTotal?> preorderFuture = api.getPreorderTotal();
+    final Future<RegularItemsTotal?> regularFuture = api.getRegularItemsTotal();
     final preorderTotal = await preorderFuture;
     final regularTotal = await regularFuture;
 
@@ -198,12 +195,9 @@ class _CartScreenState extends State<CartScreen> {
     // a more current result.
     if (!mounted || _extraChargesFetchSignature != signature) return;
     setState(() {
-      _preorderHasExtraCharges = hasPreorderItems
-          ? preorderTotal?.extraCharges.isNotEmpty ?? false
-          : null;
-      _regularHasExtraCharges = hasRegularItems
-          ? regularTotal?.extraCharges.isNotEmpty ?? false
-          : null;
+      _preorderHasExtraCharges =
+          preorderTotal?.extraCharges.isNotEmpty ?? false;
+      _regularHasExtraCharges = regularTotal?.extraCharges.isNotEmpty ?? false;
     });
   }
 
@@ -401,8 +395,15 @@ class _CartScreenState extends State<CartScreen> {
           ],
           const SizedBox(height: 4),
           _SavingsStrip(cart: cart),
-          const SizedBox(height: 16),
-          _BillSummaryCard(cart: cart),
+          // A combined Bill Summary can't accurately represent a mixed
+          // cart — checkout splits into 2 separate orders with their own
+          // totals, so one "Cart Total" figure spanning both would be
+          // misleading. Each bucket's own panel shows its own amount (and
+          // an Additional Charges hint, see _buildCheckoutPanel) instead.
+          if (!isMixed) ...[
+            const SizedBox(height: 16),
+            _BillSummaryCard(cart: cart),
+          ],
           const SizedBox(height: 4),
         ],
       ),
@@ -595,7 +596,6 @@ class _CartScreenState extends State<CartScreen> {
           amount: cart.formattedGrandTotal ?? formatInr(cart.grandTotal),
           subtotal: cart.subTotal,
           showTaxNote: true,
-          hasExtraCharges: cart.extraCharges.isNotEmpty,
           buttonLabel: 'CHECKOUT',
           onCheckout: () =>
               _openCheckoutFor(context, preorder: cart.requiresPreorder),
@@ -855,11 +855,9 @@ class _CartScreenState extends State<CartScreen> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                    // Right under the price it qualifies, not a separate
-                    // row spanning under the button too — only when this
-                    // bucket's own items actually trigger a charge (see
-                    // _maybeRefreshExtraCharges), never a bare "may apply"
-                    // guess.
+                    // Right under the price it qualifies — the only
+                    // extra-charges signal shown for a mixed cart, since
+                    // its Bill Summary is hidden there (see _buildBody).
                     if (hasExtraCharges) ...[
                       const SizedBox(height: 2),
                       Row(
@@ -869,7 +867,7 @@ class _CartScreenState extends State<CartScreen> {
                             '+',
                             style: TextStyle(
                               fontSize: 11,
-                              color: kMuted,
+                              color: kInk,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -881,8 +879,8 @@ class _CartScreenState extends State<CartScreen> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 10,
-                                color: kMuted,
-                                fontWeight: FontWeight.w900,
+                                color: kInk,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -2305,6 +2303,13 @@ class _BillSummaryCard extends StatelessWidget {
     final grandTotal = cart.formattedGrandTotal ?? formatInr(cart.grandTotal);
     final hasTax = cart.taxTotal > 0;
     final hasDiscount = cart.discountAmount > 0;
+    // Preorder orders never carry a shipping charge at all — delivery
+    // already happens at the slot the customer picked, not a speed tier
+    // resolved at checkout (see CheckoutService.ComputeGroupOrderTotalsAsync,
+    // which always passes includeShipping: false for a preorder group). So
+    // a pure-preorder cart should never show this pending "TBD" line — it
+    // will never actually be charged.
+    final hasRegularItems = cart.items.any((i) => !i.isPreorder);
 
     double itemDiscount = 0;
     for (final i in cart.items) {
@@ -2390,12 +2395,14 @@ class _BillSummaryCard extends StatelessWidget {
             const SizedBox(height: 12),
             _BillRow(label: charge.name, value: formatInr(charge.amount)),
           ],
-          const SizedBox(height: 12),
-          const _BillRow(
-            label: 'Delivery Charges',
-            value: 'Calculated at checkout',
-            valueColor: kEyebrow,
-          ),
+          if (hasRegularItems) ...[
+            const SizedBox(height: 12),
+            const _BillRow(
+              label: 'Delivery Charges',
+              value: 'Calculated at checkout',
+              valueColor: kEyebrow,
+            ),
+          ],
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),
             child: DashedDivider(),

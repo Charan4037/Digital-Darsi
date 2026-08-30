@@ -2739,102 +2739,105 @@ class _PincodePickerSheetState extends State<_PincodePickerSheet> {
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: kCardBorder,
-                borderRadius: BorderRadius.circular(4),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Select Pincode',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: kInk,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, color: kEyebrow),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: AdminSearchField(
-                hint: 'Search pincode or town…',
-                onChanged: (v) => setState(() => _query = v),
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: _filtered.isEmpty
-                  ? Center(
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    const Expanded(
                       child: Text(
-                        widget.pincodes.isEmpty
-                            ? 'No serviceable pincodes yet'
-                            : 'No match for "${_query.trim()}"',
-                        style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        'Select Pincode',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
                       ),
-                    )
-                  : ListView.builder(
-                      controller: scrollController,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _filtered.length,
-                      itemBuilder: (ctx, i) {
-                        final p = _filtered[i];
-                        final isCurrent = p.pincode == widget.selectedPincode;
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: kAdminPrimary.withValues(
-                              alpha: 0.12,
-                            ),
-                            child: const Icon(
-                              Icons.location_on_rounded,
-                              color: kAdminPrimary,
-                              size: 18,
-                            ),
-                          ),
-                          title: Text(
-                            p.town,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: kInk,
-                            ),
-                          ),
-                          subtitle: Text(
-                            p.pincode,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: kEyebrow,
-                            ),
-                          ),
-                          trailing: isCurrent
-                              ? const Icon(
-                                  Icons.check_circle_rounded,
-                                  color: kAdminPrimary,
-                                )
-                              : null,
-                          onTap: () => Navigator.pop(context, p),
-                        );
-                      },
                     ),
-            ),
-          ],
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: kEyebrow),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: AdminSearchField(
+                  hint: 'Search pincode or town…',
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: _filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          widget.pincodes.isEmpty
+                              ? 'No serviceable pincodes yet'
+                              : 'No match for "${_query.trim()}"',
+                          style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _filtered.length,
+                        itemBuilder: (ctx, i) {
+                          final p = _filtered[i];
+                          final isCurrent = p.pincode == widget.selectedPincode;
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: kAdminPrimary.withValues(
+                                alpha: 0.12,
+                              ),
+                              child: const Icon(
+                                Icons.location_on_rounded,
+                                color: kAdminPrimary,
+                                size: 18,
+                              ),
+                            ),
+                            title: Text(
+                              p.town,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: kInk,
+                              ),
+                            ),
+                            subtitle: Text(
+                              p.pincode,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: kEyebrow,
+                              ),
+                            ),
+                            trailing: isCurrent
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: kAdminPrimary,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, p),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2933,112 +2936,115 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: kCardBorder,
-                borderRadius: BorderRadius.circular(4),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Select Product',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: kInk,
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Select Product',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, color: kEyebrow),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: AdminSearchField(
-                hint: 'Search products by name or SKU…',
-                onChanged: _onSearchChanged,
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: _loading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: kAdminPrimary),
-                    )
-                  : _error != null
-                  ? Center(
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(fontSize: 13, color: kDanger),
-                      ),
-                    )
-                  : _items.isEmpty
-                  ? Center(
-                      child: Text(
-                        _query.trim().isEmpty
-                            ? 'No products yet'
-                            : 'No product matches "${_query.trim()}"',
-                        style: const TextStyle(fontSize: 13, color: kEyebrow),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: scrollController,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _items.length,
-                      itemBuilder: (ctx, i) {
-                        final p = _items[i];
-                        return ListTile(
-                          leading: AdminThumb(
-                            url: p.imageUrl,
-                            size: 40,
-                            fallbackIcon: Icons.inventory_2_outlined,
-                          ),
-                          title: Text(
-                            p.name,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: kInk,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${p.sku} · ${p.categoryName}',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: kEyebrow,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onTap: () => Navigator.pop(
-                            context,
-                            ProductPickResult(
-                              id: p.id,
-                              name: p.name,
-                              sku: p.sku,
-                            ),
-                          ),
-                        );
-                      },
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: kEyebrow),
+                      onPressed: () => Navigator.pop(context),
                     ),
-            ),
-          ],
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: AdminSearchField(
+                  hint: 'Search products by name or SKU…',
+                  onChanged: _onSearchChanged,
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: _loading
+                    ? const Center(
+                        child: CircularProgressIndicator(color: kAdminPrimary),
+                      )
+                    : _error != null
+                    ? Center(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(fontSize: 13, color: kDanger),
+                        ),
+                      )
+                    : _items.isEmpty
+                    ? Center(
+                        child: Text(
+                          _query.trim().isEmpty
+                              ? 'No products yet'
+                              : 'No product matches "${_query.trim()}"',
+                          style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _items.length,
+                        itemBuilder: (ctx, i) {
+                          final p = _items[i];
+                          return ListTile(
+                            leading: AdminThumb(
+                              url: p.imageUrl,
+                              size: 40,
+                              fallbackIcon: Icons.inventory_2_outlined,
+                            ),
+                            title: Text(
+                              p.name,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: kInk,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              '${p.sku} · ${p.categoryName}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: kEyebrow,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => Navigator.pop(
+                              context,
+                              ProductPickResult(
+                                id: p.id,
+                                name: p.name,
+                                sku: p.sku,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3191,166 +3197,175 @@ class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: kCardBorder,
-                borderRadius: BorderRadius.circular(4),
+        // Bottom-safe-area only — the top is the drag handle right at the
+        // sheet's own edge, not the device's status bar. Without this the
+        // "Done" button sits flush against the system nav/gesture bar on
+        // phones with 3-button nav or an inset gesture area (it was cut off
+        // entirely in some cases).
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Select Products',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: kInk,
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Select Products',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, color: kEyebrow),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: kEyebrow),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: AdminSearchField(
-                hint: 'Search products by name or SKU…',
-                onChanged: _onSearchChanged,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: AdminSearchField(
+                  hint: 'Search products by name or SKU…',
+                  onChanged: _onSearchChanged,
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: _loading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: kAdminPrimary),
-                    )
-                  : _error != null
-                  ? Center(
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(fontSize: 13, color: kDanger),
-                      ),
-                    )
-                  : _items.isEmpty
-                  ? Center(
-                      child: Text(
-                        _query.trim().isEmpty
-                            ? 'No products yet'
-                            : 'No product matches "${_query.trim()}"',
-                        style: const TextStyle(fontSize: 13, color: kEyebrow),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: scrollController,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _items.length,
-                      itemBuilder: (ctx, i) {
-                        final p = _items[i];
-                        final isSelected = _selected.containsKey(p.id);
-                        final isExcluded = _isExcluded(p);
-                        return ListTile(
-                          // Checkbox + thumbnail together — the image
-                          // is what makes similarly-named products
-                          // easy to tell apart at a glance while
-                          // multi-selecting.
-                          leading: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Checkbox(
-                                value: isExcluded ? true : isSelected,
-                                activeColor: isExcluded
-                                    ? kEyebrow
-                                    : kAdminPrimary,
-                                onChanged: isExcluded
-                                    ? null
-                                    : (_) => _toggle(p),
-                              ),
-                              Opacity(
-                                opacity: isExcluded ? 0.4 : 1,
-                                child: AdminThumb(
-                                  url: p.imageUrl,
-                                  size: 36,
-                                  fallbackIcon: Icons.inventory_2_outlined,
+              const Divider(height: 1),
+              Expanded(
+                child: _loading
+                    ? const Center(
+                        child: CircularProgressIndicator(color: kAdminPrimary),
+                      )
+                    : _error != null
+                    ? Center(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(fontSize: 13, color: kDanger),
+                        ),
+                      )
+                    : _items.isEmpty
+                    ? Center(
+                        child: Text(
+                          _query.trim().isEmpty
+                              ? 'No products yet'
+                              : 'No product matches "${_query.trim()}"',
+                          style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _items.length,
+                        itemBuilder: (ctx, i) {
+                          final p = _items[i];
+                          final isSelected = _selected.containsKey(p.id);
+                          final isExcluded = _isExcluded(p);
+                          return ListTile(
+                            // Checkbox + thumbnail together — the image
+                            // is what makes similarly-named products
+                            // easy to tell apart at a glance while
+                            // multi-selecting.
+                            leading: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Checkbox(
+                                  value: isExcluded ? true : isSelected,
+                                  activeColor: isExcluded
+                                      ? kEyebrow
+                                      : kAdminPrimary,
+                                  onChanged: isExcluded
+                                      ? null
+                                      : (_) => _toggle(p),
                                 ),
+                                Opacity(
+                                  opacity: isExcluded ? 0.4 : 1,
+                                  child: AdminThumb(
+                                    url: p.imageUrl,
+                                    size: 36,
+                                    fallbackIcon: Icons.inventory_2_outlined,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            title: Text(
+                              p.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: isExcluded ? kEyebrow : kInk,
                               ),
-                            ],
-                          ),
-                          title: Text(
-                            p.name,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: isExcluded ? kEyebrow : kInk,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            isExcluded
-                                ? 'Already added · ${p.sku} · ${p.categoryName}'
-                                : '${p.sku} · ${p.categoryName}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: kEyebrow,
-                              fontStyle: isExcluded
-                                  ? FontStyle.italic
-                                  : FontStyle.normal,
+                            subtitle: Text(
+                              isExcluded
+                                  ? 'Already added · ${p.sku} · ${p.categoryName}'
+                                  : '${p.sku} · ${p.categoryName}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: kEyebrow,
+                                fontStyle: isExcluded
+                                    ? FontStyle.italic
+                                    : FontStyle.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onTap: () => _toggle(p),
-                        );
-                      },
+                            onTap: () => _toggle(p),
+                          );
+                        },
+                      ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: _selected.isEmpty
+                        ? null
+                        : () =>
+                              Navigator.pop(context, _selected.values.toList()),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kAdminPrimary,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: kAdminPrimary.withValues(
+                        alpha: 0.4,
+                      ),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _selected.isEmpty
-                      ? null
-                      : () => Navigator.pop(context, _selected.values.toList()),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kAdminPrimary,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: kAdminPrimary.withValues(
-                      alpha: 0.4,
-                    ),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: Text(
-                    _selected.isEmpty
-                        ? 'Select products'
-                        : 'Done (${_selected.length} selected)',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
+                    child: Text(
+                      _selected.isEmpty
+                          ? 'Select products'
+                          : 'Done (${_selected.length} selected)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

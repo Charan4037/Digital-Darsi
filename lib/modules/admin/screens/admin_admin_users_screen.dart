@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart' show kInk, kMuted, kEyebrow, kCardBorder;
+import '../../home/screens/home_screen.dart'
+    show kInk, kMuted, kEyebrow, kCardBorder;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 
@@ -29,9 +30,13 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
   void initState() {
     super.initState();
     _load();
-    _api.getMyPermissions().then((v) {
-      if (mounted) setState(() => _canWrite = v['roles_admins']?.canWrite ?? false);
-    }).catchError((_) {});
+    _api
+        .getMyPermissions()
+        .then((v) {
+          if (mounted)
+            setState(() => _canWrite = v['roles_admins']?.canWrite ?? false);
+        })
+        .catchError((_) {});
   }
 
   Future<void> _load() async {
@@ -41,7 +46,10 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
       _accessDenied = false;
     });
     try {
-      final results = await Future.wait([_api.getAdminUsers(), _api.getRoles()]);
+      final results = await Future.wait([
+        _api.getAdminUsers(),
+        _api.getRoles(),
+      ]);
       if (!mounted) return;
       setState(() {
         _users = results[0] as List<AdminUser>;
@@ -59,12 +67,14 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
   }
 
   void _showSnack(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kAdminPrimary,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? kDanger : kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
   }
 
   Future<void> _changeRole(AdminUser user) async {
@@ -89,7 +99,8 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
     final confirmed = await showAdminConfirmDialog(
       context,
       title: 'Revoke Admin Access',
-      message: 'Remove admin access for "${user.name}"? They will become a regular customer.',
+      message:
+          'Remove admin access for "${user.name}"? They will become a regular customer.',
       confirmLabel: 'Revoke',
       danger: true,
     );
@@ -97,7 +108,9 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
     try {
       final msg = await _api.demoteAdmin(user.customerId);
       if (!mounted) return;
-      setState(() => _users.removeWhere((u) => u.customerId == user.customerId));
+      setState(
+        () => _users.removeWhere((u) => u.customerId == user.customerId),
+      );
       _showSnack(msg);
     } catch (e) {
       if (!mounted) return;
@@ -110,7 +123,8 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _RolePickerSheet(roles: _roles, currentRoleId: currentRoleId),
+      builder: (_) =>
+          _RolePickerSheet(roles: _roles, currentRoleId: currentRoleId),
     );
   }
 
@@ -145,26 +159,35 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
           : _accessDenied
-              ? AdminAccessDeniedState(onRefresh: _load)
-              : _error != null
-              ? AdminErrorState(message: _error!, onRetry: _load)
-              : RefreshIndicator(
-                  color: kAdminPrimary,
-                  onRefresh: _load,
-                  child: _users.isEmpty
-                      ? ListView(
-                          padding: const EdgeInsets.only(top: 100),
-                          children: const [
-                            AdminEmptyState(icon: Icons.people_outline_rounded, title: 'No admin users yet'),
-                          ],
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
-                          itemCount: _users.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.md),
-                          itemBuilder: (ctx, i) => _buildUserRow(_users[i]),
+          ? AdminAccessDeniedState(onRefresh: _load)
+          : _error != null
+          ? AdminErrorState(message: _error!, onRetry: _load)
+          : RefreshIndicator(
+              color: kAdminPrimary,
+              onRefresh: _load,
+              child: _users.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.only(top: 100),
+                      children: const [
+                        AdminEmptyState(
+                          icon: Icons.people_outline_rounded,
+                          title: 'No admin users yet',
                         ),
-                ),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(
+                        AdminSpace.lg,
+                        AdminSpace.lg,
+                        AdminSpace.lg,
+                        100,
+                      ),
+                      itemCount: _users.length,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(height: AdminSpace.md),
+                      itemBuilder: (ctx, i) => _buildUserRow(_users[i]),
+                    ),
+            ),
       floatingActionButton: !_canWrite
           ? null
           : FloatingActionButton.extended(
@@ -173,7 +196,10 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
               foregroundColor: Colors.white,
               elevation: 2,
               icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('Promote', style: TextStyle(fontWeight: FontWeight.w700)),
+              label: const Text(
+                'Promote',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
     );
   }
@@ -191,9 +217,19 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(user.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  user.name,
+                  style: AdminText.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 2),
-                Text(user.phone, style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  user.phone,
+                  style: AdminText.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 8),
                 InkWell(
                   borderRadius: BorderRadius.circular(20),
@@ -201,10 +237,18 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      StatusPill(label: user.roleName, color: isSuperAdmin ? kAdminSecondary : kAdminPrimary, dense: true),
+                      StatusPill(
+                        label: user.roleName,
+                        color: isSuperAdmin ? kAdminSecondary : kAdminPrimary,
+                        dense: true,
+                      ),
                       if (_canWrite) ...[
                         const SizedBox(width: 4),
-                        const Icon(Icons.unfold_more_rounded, size: 14, color: kEyebrow),
+                        const Icon(
+                          Icons.unfold_more_rounded,
+                          size: 14,
+                          color: kEyebrow,
+                        ),
                       ],
                     ],
                   ),
@@ -213,7 +257,11 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
             ),
           ),
           if (_canWrite)
-            AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => _demote(user)),
+            AdminIconAction(
+              icon: Icons.delete_outline_rounded,
+              color: kDanger.withValues(alpha: 0.75),
+              onTap: () => _demote(user),
+            ),
         ],
       ),
     );
@@ -233,39 +281,86 @@ class _RolePickerSheet extends StatelessWidget {
       maxChildSize: 0.8,
       expand: false,
       builder: (context, scrollController) => Container(
-        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: kCardBorder, borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 12),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Row(children: [
-                Expanded(child: Text('Select Role', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk))),
-              ]),
-            ),
-            const SizedBox(height: 8),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView.builder(
-                controller: scrollController,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                itemCount: roles.length,
-                itemBuilder: (ctx, i) {
-                  final role = roles[i];
-                  final selected = role.id == currentRoleId;
-                  return ListTile(
-                    leading: Icon(role.isSystem ? Icons.shield_rounded : Icons.badge_outlined, color: kAdminPrimary),
-                    title: Text(role.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk)),
-                    subtitle: role.description != null ? Text(role.description!, maxLines: 1, overflow: TextOverflow.ellipsis) : null,
-                    trailing: selected ? const Icon(Icons.check_circle_rounded, color: kAdminPrimary) : null,
-                    onTap: () => Navigator.pop(context, role),
-                  );
-                },
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Select Role',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView.builder(
+                  controller: scrollController,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: roles.length,
+                  itemBuilder: (ctx, i) {
+                    final role = roles[i];
+                    final selected = role.id == currentRoleId;
+                    return ListTile(
+                      leading: Icon(
+                        role.isSystem
+                            ? Icons.shield_rounded
+                            : Icons.badge_outlined,
+                        color: kAdminPrimary,
+                      ),
+                      title: Text(
+                        role.name,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: kInk,
+                        ),
+                      ),
+                      subtitle: role.description != null
+                          ? Text(
+                              role.description!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : null,
+                      trailing: selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: kAdminPrimary,
+                            )
+                          : null,
+                      onTap: () => Navigator.pop(context, role),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -301,7 +396,10 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
   Future<void> _search(String query) async {
     setState(() => _loading = true);
     try {
-      final result = await _api.getCustomers(search: query.isEmpty ? null : query, limit: 20);
+      final result = await _api.getCustomers(
+        search: query.isEmpty ? null : query,
+        limit: 20,
+      );
       if (!mounted) return;
       setState(() {
         _results = result.items;
@@ -330,48 +428,101 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
       maxChildSize: 0.92,
       expand: false,
       builder: (context, scrollController) => Container(
-        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: kCardBorder, borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 12),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Row(children: [
-                Expanded(child: Text('Select Customer to Promote', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk))),
-              ]),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: AdminSearchField(hint: 'Search by name or email', onChanged: _onChanged),
-            ),
-            const SizedBox(height: 8),
-            const Divider(height: 1),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-                  : _error != null
-                      ? Center(child: Text(_error!, style: const TextStyle(color: kDanger)))
-                      : _results.isEmpty
-                          ? const Center(child: Text('No customers found', style: TextStyle(color: kMuted)))
-                          : ListView.builder(
-                              controller: scrollController,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              itemCount: _results.length,
-                              itemBuilder: (ctx, i) {
-                                final c = _results[i];
-                                return ListTile(
-                                  leading: AdminInitialsAvatar(name: c.name, size: 36),
-                                  title: Text(c.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk)),
-                                  subtitle: Text(c.phone, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  onTap: () => Navigator.pop(context, c),
-                                );
-                              },
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Select Customer to Promote',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: AdminSearchField(
+                  hint: 'Search by name or email',
+                  onChanged: _onChanged,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Divider(height: 1),
+              Expanded(
+                child: _loading
+                    ? const Center(
+                        child: CircularProgressIndicator(color: kAdminPrimary),
+                      )
+                    : _error != null
+                    ? Center(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(color: kDanger),
+                        ),
+                      )
+                    : _results.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No customers found',
+                          style: TextStyle(color: kMuted),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _results.length,
+                        itemBuilder: (ctx, i) {
+                          final c = _results[i];
+                          return ListTile(
+                            leading: AdminInitialsAvatar(
+                              name: c.name,
+                              size: 36,
                             ),
-            ),
-          ],
+                            title: Text(
+                              c.name,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: kInk,
+                              ),
+                            ),
+                            subtitle: Text(
+                              c.phone,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => Navigator.pop(context, c),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

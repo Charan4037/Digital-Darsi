@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../data/home_refresh_signal.dart';
-import '../../home/screens/home_screen.dart' show kPageBg, kInk, kCardBorder, kEyebrow;
+import '../../home/screens/home_screen.dart'
+    show kPageBg, kInk, kCardBorder, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
-import 'admin_categories_screen.dart' show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
+import 'admin_categories_screen.dart'
+    show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 import 'admin_vendor_detail_screen.dart';
 
 /// Modal vendor picker for the product form's vendor field. Returns the
@@ -29,7 +31,11 @@ Future<String?> showVendorPicker(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _VendorPickerSheet(vendors: vendors, currentName: currentName, preferTelugu: preferTelugu),
+    builder: (_) => _VendorPickerSheet(
+      vendors: vendors,
+      currentName: currentName,
+      preferTelugu: preferTelugu,
+    ),
   );
 }
 
@@ -37,7 +43,11 @@ class _VendorPickerSheet extends StatefulWidget {
   final List<AdminVendorOption> vendors;
   final String? currentName;
   final bool preferTelugu;
-  const _VendorPickerSheet({required this.vendors, required this.currentName, this.preferTelugu = false});
+  const _VendorPickerSheet({
+    required this.vendors,
+    required this.currentName,
+    this.preferTelugu = false,
+  });
 
   @override
   State<_VendorPickerSheet> createState() => _VendorPickerSheetState();
@@ -50,13 +60,17 @@ class _VendorPickerSheetState extends State<_VendorPickerSheet> {
     final q = _query.trim().toLowerCase();
     final list = q.isEmpty
         ? widget.vendors
-        : widget.vendors.where((v) =>
-            v.name.toLowerCase().contains(q) || (v.nameTe?.toLowerCase().contains(q) ?? false));
+        : widget.vendors.where(
+            (v) =>
+                v.name.toLowerCase().contains(q) ||
+                (v.nameTe?.toLowerCase().contains(q) ?? false),
+          );
     return [...list]..sort((a, b) => a.name.compareTo(b.name));
   }
 
-  bool get _queryMatchesExisting => widget.vendors
-      .any((v) => v.name.toLowerCase() == _query.trim().toLowerCase());
+  bool get _queryMatchesExisting => widget.vendors.any(
+    (v) => v.name.toLowerCase() == _query.trim().toLowerCase(),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -71,89 +85,151 @@ class _VendorPickerSheetState extends State<_VendorPickerSheet> {
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: kCardBorder, borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text('Select Vendor', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
-                  ),
-                  IconButton(icon: const Icon(Icons.close_rounded, color: kEyebrow), onPressed: () => Navigator.pop(context)),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: AdminSearchField(hint: 'Search vendors…', onChanged: (v) => setState(() => _query = v)),
-            ),
-            if (showAddNew)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final created = await Navigator.push<AdminVendor>(
-                        context,
-                        MaterialPageRoute(builder: (_) => AdminAddEditVendorScreen(initialName: _query.trim())),
-                      );
-                      if (created != null && context.mounted) {
-                        Navigator.pop(context, created.name);
-                      }
-                    },
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text('Add "${_query.trim()}" as new vendor', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                    style: OutlinedButton.styleFrom(foregroundColor: kAdminPrimary, side: const BorderSide(color: kAdminPrimary)),
-                  ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
-            const Divider(height: 1),
-            Expanded(
-              child: _filtered.isEmpty
-                  ? Center(
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    const Expanded(
                       child: Text(
-                        _query.trim().isEmpty ? 'No vendors yet' : 'No vendor matches "${_query.trim()}"',
-                        style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        'Select Vendor',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
                       ),
-                    )
-                  : ListView.builder(
-                      controller: scrollController,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _filtered.length,
-                      itemBuilder: (ctx, i) {
-                        final v = _filtered[i];
-                        final isCurrent = v.name == widget.currentName;
-                        final hasRealTelugu = widget.preferTelugu &&
-                            v.nameTe != null &&
-                            v.nameTe!.trim().isNotEmpty &&
-                            v.nameTe!.trim().toLowerCase() != v.name.trim().toLowerCase();
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: kAdminPrimary.withValues(alpha: 0.12),
-                            child: Text(
-                              v.name.isNotEmpty ? v.name[0].toUpperCase() : '?',
-                              style: const TextStyle(color: kAdminPrimary, fontWeight: FontWeight.w800),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: kEyebrow),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: AdminSearchField(
+                  hint: 'Search vendors…',
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+              if (showAddNew)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final created = await Navigator.push<AdminVendor>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AdminAddEditVendorScreen(
+                              initialName: _query.trim(),
                             ),
                           ),
-                          title: Text(
-                            hasRealTelugu ? v.nameTe! : v.name,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk),
-                          ),
-                          subtitle: hasRealTelugu
-                              ? Text(v.name, style: const TextStyle(fontSize: 11.5, color: kEyebrow))
-                              : null,
-                          trailing: isCurrent ? const Icon(Icons.check_circle_rounded, color: kAdminPrimary) : null,
-                          onTap: () => Navigator.pop(context, v.name),
                         );
+                        if (created != null && context.mounted) {
+                          Navigator.pop(context, created.name);
+                        }
                       },
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: Text(
+                        'Add "${_query.trim()}" as new vendor',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kAdminPrimary,
+                        side: const BorderSide(color: kAdminPrimary),
+                      ),
                     ),
-            ),
-          ],
+                  ),
+                ),
+              const Divider(height: 1),
+              Expanded(
+                child: _filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          _query.trim().isEmpty
+                              ? 'No vendors yet'
+                              : 'No vendor matches "${_query.trim()}"',
+                          style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _filtered.length,
+                        itemBuilder: (ctx, i) {
+                          final v = _filtered[i];
+                          final isCurrent = v.name == widget.currentName;
+                          final hasRealTelugu =
+                              widget.preferTelugu &&
+                              v.nameTe != null &&
+                              v.nameTe!.trim().isNotEmpty &&
+                              v.nameTe!.trim().toLowerCase() !=
+                                  v.name.trim().toLowerCase();
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: kAdminPrimary.withValues(
+                                alpha: 0.12,
+                              ),
+                              child: Text(
+                                v.name.isNotEmpty
+                                    ? v.name[0].toUpperCase()
+                                    : '?',
+                                style: const TextStyle(
+                                  color: kAdminPrimary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              hasRealTelugu ? v.nameTe! : v.name,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: kInk,
+                              ),
+                            ),
+                            subtitle: hasRealTelugu
+                                ? Text(
+                                    v.name,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: kEyebrow,
+                                    ),
+                                  )
+                                : null,
+                            trailing: isCurrent
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: kAdminPrimary,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, v.name),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -175,7 +251,8 @@ Future<AdminVendorOption?> showVendorOptionPicker(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _VendorOptionPickerSheet(vendors: vendors, selectedId: selectedId),
+    builder: (_) =>
+        _VendorOptionPickerSheet(vendors: vendors, selectedId: selectedId),
   );
 }
 
@@ -185,7 +262,8 @@ class _VendorOptionPickerSheet extends StatefulWidget {
   const _VendorOptionPickerSheet({required this.vendors, this.selectedId});
 
   @override
-  State<_VendorOptionPickerSheet> createState() => _VendorOptionPickerSheetState();
+  State<_VendorOptionPickerSheet> createState() =>
+      _VendorOptionPickerSheetState();
 }
 
 class _VendorOptionPickerSheetState extends State<_VendorOptionPickerSheet> {
@@ -195,7 +273,11 @@ class _VendorOptionPickerSheetState extends State<_VendorOptionPickerSheet> {
     final q = _query.trim().toLowerCase();
     final list = q.isEmpty
         ? widget.vendors
-        : widget.vendors.where((v) => v.name.toLowerCase().contains(q) || (v.nameTe?.toLowerCase().contains(q) ?? false));
+        : widget.vendors.where(
+            (v) =>
+                v.name.toLowerCase().contains(q) ||
+                (v.nameTe?.toLowerCase().contains(q) ?? false),
+          );
     return [...list]..sort((a, b) => a.name.compareTo(b.name));
   }
 
@@ -211,58 +293,102 @@ class _VendorOptionPickerSheetState extends State<_VendorOptionPickerSheet> {
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(width: 40, height: 4, decoration: BoxDecoration(color: kCardBorder, borderRadius: BorderRadius.circular(4))),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text('Select Vendor', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
-                  ),
-                  IconButton(icon: const Icon(Icons.close_rounded, color: kEyebrow), onPressed: () => Navigator.pop(context)),
-                ],
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kCardBorder,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: AdminSearchField(hint: 'Search vendors…', onChanged: (v) => setState(() => _query = v)),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: _filtered.isEmpty
-                  ? Center(
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    const Expanded(
                       child: Text(
-                        _query.trim().isEmpty ? 'No vendors yet' : 'No vendor matches "${_query.trim()}"',
-                        style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        'Select Vendor',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: kInk,
+                        ),
                       ),
-                    )
-                  : ListView.builder(
-                      controller: scrollController,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _filtered.length,
-                      itemBuilder: (ctx, i) {
-                        final v = _filtered[i];
-                        final isCurrent = v.id == widget.selectedId;
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: kAdminPrimary.withValues(alpha: 0.12),
-                            child: Text(
-                              v.name.isNotEmpty ? v.name[0].toUpperCase() : '?',
-                              style: const TextStyle(color: kAdminPrimary, fontWeight: FontWeight.w800),
-                            ),
-                          ),
-                          title: Text(v.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk)),
-                          trailing: isCurrent ? const Icon(Icons.check_circle_rounded, color: kAdminPrimary) : null,
-                          onTap: () => Navigator.pop(context, v),
-                        );
-                      },
                     ),
-            ),
-          ],
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: kEyebrow),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: AdminSearchField(
+                  hint: 'Search vendors…',
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: _filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          _query.trim().isEmpty
+                              ? 'No vendors yet'
+                              : 'No vendor matches "${_query.trim()}"',
+                          style: const TextStyle(fontSize: 13, color: kEyebrow),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        itemCount: _filtered.length,
+                        itemBuilder: (ctx, i) {
+                          final v = _filtered[i];
+                          final isCurrent = v.id == widget.selectedId;
+                          return ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: kAdminPrimary.withValues(
+                                alpha: 0.12,
+                              ),
+                              child: Text(
+                                v.name.isNotEmpty
+                                    ? v.name[0].toUpperCase()
+                                    : '?',
+                                style: const TextStyle(
+                                  color: kAdminPrimary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              v.name,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: kInk,
+                              ),
+                            ),
+                            trailing: isCurrent
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    color: kAdminPrimary,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(context, v),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -301,12 +427,19 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
     _load();
     // Dashboard stats give the "X/Y Active" badge without a second endpoint
     // dedicated to it — best-effort, ignore failure.
-    _api.getDashboard().then((d) {
-      if (mounted) setState(() => _stats = d.stats);
-    }).catchError((_) {});
-    _api.getMyPermissions().then((v) {
-      if (mounted) setState(() => _canWrite = v['vendors']?.canWrite ?? false);
-    }).catchError((_) {});
+    _api
+        .getDashboard()
+        .then((d) {
+          if (mounted) setState(() => _stats = d.stats);
+        })
+        .catchError((_) {});
+    _api
+        .getMyPermissions()
+        .then((v) {
+          if (mounted)
+            setState(() => _canWrite = v['vendors']?.canWrite ?? false);
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -362,7 +495,9 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
       await _api.updateVendorStatus(vendor.id, next);
       if (!mounted) return;
       setState(() => vendor.active = next);
-      _showSnack(next ? '${vendor.name} activated' : '${vendor.name} deactivated');
+      _showSnack(
+        next ? '${vendor.name} activated' : '${vendor.name} deactivated',
+      );
     } catch (e) {
       if (!mounted) return;
       _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -370,21 +505,27 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
   }
 
   void _showSnack(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kAdminPrimary,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? kDanger : kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
   }
 
   Future<void> _openVendorForm({AdminVendor? vendor}) async {
     final result = await Navigator.push<AdminVendor>(
       context,
-      MaterialPageRoute(builder: (_) => AdminAddEditVendorScreen(vendor: vendor)),
+      MaterialPageRoute(
+        builder: (_) => AdminAddEditVendorScreen(vendor: vendor),
+      ),
     );
     if (result == null || !mounted) return;
-    _showSnack(vendor == null ? '"${result.name}" added' : '"${result.name}" updated');
+    _showSnack(
+      vendor == null ? '"${result.name}" added' : '"${result.name}" updated',
+    );
     _load();
   }
 
@@ -400,7 +541,11 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
             child: Center(
               child: Text(
                 '${_stats.activeVendors}/${_stats.totalVendors} Active',
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: kAdminPrimary,
+                ),
               ),
             ),
           ),
@@ -410,10 +555,18 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
         children: [
           Container(
             color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(AdminSpace.lg, 0, AdminSpace.lg, AdminSpace.md),
+            padding: const EdgeInsets.fromLTRB(
+              AdminSpace.lg,
+              0,
+              AdminSpace.lg,
+              AdminSpace.md,
+            ),
             child: Column(
               children: [
-                AdminSearchField(hint: 'Search vendors or city…', onChanged: _onSearchChanged),
+                AdminSearchField(
+                  hint: 'Search vendors or city…',
+                  onChanged: _onSearchChanged,
+                ),
                 const SizedBox(height: AdminSpace.sm),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -431,49 +584,70 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
           ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+                ? const Center(
+                    child: CircularProgressIndicator(color: kAdminPrimary),
+                  )
                 : _accessDenied
-                    ? AdminAccessDeniedState(onRefresh: _load)
-                    : _error != null
-                    ? AdminErrorState(message: _error!, onRetry: _load)
-                    : _vendors.isEmpty
-                        ? const AdminEmptyState(icon: Icons.storefront_outlined, title: 'No vendors found')
-                        : RefreshIndicator(
-                            color: kAdminPrimary,
-                            onRefresh: _load,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: (n) {
-                                if (!_loadingMore &&
-                                    _meta.hasMore &&
-                                    n.metrics.pixels > n.metrics.maxScrollExtent - 200) {
-                                  _load(append: true);
-                                }
-                                return false;
-                              },
-                              child: ListView.separated(
-                                padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
-                                itemCount: _vendors.length + (_loadingMore ? 1 : 0),
-                                separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
-                                itemBuilder: (ctx, i) {
-                                  if (i >= _vendors.length) {
-                                    return const Padding(
-                                      padding: EdgeInsets.symmetric(vertical: 16),
-                                      child: Center(child: CircularProgressIndicator(color: kAdminPrimary)),
-                                    );
-                                  }
-                                  return _VendorCard(
-                                    vendor: _vendors[i],
-                                    canWrite: _canWrite,
-                                    onTap: () => Navigator.of(context, rootNavigator: true).push(
-                                      MaterialPageRoute(builder: (_) => AdminVendorDetailScreen(vendorId: _vendors[i].id)),
-                                    ),
-                                    onToggle: () => _toggleActive(_vendors[i]),
-                                    onEdit: () => _openVendorForm(vendor: _vendors[i]),
-                                  );
-                                },
+                ? AdminAccessDeniedState(onRefresh: _load)
+                : _error != null
+                ? AdminErrorState(message: _error!, onRetry: _load)
+                : _vendors.isEmpty
+                ? const AdminEmptyState(
+                    icon: Icons.storefront_outlined,
+                    title: 'No vendors found',
+                  )
+                : RefreshIndicator(
+                    color: kAdminPrimary,
+                    onRefresh: _load,
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        if (!_loadingMore &&
+                            _meta.hasMore &&
+                            n.metrics.pixels >
+                                n.metrics.maxScrollExtent - 200) {
+                          _load(append: true);
+                        }
+                        return false;
+                      },
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(
+                          AdminSpace.lg,
+                          AdminSpace.lg,
+                          AdminSpace.lg,
+                          100,
+                        ),
+                        itemCount: _vendors.length + (_loadingMore ? 1 : 0),
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(height: AdminSpace.sm),
+                        itemBuilder: (ctx, i) {
+                          if (i >= _vendors.length) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: kAdminPrimary,
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                          }
+                          return _VendorCard(
+                            vendor: _vendors[i],
+                            canWrite: _canWrite,
+                            onTap: () =>
+                                Navigator.of(context, rootNavigator: true).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => AdminVendorDetailScreen(
+                                      vendorId: _vendors[i].id,
+                                    ),
+                                  ),
+                                ),
+                            onToggle: () => _toggleActive(_vendors[i]),
+                            onEdit: () => _openVendorForm(vendor: _vendors[i]),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
           ),
         ],
       ),
@@ -485,7 +659,10 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
               foregroundColor: Colors.white,
               elevation: 2,
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Vendor', style: TextStyle(fontWeight: FontWeight.w700)),
+              label: const Text(
+                'Add Vendor',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
     );
   }
@@ -497,7 +674,13 @@ class _VendorCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
-  const _VendorCard({required this.vendor, required this.canWrite, required this.onTap, required this.onToggle, required this.onEdit});
+  const _VendorCard({
+    required this.vendor,
+    required this.canWrite,
+    required this.onTap,
+    required this.onToggle,
+    required this.onEdit,
+  });
 
   String _fmt(double v) {
     if (v >= 100000) return '₹${(v / 100000).toStringAsFixed(1)}L';
@@ -512,7 +695,11 @@ class _VendorCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const AdminThumb(url: null, size: 56, fallbackIcon: Icons.storefront_rounded),
+          const AdminThumb(
+            url: null,
+            size: 56,
+            fallbackIcon: Icons.storefront_rounded,
+          ),
           const SizedBox(width: AdminSpace.md),
           Expanded(
             child: Column(
@@ -522,19 +709,31 @@ class _VendorCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(vendor.name, style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        vendor.name,
+                        style: AdminText.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     if (vendor.sortOrder != 0) ...[
                       const SizedBox(width: 6),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: kAdminPrimary.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
                           'Priority ${vendor.sortOrder}',
-                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: kAdminPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -565,7 +764,12 @@ class _VendorCard extends StatelessWidget {
                 ),
                 if (vendor.phone.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(vendor.phone, style: AdminText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(
+                    vendor.phone,
+                    style: AdminText.caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ],
             ),
@@ -573,7 +777,11 @@ class _VendorCard extends StatelessWidget {
           if (canWrite)
             Column(
               children: [
-                AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
+                AdminIconAction(
+                  icon: Icons.edit_outlined,
+                  color: kAdminPrimary,
+                  onTap: onEdit,
+                ),
               ],
             ),
         ],
@@ -592,10 +800,12 @@ class AdminAddEditVendorScreen extends StatefulWidget {
   const AdminAddEditVendorScreen({super.key, this.vendor, this.initialName});
 
   @override
-  State<AdminAddEditVendorScreen> createState() => _AdminAddEditVendorScreenState();
+  State<AdminAddEditVendorScreen> createState() =>
+      _AdminAddEditVendorScreenState();
 }
 
-class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> with SingleTickerProviderStateMixin {
+class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
+    with SingleTickerProviderStateMixin {
   final _api = AdminApiService();
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nameCtrl;
@@ -616,17 +826,25 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
   void initState() {
     super.initState();
     final v = widget.vendor;
-    _nameCtrl = TextEditingController(text: v?.name ?? widget.initialName ?? '');
+    _nameCtrl = TextEditingController(
+      text: v?.name ?? widget.initialName ?? '',
+    );
     _nameTeCtrl = TextEditingController(text: v?.nameTe ?? '');
     _phoneCtrl = TextEditingController(text: v?.phone ?? '');
     _addressCtrl = TextEditingController(text: v?.address ?? '');
-    _sortOrderCtrl = TextEditingController(text: v == null || v.sortOrder == 0 ? '' : '${v.sortOrder}');
+    _sortOrderCtrl = TextEditingController(
+      text: v == null || v.sortOrder == 0 ? '' : '${v.sortOrder}',
+    );
     _localeTabController = TabController(length: 2, vsync: this)
       ..addListener(() => setState(() {}));
     _active = v?.active ?? true;
-    _api.getMyPermissions().then((p) {
-      if (mounted) setState(() => _canWrite = p['vendors']?.canWrite ?? false);
-    }).catchError((_) {});
+    _api
+        .getMyPermissions()
+        .then((p) {
+          if (mounted)
+            setState(() => _canWrite = p['vendors']?.canWrite ?? false);
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -706,15 +924,26 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
             if (!_canWrite) ...[
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(
+                  color: kAdminPrimarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Row(
                   children: [
-                    const Icon(Icons.visibility_outlined, size: 16, color: kAdminPrimary),
+                    const Icon(
+                      Icons.visibility_outlined,
+                      size: 16,
+                      color: kAdminPrimary,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'You have view-only access to Vendors.',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kAdminPrimary),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: kAdminPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -725,8 +954,14 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
             if (_saveError != null) ...[
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: kDangerSoft, borderRadius: BorderRadius.circular(12)),
-                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: kDanger)),
+                decoration: BoxDecoration(
+                  color: kDangerSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  _saveError!,
+                  style: const TextStyle(fontSize: 13, color: kDanger),
+                ),
               ),
               const SizedBox(height: 14),
             ],
@@ -742,9 +977,18 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                 labelColor: kAdminPrimary,
                 unselectedLabelColor: kEyebrow,
                 indicatorColor: kAdminPrimary,
-                labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                tabs: const [Tab(text: 'English'), Tab(text: 'తెలుగు')],
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                tabs: const [
+                  Tab(text: 'English'),
+                  Tab(text: 'తెలుగు'),
+                ],
               ),
             ),
             const SizedBox(height: 14),
@@ -755,17 +999,26 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                   controller: _nameCtrl,
                   enabled: _canWrite,
                   decoration: adminInputDecoration('e.g. Sri Lakshmi Store'),
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Name is required'
+                      : null,
                 ),
               )
             else ...[
               Container(
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(
+                  color: kAdminPrimarySoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline_rounded, size: 15, color: kAdminPrimary),
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      size: 15,
+                      color: kAdminPrimary,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -794,11 +1047,15 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                 keyboardType: TextInputType.number,
                 maxLength: 10,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: adminInputDecoration('10-digit mobile number').copyWith(counterText: ''),
+                decoration: adminInputDecoration(
+                  '10-digit mobile number',
+                ).copyWith(counterText: ''),
                 validator: (v) {
                   final t = v?.trim() ?? '';
                   if (t.isEmpty) return null;
-                  return t.length == 10 ? null : 'Mobile number must be 10 digits';
+                  return t.length == 10
+                      ? null
+                      : 'Mobile number must be 10 digits';
                 },
               ),
             ),
@@ -820,7 +1077,13 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Active', style: AdminText.title),
-                  Switch.adaptive(value: _active, activeThumbColor: kAdminPrimary, onChanged: !_canWrite ? null : (v) => setState(() => _active = v)),
+                  Switch.adaptive(
+                    value: _active,
+                    activeThumbColor: kAdminPrimary,
+                    onChanged: !_canWrite
+                        ? null
+                        : (v) => setState(() => _active = v),
+                  ),
                 ],
               ),
             ),
@@ -861,22 +1124,37 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen> wit
                   );
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: kAdminPrimarySoft,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.category_rounded, size: 18, color: kAdminPrimary),
+                      const Icon(
+                        Icons.category_rounded,
+                        size: 18,
+                        color: kAdminPrimary,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Set a different priority per category',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: kAdminPrimary,
+                          ),
                         ),
                       ),
-                      const Icon(Icons.chevron_right_rounded, size: 20, color: kAdminPrimary),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: kAdminPrimary,
+                      ),
                     ],
                   ),
                 ),
@@ -914,13 +1192,20 @@ class AdminVendorCategoryPrioritiesScreen extends StatefulWidget {
   final int vendorId;
   final String vendorName;
   final bool canWrite;
-  const AdminVendorCategoryPrioritiesScreen({super.key, required this.vendorId, required this.vendorName, required this.canWrite});
+  const AdminVendorCategoryPrioritiesScreen({
+    super.key,
+    required this.vendorId,
+    required this.vendorName,
+    required this.canWrite,
+  });
 
   @override
-  State<AdminVendorCategoryPrioritiesScreen> createState() => _AdminVendorCategoryPrioritiesScreenState();
+  State<AdminVendorCategoryPrioritiesScreen> createState() =>
+      _AdminVendorCategoryPrioritiesScreenState();
 }
 
-class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategoryPrioritiesScreen> {
+class _AdminVendorCategoryPrioritiesScreenState
+    extends State<AdminVendorCategoryPrioritiesScreen> {
   final _api = AdminApiService();
   List<AdminVendorCategorySortOrder> _all = [];
   bool _loading = true;
@@ -974,12 +1259,14 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
   }
 
   void _showSnack(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kAdminPrimary,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? kDanger : kAdminPrimary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
   }
 
   void _openAddEdit({AdminVendorCategorySortOrder? override}) async {
@@ -988,15 +1275,20 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
     // not". `skipped` is only ever non-empty for a bulk multi-category add
     // where some categories already had a priority for this vendor.
     final result = await Navigator.of(context, rootNavigator: true)
-        .push<({List<AdminVendorCategorySortOrder> created, List<(int, String)> skipped})>(
-      MaterialPageRoute(
-        builder: (_) => _AdminAddEditVendorCategoryPriorityScreen(
-          vendorId: widget.vendorId,
-          existing: override,
-          canWrite: widget.canWrite,
-        ),
-      ),
-    );
+        .push<
+          ({
+            List<AdminVendorCategorySortOrder> created,
+            List<(int, String)> skipped,
+          })
+        >(
+          MaterialPageRoute(
+            builder: (_) => _AdminAddEditVendorCategoryPriorityScreen(
+              vendorId: widget.vendorId,
+              existing: override,
+              canWrite: widget.canWrite,
+            ),
+          ),
+        );
     if (result != null && mounted) {
       setState(() {
         for (final created in result.created) {
@@ -1054,9 +1346,13 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
       });
       if (result.skipped.isNotEmpty) {
         final names = result.skipped.map((s) => s.$2).join(', ');
-        _showSnack('${result.created.length} added; skipped ${result.skipped.length} already prioritized: $names');
+        _showSnack(
+          '${result.created.length} added; skipped ${result.skipped.length} already prioritized: $names',
+        );
       } else {
-        _showSnack('Added ${result.created.length} categor${result.created.length == 1 ? 'y' : 'ies'}');
+        _showSnack(
+          'Added ${result.created.length} categor${result.created.length == 1 ? 'y' : 'ies'}',
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -1064,11 +1360,18 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
     }
   }
 
-  Future<void> _toggleActive(AdminVendorCategorySortOrder override, bool active) async {
+  Future<void> _toggleActive(
+    AdminVendorCategorySortOrder override,
+    bool active,
+  ) async {
     final prev = override.active;
     setState(() => override.active = active);
     try {
-      await _api.setVendorCategoryPriorityStatus(widget.vendorId, override.id, active);
+      await _api.setVendorCategoryPriorityStatus(
+        widget.vendorId,
+        override.id,
+        active,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => override.active = prev);
@@ -1080,7 +1383,8 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
     final confirmed = await showAdminConfirmDialog(
       context,
       title: 'Remove Category Priority',
-      message: 'Remove the "${override.categoryName ?? 'Category #${override.categoryId}'}" priority override? That category will fall back to this vendor\'s global priority.',
+      message:
+          'Remove the "${override.categoryName ?? 'Category #${override.categoryId}'}" priority override? That category will fall back to this vendor\'s global priority.',
       confirmLabel: 'Remove',
       danger: true,
     );
@@ -1104,66 +1408,81 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
           : _error != null
-              ? AdminErrorState(message: _error!, onRetry: _load)
-              : RefreshIndicator(
-                  color: kAdminPrimary,
-                  onRefresh: _load,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
-                        child: Text(
-                          'In a category with a priority set here, this vendor ranks by that number instead of its global priority — lower shows first. '
-                          'Categories with no override below keep using the global priority set on the vendor\'s own page.',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kAdminPrimary),
-                        ),
-                      ),
-                      const SizedBox(height: AdminSpace.md),
-                      if (_all.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 60),
-                          child: AdminEmptyState(
-                            icon: Icons.category_outlined,
-                            title: 'No category overrides',
-                            message: 'Every category uses this vendor\'s global priority.',
-                          ),
-                        )
-                      else
-                        ...(() {
-                          final groups = _groups;
-                          return List.generate(groups.length, (i) {
-                            final group = groups[i];
-                            if (group.length == 1) {
-                              final override = group.first;
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: AdminSpace.sm),
-                                child: _VendorCategoryPriorityCard(
-                                  priorityOverride: override,
-                                  canWrite: widget.canWrite,
-                                  onToggleActive: (v) => _toggleActive(override, v),
-                                  onEdit: () => _openAddEdit(override: override),
-                                  onDelete: () => _delete(override),
-                                ),
-                              );
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: AdminSpace.sm),
-                              child: _GroupedVendorCategoryPriorityCard(
-                                overrides: group,
-                                canWrite: widget.canWrite,
-                                onToggleActive: _toggleActive,
-                                onEdit: (o) => _openAddEdit(override: o),
-                                onDelete: _delete,
-                                onAddCategories: () => _addToGroup(group),
-                              ),
-                            );
-                          });
-                        })(),
-                    ],
-                  ),
+          ? AdminErrorState(message: _error!, onRetry: _load)
+          : RefreshIndicator(
+              color: kAdminPrimary,
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  AdminSpace.lg,
+                  AdminSpace.lg,
+                  AdminSpace.lg,
+                  100,
                 ),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: kAdminPrimarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'In a category with a priority set here, this vendor ranks by that number instead of its global priority — lower shows first. '
+                      'Categories with no override below keep using the global priority set on the vendor\'s own page.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: kAdminPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AdminSpace.md),
+                  if (_all.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 60),
+                      child: AdminEmptyState(
+                        icon: Icons.category_outlined,
+                        title: 'No category overrides',
+                        message:
+                            'Every category uses this vendor\'s global priority.',
+                      ),
+                    )
+                  else
+                    ...(() {
+                      final groups = _groups;
+                      return List.generate(groups.length, (i) {
+                        final group = groups[i];
+                        if (group.length == 1) {
+                          final override = group.first;
+                          return Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AdminSpace.sm,
+                            ),
+                            child: _VendorCategoryPriorityCard(
+                              priorityOverride: override,
+                              canWrite: widget.canWrite,
+                              onToggleActive: (v) => _toggleActive(override, v),
+                              onEdit: () => _openAddEdit(override: override),
+                              onDelete: () => _delete(override),
+                            ),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AdminSpace.sm),
+                          child: _GroupedVendorCategoryPriorityCard(
+                            overrides: group,
+                            canWrite: widget.canWrite,
+                            onToggleActive: _toggleActive,
+                            onEdit: (o) => _openAddEdit(override: o),
+                            onDelete: _delete,
+                            onAddCategories: () => _addToGroup(group),
+                          ),
+                        );
+                      });
+                    })(),
+                ],
+              ),
+            ),
       floatingActionButton: !widget.canWrite
           ? null
           : FloatingActionButton.extended(
@@ -1171,7 +1490,10 @@ class _AdminVendorCategoryPrioritiesScreenState extends State<AdminVendorCategor
               backgroundColor: kAdminPrimary,
               foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Category Priority', style: TextStyle(fontWeight: FontWeight.w700)),
+              label: const Text(
+                'Add Category Priority',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
     );
   }
@@ -1202,8 +1524,15 @@ class _VendorCategoryPriorityCard extends StatelessWidget {
             width: 40,
             height: 40,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(10)),
-            child: const Icon(Icons.category_rounded, color: kAdminPrimary, size: 18),
+            decoration: BoxDecoration(
+              color: kAdminPrimarySoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.category_rounded,
+              color: kAdminPrimary,
+              size: 18,
+            ),
           ),
           const SizedBox(width: AdminSpace.md),
           Expanded(
@@ -1214,7 +1543,8 @@ class _VendorCategoryPriorityCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        priorityOverride.categoryName ?? 'Category #${priorityOverride.categoryId}',
+                        priorityOverride.categoryName ??
+                            'Category #${priorityOverride.categoryId}',
                         style: AdminText.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1239,13 +1569,23 @@ class _VendorCategoryPriorityCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: priorityOverride.active ? kAdminPrimary : kEyebrow,
+                        color: priorityOverride.active
+                            ? kAdminPrimary
+                            : kEyebrow,
                       ),
                     ),
                     const Spacer(),
                     if (canWrite) ...[
-                      AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: onEdit),
-                      AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: onDelete),
+                      AdminIconAction(
+                        icon: Icons.edit_outlined,
+                        color: kAdminPrimary,
+                        onTap: onEdit,
+                      ),
+                      AdminIconAction(
+                        icon: Icons.delete_outline_rounded,
+                        color: kDanger.withValues(alpha: 0.75),
+                        onTap: onDelete,
+                      ),
                     ],
                   ],
                 ),
@@ -1266,7 +1606,8 @@ class _VendorCategoryPriorityCard extends StatelessWidget {
 class _GroupedVendorCategoryPriorityCard extends StatefulWidget {
   final List<AdminVendorCategorySortOrder> overrides;
   final bool canWrite;
-  final void Function(AdminVendorCategorySortOrder override, bool active) onToggleActive;
+  final void Function(AdminVendorCategorySortOrder override, bool active)
+  onToggleActive;
   final void Function(AdminVendorCategorySortOrder override) onEdit;
   final void Function(AdminVendorCategorySortOrder override) onDelete;
   final VoidCallback onAddCategories;
@@ -1280,10 +1621,12 @@ class _GroupedVendorCategoryPriorityCard extends StatefulWidget {
   });
 
   @override
-  State<_GroupedVendorCategoryPriorityCard> createState() => _GroupedVendorCategoryPriorityCardState();
+  State<_GroupedVendorCategoryPriorityCard> createState() =>
+      _GroupedVendorCategoryPriorityCardState();
 }
 
-class _GroupedVendorCategoryPriorityCardState extends State<_GroupedVendorCategoryPriorityCard> {
+class _GroupedVendorCategoryPriorityCardState
+    extends State<_GroupedVendorCategoryPriorityCard> {
   bool _expanded = false;
 
   AdminVendorCategorySortOrder get _first => widget.overrides.first;
@@ -1306,8 +1649,15 @@ class _GroupedVendorCategoryPriorityCardState extends State<_GroupedVendorCatego
                   width: 40,
                   height: 40,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.category_rounded, color: kAdminPrimary, size: 18),
+                  decoration: BoxDecoration(
+                    color: kAdminPrimarySoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.category_rounded,
+                    color: kAdminPrimary,
+                    size: 18,
+                  ),
                 ),
                 const SizedBox(width: AdminSpace.md),
                 Expanded(
@@ -1317,11 +1667,18 @@ class _GroupedVendorCategoryPriorityCardState extends State<_GroupedVendorCatego
                       Row(
                         children: [
                           Expanded(
-                            child: Text('Category priority override', style: AdminText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            child: Text(
+                              'Category priority override',
+                              style: AdminText.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           Text(
                             'Priority ${_first.sortOrder}',
-                            style: AdminText.title.copyWith(color: kAdminPrimary),
+                            style: AdminText.title.copyWith(
+                              color: kAdminPrimary,
+                            ),
                           ),
                         ],
                       ),
@@ -1329,25 +1686,47 @@ class _GroupedVendorCategoryPriorityCardState extends State<_GroupedVendorCatego
                       Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(999)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: kAdminPrimarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
+                                const Icon(
+                                  Icons.category_outlined,
+                                  size: 11,
+                                  color: kAdminPrimary,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   '${widget.overrides.length} categories',
-                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: kAdminPrimary,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text('$activeCount active', style: const TextStyle(fontSize: 11, color: kEyebrow)),
+                          Text(
+                            '$activeCount active',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: kEyebrow,
+                            ),
+                          ),
                           const Spacer(),
                           Icon(
-                            _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            _expanded
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
                             color: kEyebrow,
                           ),
                         ],
@@ -1361,30 +1740,44 @@ class _GroupedVendorCategoryPriorityCardState extends State<_GroupedVendorCatego
           if (_expanded) ...[
             const SizedBox(height: 10),
             const Divider(height: 1, color: kCardBorder),
-            ...widget.overrides.map((o) => Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          o.categoryName ?? 'Category #${o.categoryId}',
-                          style: AdminText.body.copyWith(fontWeight: FontWeight.w700),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+            ...widget.overrides.map(
+              (o) => Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        o.categoryName ?? 'Category #${o.categoryId}',
+                        style: AdminText.body.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      Switch.adaptive(
-                        value: o.active,
-                        activeThumbColor: kAdminPrimary,
-                        onChanged: widget.canWrite ? (v) => widget.onToggleActive(o, v) : null,
+                    ),
+                    Switch.adaptive(
+                      value: o.active,
+                      activeThumbColor: kAdminPrimary,
+                      onChanged: widget.canWrite
+                          ? (v) => widget.onToggleActive(o, v)
+                          : null,
+                    ),
+                    if (widget.canWrite) ...[
+                      AdminIconAction(
+                        icon: Icons.edit_outlined,
+                        color: kAdminPrimary,
+                        onTap: () => widget.onEdit(o),
                       ),
-                      if (widget.canWrite) ...[
-                        AdminIconAction(icon: Icons.edit_outlined, color: kAdminPrimary, onTap: () => widget.onEdit(o)),
-                        AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => widget.onDelete(o)),
-                      ],
+                      AdminIconAction(
+                        icon: Icons.delete_outline_rounded,
+                        color: kDanger.withValues(alpha: 0.75),
+                        onTap: () => widget.onDelete(o),
+                      ),
                     ],
-                  ),
-                )),
+                  ],
+                ),
+              ),
+            ),
             if (widget.canWrite) ...[
               const SizedBox(height: 10),
               const Divider(height: 1, color: kCardBorder),
@@ -1397,11 +1790,19 @@ class _GroupedVendorCategoryPriorityCardState extends State<_GroupedVendorCatego
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.add_circle_outline_rounded, size: 16, color: kAdminPrimary),
+                      Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 16,
+                        color: kAdminPrimary,
+                      ),
                       SizedBox(width: 6),
                       Text(
                         'Add Category',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: kAdminPrimary,
+                        ),
                       ),
                     ],
                   ),
@@ -1419,13 +1820,19 @@ class _AdminAddEditVendorCategoryPriorityScreen extends StatefulWidget {
   final int vendorId;
   final AdminVendorCategorySortOrder? existing;
   final bool canWrite;
-  const _AdminAddEditVendorCategoryPriorityScreen({required this.vendorId, this.existing, required this.canWrite});
+  const _AdminAddEditVendorCategoryPriorityScreen({
+    required this.vendorId,
+    this.existing,
+    required this.canWrite,
+  });
 
   @override
-  State<_AdminAddEditVendorCategoryPriorityScreen> createState() => _AdminAddEditVendorCategoryPriorityScreenState();
+  State<_AdminAddEditVendorCategoryPriorityScreen> createState() =>
+      _AdminAddEditVendorCategoryPriorityScreenState();
 }
 
-class _AdminAddEditVendorCategoryPriorityScreenState extends State<_AdminAddEditVendorCategoryPriorityScreen> {
+class _AdminAddEditVendorCategoryPriorityScreenState
+    extends State<_AdminAddEditVendorCategoryPriorityScreen> {
   final _api = AdminApiService();
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _sortOrderCtrl;
@@ -1446,18 +1853,27 @@ class _AdminAddEditVendorCategoryPriorityScreenState extends State<_AdminAddEdit
   void initState() {
     super.initState();
     final o = widget.existing;
-    _sortOrderCtrl = TextEditingController(text: o != null ? '${o.sortOrder}' : '');
+    _sortOrderCtrl = TextEditingController(
+      text: o != null ? '${o.sortOrder}' : '',
+    );
     _active = o?.active ?? true;
     _categoryId = o?.categoryId;
     _categoryName = o?.categoryName;
     // Scoped to this vendor's own categories, not the global tree — a
     // priority override only makes sense for a category this vendor
     // actually sells in.
-    _api.getVendorCategories(widget.vendorId).then((cats) {
-      if (mounted) setState(() { _categories = cats; _loadingCategories = false; });
-    }).catchError((_) {
-      if (mounted) setState(() => _loadingCategories = false);
-    });
+    _api
+        .getVendorCategories(widget.vendorId)
+        .then((cats) {
+          if (mounted)
+            setState(() {
+              _categories = cats;
+              _loadingCategories = false;
+            });
+        })
+        .catchError((_) {
+          if (mounted) setState(() => _loadingCategories = false);
+        });
   }
 
   @override
@@ -1527,149 +1943,229 @@ class _AdminAddEditVendorCategoryPriorityScreenState extends State<_AdminAddEdit
             TextButton(
               onPressed: _saving ? null : _save,
               child: _saving
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary))
-                  : const Text('Save', style: TextStyle(color: kAdminPrimary, fontWeight: FontWeight.w800, fontSize: 15)),
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: kAdminPrimary,
+                      ),
+                    )
+                  : const Text(
+                      'Save',
+                      style: TextStyle(
+                        color: kAdminPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
             ),
         ],
       ),
       body: SafeArea(
         child: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(AdminSpace.lg),
-          children: [
-            if (_saveError != null) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: kDangerSoft, borderRadius: BorderRadius.circular(12)),
-                child: Text(_saveError!, style: const TextStyle(fontSize: 13, color: kDanger)),
-              ),
-              const SizedBox(height: AdminSpace.md),
-            ],
-            AdminFieldLabel(
-              label: _isEdit ? 'Category *' : 'Categories *',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: (!widget.canWrite || _loadingCategories || _saving) ? null : () async {
-                  if (_isEdit) {
-                    final result = await showCategoryPicker(
-                      context,
-                      categories: _categories,
-                      title: 'Scope Priority to Category',
-                      selectedId: _categoryId,
-                    );
-                    if (result == null) return;
-                    setState(() {
-                      _categoryId = result.id;
-                      _categoryName = result.name;
-                    });
-                  } else {
-                    // Multi-select for a new override — the backend fans
-                    // this out into one independent row per category,
-                    // skipping any that already have a priority.
-                    final result = await showMultiCategoryPicker(
-                      context,
-                      categories: _categories,
-                      title: 'Scope Priority to Categories',
-                      initialSelected: _selectedCategories,
-                    );
-                    if (result == null) return;
-                    setState(() => _selectedCategories = result);
-                  }
-                },
-                child: Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(AdminSpace.lg),
+            children: [
+              if (_saveError != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: kDangerSoft,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kCardBorder),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? Icons.category_rounded : Icons.category_outlined,
-                        size: 18,
-                        color: (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? kAdminPrimary : kEyebrow,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _loadingCategories
-                            ? const Text('Loading categories…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
-                            : Text(
-                                _isEdit
-                                    ? (_categoryId != null ? (_categoryName ?? 'Category #$_categoryId') : 'Select a category')
-                                    : (_selectedCategories.isEmpty
-                                        ? 'Select categories'
-                                        : '${_selectedCategories.length} categor${_selectedCategories.length == 1 ? 'y' : 'ies'} selected'),
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? FontWeight.w700 : FontWeight.w500,
-                                  color: (_isEdit ? _categoryId != null : _selectedCategories.isNotEmpty) ? kInk : kEyebrow,
+                  child: Text(
+                    _saveError!,
+                    style: const TextStyle(fontSize: 13, color: kDanger),
+                  ),
+                ),
+                const SizedBox(height: AdminSpace.md),
+              ],
+              AdminFieldLabel(
+                label: _isEdit ? 'Category *' : 'Categories *',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: (!widget.canWrite || _loadingCategories || _saving)
+                      ? null
+                      : () async {
+                          if (_isEdit) {
+                            final result = await showCategoryPicker(
+                              context,
+                              categories: _categories,
+                              title: 'Scope Priority to Category',
+                              selectedId: _categoryId,
+                            );
+                            if (result == null) return;
+                            setState(() {
+                              _categoryId = result.id;
+                              _categoryName = result.name;
+                            });
+                          } else {
+                            // Multi-select for a new override — the backend fans
+                            // this out into one independent row per category,
+                            // skipping any that already have a priority.
+                            final result = await showMultiCategoryPicker(
+                              context,
+                              categories: _categories,
+                              title: 'Scope Priority to Categories',
+                              initialSelected: _selectedCategories,
+                            );
+                            if (result == null) return;
+                            setState(() => _selectedCategories = result);
+                          }
+                        },
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: kCardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          (_isEdit
+                                  ? _categoryId != null
+                                  : _selectedCategories.isNotEmpty)
+                              ? Icons.category_rounded
+                              : Icons.category_outlined,
+                          size: 18,
+                          color:
+                              (_isEdit
+                                  ? _categoryId != null
+                                  : _selectedCategories.isNotEmpty)
+                              ? kAdminPrimary
+                              : kEyebrow,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _loadingCategories
+                              ? const Text(
+                                  'Loading categories…',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: kEyebrow,
+                                  ),
+                                )
+                              : Text(
+                                  _isEdit
+                                      ? (_categoryId != null
+                                            ? (_categoryName ??
+                                                  'Category #$_categoryId')
+                                            : 'Select a category')
+                                      : (_selectedCategories.isEmpty
+                                            ? 'Select categories'
+                                            : '${_selectedCategories.length} categor${_selectedCategories.length == 1 ? 'y' : 'ies'} selected'),
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight:
+                                        (_isEdit
+                                            ? _categoryId != null
+                                            : _selectedCategories.isNotEmpty)
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color:
+                                        (_isEdit
+                                            ? _categoryId != null
+                                            : _selectedCategories.isNotEmpty)
+                                        ? kInk
+                                        : kEyebrow,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                      ),
-                      const Icon(Icons.chevron_right_rounded, size: 20, color: kEyebrow),
-                    ],
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: kEyebrow,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (!_isEdit && _selectedCategories.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: _selectedCategories.map((c) => Chip(
-                  label: Text(c.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  backgroundColor: kAdminPrimarySoft,
-                  deleteIcon: const Icon(Icons.close_rounded, size: 14),
-                  onDeleted: !widget.canWrite ? null : () => setState(() => _selectedCategories = _selectedCategories.where((s) => s.id != c.id).toList()),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
-                )).toList(),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Applies the same priority to each selected category as an independent override — categories that already have one for this vendor are skipped.',
-                style: TextStyle(fontSize: 11.5, color: kEyebrow),
-              ),
-            ],
-            const SizedBox(height: AdminSpace.md),
-            AdminFieldLabel(
-              label: 'Priority *',
-              child: TextFormField(
-                controller: _sortOrderCtrl,
-                enabled: widget.canWrite,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: adminInputDecoration('e.g. 1 (lower shows first)'),
-                validator: (v) {
-                  final n = int.tryParse(v?.trim() ?? '');
-                  if (n == null || n < 1) return 'Enter a positive number';
-                  return null;
-                },
-              ),
-            ),
-            const SizedBox(height: AdminSpace.md),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Active', style: AdminText.title),
-                Switch.adaptive(
-                  value: _active,
-                  activeThumbColor: kAdminPrimary,
-                  onChanged: !widget.canWrite ? null : (v) => setState(() => _active = v),
+              if (!_isEdit && _selectedCategories.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _selectedCategories
+                      .map(
+                        (c) => Chip(
+                          label: Text(
+                            c.name,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          backgroundColor: kAdminPrimarySoft,
+                          deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                          onDeleted: !widget.canWrite
+                              ? null
+                              : () => setState(
+                                  () =>
+                                      _selectedCategories = _selectedCategories
+                                          .where((s) => s.id != c.id)
+                                          .toList(),
+                                ),
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Applies the same priority to each selected category as an independent override — categories that already have one for this vendor are skipped.',
+                  style: TextStyle(fontSize: 11.5, color: kEyebrow),
                 ),
               ],
-            ),
-            const SizedBox(height: AdminSpace.xl),
-            if (widget.canWrite)
-              AdminFilledButton(label: 'Save Category Priority', loading: _saving, onPressed: _saving ? null : _save),
-          ],
-        ),
+              const SizedBox(height: AdminSpace.md),
+              AdminFieldLabel(
+                label: 'Priority *',
+                child: TextFormField(
+                  controller: _sortOrderCtrl,
+                  enabled: widget.canWrite,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: adminInputDecoration(
+                    'e.g. 1 (lower shows first)',
+                  ),
+                  validator: (v) {
+                    final n = int.tryParse(v?.trim() ?? '');
+                    if (n == null || n < 1) return 'Enter a positive number';
+                    return null;
+                  },
+                ),
+              ),
+              const SizedBox(height: AdminSpace.md),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Active', style: AdminText.title),
+                  Switch.adaptive(
+                    value: _active,
+                    activeThumbColor: kAdminPrimary,
+                    onChanged: !widget.canWrite
+                        ? null
+                        : (v) => setState(() => _active = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AdminSpace.xl),
+              if (widget.canWrite)
+                AdminFilledButton(
+                  label: 'Save Category Priority',
+                  loading: _saving,
+                  onPressed: _saving ? null : _save,
+                ),
+            ],
+          ),
         ),
       ),
     );
