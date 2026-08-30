@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/constants/api_config.dart';
 import '../../utils/core/currency_formatter.dart';
 import '../../utils/locale/locale_service.dart';
+import '../models/app_update_config_model.dart';
 import '../models/banner_model.dart';
 import '../models/roadblock_model.dart';
 import '../models/category_model.dart';
@@ -674,6 +675,27 @@ class ApiService {
       debugPrint('[API] getCheckoutSettings error: $e');
     }
     return CheckoutSettings.zero;
+  }
+
+  /// The admin-configured app update policy for both platforms. Returns
+  /// [AppUpdateConfig.empty] (blank fields, "not configured") on any
+  /// failure — the checker treats that as "no check possible", never as a
+  /// reason to block anyone. This must never throw.
+  Future<AppUpdateConfig> getAppUpdateConfig() async {
+    try {
+      final response = await _get('$baseUrl/api/shop/app-update');
+      if (response.statusCode != 200 || response.body.isEmpty) {
+        return AppUpdateConfig.empty;
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return AppUpdateConfig.empty;
+      final data = decoded['data'];
+      if (data is! Map<String, dynamic>) return AppUpdateConfig.empty;
+      return AppUpdateConfig.fromJson(data);
+    } catch (e) {
+      debugPrint('[API] getAppUpdateConfig error: $e');
+      return AppUpdateConfig.empty;
+    }
   }
 
   // ===========================================================================

@@ -941,6 +941,10 @@ class AdminCustomer {
   final double totalSpent;
   final DateTime joinedAt;
   bool active;
+  // From the customer's most recently active device — null when they've
+  // never registered one (e.g. web-only, or never granted push permission).
+  final String? appVersion;
+  final String? platform;
 
   AdminCustomer({
     required this.id,
@@ -952,6 +956,8 @@ class AdminCustomer {
     required this.totalSpent,
     required this.joinedAt,
     required this.active,
+    this.appVersion,
+    this.platform,
   });
 
   factory AdminCustomer.fromJson(Map<String, dynamic> json) => AdminCustomer(
@@ -964,6 +970,51 @@ class AdminCustomer {
     totalSpent: _numToDouble(json['totalSpent']),
     joinedAt: _parseDate(json['joinedAt']),
     active: json['active'] as bool? ?? false,
+    appVersion: json['appVersion'] as String?,
+    platform: json['platform'] as String?,
+  );
+}
+
+/// One platform's app-update policy — see AdminAppUpdateController.
+/// `minVersion` is the hard floor (below it, users are force-blocked);
+/// `latestVersion` at/above `minVersion` gets a dismissible nudge instead.
+class AdminAppUpdatePlatform {
+  String latestVersion;
+  String minVersion;
+  String storeUrl;
+  String message;
+
+  AdminAppUpdatePlatform({
+    this.latestVersion = '',
+    this.minVersion = '',
+    this.storeUrl = '',
+    this.message = '',
+  });
+
+  factory AdminAppUpdatePlatform.fromJson(Map<String, dynamic> json) => AdminAppUpdatePlatform(
+    latestVersion: json['latestVersion'] as String? ?? '',
+    minVersion: json['minVersion'] as String? ?? '',
+    storeUrl: json['storeUrl'] as String? ?? '',
+    message: json['message'] as String? ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {
+    'latestVersion': latestVersion,
+    'minVersion': minVersion,
+    'storeUrl': storeUrl,
+    'message': message,
+  };
+}
+
+class AdminAppUpdateSettings {
+  AdminAppUpdatePlatform android;
+  AdminAppUpdatePlatform ios;
+
+  AdminAppUpdateSettings({required this.android, required this.ios});
+
+  factory AdminAppUpdateSettings.fromJson(Map<String, dynamic> json) => AdminAppUpdateSettings(
+    android: AdminAppUpdatePlatform.fromJson(json['android'] as Map<String, dynamic>? ?? const {}),
+    ios: AdminAppUpdatePlatform.fromJson(json['ios'] as Map<String, dynamic>? ?? const {}),
   );
 }
 

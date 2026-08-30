@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../data/services/app_update_checker.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/theme/app_colors.dart';
+import '../widgets/force_update_screen.dart';
+import '../widgets/optional_update_dialog.dart';
 import 'login_screen.dart';
 import '../../home/screens/home_screen.dart';
 
@@ -35,6 +38,34 @@ class _SplashScreenState extends State<SplashScreen> {
     if (mounted) {
       await PushNotificationService.instance
           .requestPermissionWithRationale(context);
+    }
+
+    // Admin-configured force/optional update check — see AppUpdateChecker.
+    // Fails soft to AppUpdateDecision.none on any error, so a broken/
+    // unreachable check can never block the app; only an explicit "force"
+    // decision does, and it replaces the whole screen so nothing below
+    // this point runs.
+    if (!mounted) return;
+    final updateDecision = await AppUpdateChecker.check();
+    if (!mounted) return;
+    if (updateDecision.type == AppUpdateType.force) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ForceUpdateScreen(
+            storeUrl: updateDecision.storeUrl,
+            message: updateDecision.message,
+          ),
+        ),
+      );
+      return;
+    }
+    if (updateDecision.type == AppUpdateType.optional) {
+      await showOptionalUpdateDialog(
+        context,
+        storeUrl: updateDecision.storeUrl,
+        message: updateDecision.message,
+      );
     }
 
     if (!mounted) return;

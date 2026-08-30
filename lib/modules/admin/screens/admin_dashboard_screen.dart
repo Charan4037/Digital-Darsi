@@ -7,6 +7,7 @@ import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
 import 'admin_roadblock_screen.dart';
+import 'admin_app_update_screen.dart';
 import 'admin_service_areas_screen.dart';
 import 'admin_extra_charges_screen.dart';
 import 'admin_delivery_types_screen.dart';
@@ -351,6 +352,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.filter_frames_rounded, label: 'Roadblock Popup', color: const Color(0xFF7C3AED), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRoadblockScreen()))),
       if (_canRead('service_areas'))
         _ActionData(icon: Icons.location_on_rounded, label: 'Service Areas', color: const Color(0xFF2E7DC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminServiceAreasScreen()))),
+      if (_canRead('app_update'))
+        _ActionData(icon: Icons.system_update_alt_rounded, label: 'App Update', color: const Color(0xFF2E8EC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminAppUpdateScreen()))),
       if (_canRead('extra_charges'))
         _ActionData(icon: Icons.receipt_long_rounded, label: 'Extra Charges', color: const Color(0xFF8E5A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminExtraChargesScreen()))),
       if (_canRead('delivery_types'))

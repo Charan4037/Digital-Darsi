@@ -1135,6 +1135,29 @@ class AdminApiService {
   }
 
   // ===========================================================================
+  // APP UPDATE (force/optional in-app update policy — /admin/settings/app-update)
+  // ===========================================================================
+
+  Future<AdminAppUpdateSettings> getAppUpdateSettings() async {
+    final response = await _get('$baseUrl/api/v1/admin/settings/app-update');
+    _throwOnError(response, 'Failed to load app update settings');
+    final data = _decodeObject(response)['data'] as Map<String, dynamic>? ?? const {};
+    return AdminAppUpdateSettings.fromJson(data);
+  }
+
+  Future<String> updateAppUpdateSettings({
+    required AdminAppUpdatePlatform android,
+    required AdminAppUpdatePlatform ios,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/settings/app-update',
+      body: {'android': android.toJson(), 'ios': ios.toJson()},
+    );
+    _throwOnError(response, 'Failed to update app update settings');
+    return _extractMessage(response, 'App update settings saved');
+  }
+
+  // ===========================================================================
   // GLOBAL CATEGORIES  (deployed at /admin/global-categories, not /admin/categories)
   // ===========================================================================
 
@@ -1348,7 +1371,12 @@ class AdminApiService {
     final url = '$baseUrl/api/v1/admin/banners/$id';
     if (kDebugMode) debugPrint('[AdminAPI] --> PUT $url (multipart banner)');
     final response = await auth.authenticatedRequest((authHeaders) async {
-      final request = http.MultipartRequest('PUT', Uri.parse(url));
+      // POST + X-Http-Method-Override, not a raw PUT — see _put's doc
+      // comment: the hosting IIS's Publishing module claims PUT/DELETE
+      // verbs before they ever reach this app, returning a bare 405. A
+      // raw MultipartRequest('PUT', ...) hits that wall regardless of this
+      // header; only the actual wire verb matters to IIS.
+      final request = http.MultipartRequest('POST', Uri.parse(url));
       request.headers.addAll(authHeaders);
       request.headers['X-Http-Method-Override'] = 'PUT';
       if (siteKey != null) request.fields['siteKey'] = siteKey;
@@ -1463,7 +1491,12 @@ class AdminApiService {
       debugPrint('[AdminAPI] --> PUT $url (multipart roadblock)');
     }
     final response = await auth.authenticatedRequest((authHeaders) async {
-      final request = http.MultipartRequest('PUT', Uri.parse(url));
+      // POST + X-Http-Method-Override, not a raw PUT — see _put's doc
+      // comment: the hosting IIS's Publishing module claims PUT/DELETE
+      // verbs before they ever reach this app, returning a bare 405. A
+      // raw MultipartRequest('PUT', ...) hits that wall regardless of this
+      // header; only the actual wire verb matters to IIS.
+      final request = http.MultipartRequest('POST', Uri.parse(url));
       request.headers.addAll(authHeaders);
       request.headers['X-Http-Method-Override'] = 'PUT';
       if (linkType != null) request.fields['linkType'] = linkType.apiValue;

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
-import '../../home/screens/home_screen.dart' show kPageBg;
+import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 
@@ -243,6 +243,26 @@ class _CustomerCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (c.appVersion != null && c.appVersion!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        c.platform == 'ios' ? Icons.apple_rounded : Icons.android_rounded,
+                        size: 13,
+                        color: kEyebrow,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'App v${c.appVersion}',
+                        style: AdminText.caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
