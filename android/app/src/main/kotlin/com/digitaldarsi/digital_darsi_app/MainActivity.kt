@@ -3,8 +3,10 @@ package com.digitaldarsi.digital_darsi_app
 import android.content.ContentValues
 import android.media.MediaScannerConnection
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,6 +17,20 @@ class MainActivity : FlutterActivity() {
     // the next full media scan — which can be hours away or need a reboot.
     // This channel lets Dart trigger an immediate scan right after writing.
     private val mediaScannerChannel = "com.digitaldarsi.digital_darsi_app/media_scanner"
+
+    // Play Console "edge-to-edge may not display for all users" — apps
+    // targeting SDK 35+ render edge-to-edge by default on Android 15+, so
+    // this is now a no-op almost everywhere; the explicit call keeps the
+    // window flags consistent on the handful of OEM builds still expecting
+    // it opt-in. WindowCompat (androidx.core, already on the classpath —
+    // see IconCompat usage elsewhere in this APK) rather than
+    // androidx.activity's enableEdgeToEdge(), which pulls in a second,
+    // conflicting copy of ComponentActivity alongside Flutter's own
+    // embedding and fails to compile ("receiver type mismatch").
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
