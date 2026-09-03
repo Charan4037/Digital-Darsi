@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../main.dart' show appRouteObserver;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
@@ -66,7 +67,8 @@ class HomeScreen extends StatefulWidget {
   _HomeScreenState createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with RouteAware {
+class _HomeScreenState extends State<HomeScreen>
+    with RouteAware, WidgetsBindingObserver {
   int _currentIndex = 0;
 
   // Nav indices:   0=Home, 1=Categories, 2=Cart (push-only), 3=Profile
@@ -84,6 +86,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pending = DeepLinkService.instance.pendingUrlKey;
       if (pending != null) {
@@ -117,10 +120,24 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     DeepLinkService.instance.stopListening();
     PushNotificationService.instance.tapStream.removeListener(_onPushTapped);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // main.dart's resume handler marks HomeRefreshSignal dirty (and resets
+    // the HTTP clients / invalidates the categories cache) once the app has
+    // been backgrounded long enough that cached data may be stale — this is
+    // the other half of that: Home only ever fetched its categories/banners
+    // once in _HomePageState.initState, with nothing to re-trigger it on
+    // resume, so a stuck or stale fetch would otherwise sit there forever.
+    if (state == AppLifecycleState.resumed && HomeRefreshSignal.consumeDirty()) {
+      _homePageKey.currentState?.refreshCatalogData(preserveSelection: true);
+    }
   }
 
   void _onPushTapped() {
@@ -532,6 +549,16 @@ class _HomePage extends StatefulWidget {
 class _HomePageState extends State<_HomePage> {
   final ApiService _api = ApiService();
 
+  // Android is free to kill the whole app process while it's backgrounded
+  // (common under memory pressure, or on battery-aggressive OEM builds) —
+  // reopening it then cold-starts straight through SplashScreen, wiping
+  // every bit of in-memory state, including which store tab was selected.
+  // Persisting the slug here (and reading it back below on the first load
+  // this process) is what makes reopening the app land back on "Food
+  // Store" instead of always resetting to the first tab — the same
+  // behavior major shopping apps give you.
+  static const _lastStoreSlugKey = 'last_selected_store_slug';
+
   List<CategoryModel> _mainCategories = [];
   int _selectedMainCategoryIndex = 0;
   // Tracks the selected store's identity (not just its index) so a reorder
@@ -719,12 +746,21 @@ class _HomePageState extends State<_HomePage> {
   /// be the one shown, not whatever was previously selected.
   Future<void> _loadMainCategories({bool preserveSelection = true}) async {
     _api.invalidateMainCategories();
-    final previousSlug =
+    var previousSlug =
         preserveSelection &&
             _mainCategories.isNotEmpty &&
             _selectedMainCategoryIndex < _mainCategories.length
         ? _mainCategories[_selectedMainCategoryIndex].slug
         : null;
+    // No in-memory selection yet — this is the first load of a fresh process
+    // (real cold start, or Android having killed the app while backgrounded
+    // and recreated it on reopen). Fall back to whichever store the user had
+    // open last time instead of always landing on the first tab.
+    if (previousSlug == null && preserveSelection && _mainCategories.isEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      previousSlug = prefs.getString(_lastStoreSlugKey);
+    }
+    if (!mounted) return;
     setState(() {
       _loadingCategories = true;
       _categoryError = null;
@@ -813,6 +849,10 @@ class _HomePageState extends State<_HomePage> {
       // Genuine store switch — _selectedCategoryId was just reset to null
       // above, so load the new store's root/"All" view.
       _loadProducts(_mainCategories[index].id);
+      final newSlug = _mainCategories[index].slug;
+      if (newSlug != null && newSlug.isNotEmpty) {
+        unawaited(_persistSelectedStoreSlug(newSlug));
+      }
     } else if (_products.isEmpty) {
       // Same store re-confirmed (e.g. the reselect _loadMainCategories does
       // after a refresh) — a concurrent caller (see refreshCatalogData) may
@@ -829,6 +869,11 @@ class _HomePageState extends State<_HomePage> {
       _loadBanners(_mainCategories[index].slug);
     }
     _maybeShowRoadblock();
+  }
+
+  Future<void> _persistSelectedStoreSlug(String slug) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastStoreSlugKey, slug);
   }
 
   /// Shows the home-screen roadblock popups, at most once per app session

@@ -11,7 +11,7 @@ import '../../../data/services/push_notification_service.dart';
 import '../../../utils/core/currency_formatter.dart';
 import '../../../utils/media_scanner.dart';
 import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow, kPillBg;
+    show kPageBg, kInk, kCardBorder, kEyebrow, kPillBg, kMuted;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 
@@ -35,6 +35,12 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   bool _refunding = false;
   bool _cancelingItems = false;
   bool _refundActionInProgress = false;
+
+  // Set whenever a mutation here (cancel, status change, item cancel)
+  // changes what the caller's "Recent Orders" row shows, so the back
+  // navigation can hand the updated order back instead of leaving the
+  // caller's stale cached copy on screen — see the PopScope in build().
+  bool _resultDirty = false;
 
   // The refund tied to this order, if any — fetched separately since
   // OrderDetailDto doesn't carry it. Drives the refund-status card and
@@ -282,6 +288,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       setState(() {
         _order!.status = newStatus;
         _updating = false;
+        _resultDirty = true;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -357,6 +364,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       setState(() {
         _order!.status = AdminOrderStatus.cancelled;
         _canceling = false;
+        _resultDirty = true;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -403,6 +411,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       if (!mounted) return;
       await _load();
       if (!mounted) return;
+      _resultDirty = true;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(message),
@@ -896,6 +905,16 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final order = _order;
+    return PopScope(
+      canPop: !_resultDirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _resultDirty) Navigator.of(context).pop(_order);
+      },
+      child: _buildScaffold(order),
+    );
+  }
+
+  Widget _buildScaffold(AdminOrder? order) {
     return Scaffold(
       backgroundColor: kPageBg,
       appBar: adminAppBar(
@@ -936,6 +955,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildStatusTimeline(order),
+                      _buildPlacedAtRow(order),
                       const SizedBox(height: AdminSpace.lg),
                       if (_buildRefundStatusCard() != null) ...[
                         _buildSection('Refund', _buildRefundStatusCard()!),
@@ -990,6 +1010,32 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                   ),
                 ),
               ),
+      ),
+    );
+  }
+
+  String _fmtDate(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    final period = d.hour >= 12 ? 'PM' : 'AM';
+    final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
+    final hh = hour12.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    return '$hh:$mm $period on $day/$m/${d.year}';
+  }
+
+  Widget _buildPlacedAtRow(AdminOrder order) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      child: Row(
+        children: [
+          const Icon(Icons.access_time_rounded, size: 14, color: kMuted),
+          const SizedBox(width: 4),
+          Text(
+            'Placed at ${_fmtDate(order.placedAt)}',
+            style: AdminText.caption.copyWith(color: kMuted),
+          ),
+        ],
       ),
     );
   }
@@ -1297,6 +1343,17 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Widget _buildItems(AdminOrder order) {
+    // The vendor card up top can only show one summary line, so once an
+    // order spans more than one vendor (marketplace-style — see backend
+    // AdminOrdersListController.ResolveOrderVendorName), tag each item with
+    // its own vendor below the name instead of leaving the extra vendors
+    // hidden. A single-vendor order stays exactly as it looked before.
+    final distinctVendors = order.items
+        .map((i) => i.vendorName)
+        .where((v) => v.isNotEmpty)
+        .toSet();
+    final showVendorPerItem = distinctVendors.length > 1;
+
     return AdminCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -1329,6 +1386,27 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+                          if (showVendorPerItem && item.vendorName.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.storefront_rounded,
+                                    size: 11,
+                                    color: kEyebrow,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    item.vendorName,
+                                    style: AdminText.caption.copyWith(
+                                      color: kEyebrow,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (item.qtyCanceled > 0)
                             Padding(
                               padding: const EdgeInsets.only(top: 2),

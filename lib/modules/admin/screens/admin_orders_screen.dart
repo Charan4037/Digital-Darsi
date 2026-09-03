@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
-import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
+import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kMuted;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_order_detail_screen.dart';
@@ -27,12 +27,13 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
   String _search = '';
   Timer? _debounce;
 
-  static const _tabs = ['All', 'Pending', 'Processing', 'Shipped', 'Completed'];
+  static const _tabs = ['All', 'Pending', 'Processing', 'Shipped', 'Completed', 'Cancelled'];
   static const _statusValues = {
     'Pending': 'pending',
     'Processing': 'processing',
     'Shipped': 'shipped',
     'Completed': 'completed',
+    'Cancelled': 'cancelled',
   };
 
   @override
@@ -170,9 +171,18 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
                             final o = _orders[i];
                             return _OrderCard(
                               order: o,
-                              onTap: () => Navigator.of(context, rootNavigator: true).push(
-                                MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id)),
-                              ),
+                              onTap: () async {
+                                final updated = await Navigator.of(context, rootNavigator: true).push<AdminOrder>(
+                                  MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id)),
+                                );
+                                // Patch this row's status in place (same list
+                                // index/object) rather than re-fetching the
+                                // whole page, so it doesn't jump position or
+                                // fall out of the current status-tab filter.
+                                if (updated != null && mounted) {
+                                  setState(() => o.status = updated.status);
+                                }
+                              },
                             );
                           },
                         ),
@@ -186,6 +196,16 @@ class _OrderCard extends StatelessWidget {
   final AdminOrder order;
   final VoidCallback onTap;
   const _OrderCard({required this.order, required this.onTap});
+
+  String _fmtPlacedAt(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    final period = d.hour >= 12 ? 'PM' : 'AM';
+    final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
+    final hh = hour12.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    return 'Placed at $hh:$mm $period on $day/$m/${d.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -212,8 +232,15 @@ class _OrderCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '${order.itemsCount} items · ${order.paymentMethod} · ${order.placedAt.day}/${order.placedAt.month}/${order.placedAt.year}',
-            style: AdminText.caption,
+            '${order.itemsCount} items · ${order.paymentMethod}',
+            style: AdminText.caption.copyWith(color: kMuted),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _fmtPlacedAt(order.placedAt),
+            style: AdminText.caption.copyWith(color: kMuted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

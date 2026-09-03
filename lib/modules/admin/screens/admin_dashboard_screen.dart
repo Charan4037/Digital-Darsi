@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
-import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow;
+import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow, kMuted;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
@@ -418,6 +418,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  String _fmtPlacedAt(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    final period = d.hour >= 12 ? 'PM' : 'AM';
+    final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
+    final hh = hour12.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    return 'Placed at $hh:$mm $period on $day/$m/${d.year}';
+  }
+
   Widget _buildRecentOrders(BuildContext context, List<AdminRecentOrder> orders) {
     if (orders.isEmpty) return const AdminEmptyState(icon: Icons.receipt_long_outlined, title: 'No orders yet');
     return AdminGroupedList(
@@ -425,7 +435,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id))),
+            onTap: () async {
+              final updated = await Navigator.of(context, rootNavigator: true).push<AdminOrder>(
+                MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: o.id)),
+              );
+              if (updated == null || !mounted) return;
+              final recentOrders = _data?.recentOrders;
+              final idx = recentOrders?.indexWhere((r) => r.id == updated.id) ?? -1;
+              if (recentOrders == null || idx == -1) return;
+              // Patch the row in place (same list index) rather than
+              // re-fetching the whole dashboard, so the order doesn't jump
+              // position after its status/total changes.
+              setState(() {
+                recentOrders[idx] = AdminRecentOrder(
+                  id: updated.id,
+                  incrementId: updated.incrementId,
+                  status: updated.status,
+                  grandTotal: updated.grandTotal,
+                  customerName: updated.customerName,
+                  vendorName: updated.vendorName,
+                  itemsCount: updated.itemsCount,
+                  paymentMethod: updated.paymentMethod,
+                  placedAt: updated.placedAt,
+                );
+              });
+            },
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Row(
@@ -451,6 +485,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text('${o.customerName}  ·  ${o.vendorName}', style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 4),
+                        Text('${o.itemsCount} items · ${o.paymentMethod}', style: AdminText.caption.copyWith(color: kMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 4),
+                        Text(_fmtPlacedAt(o.placedAt), style: AdminText.caption.copyWith(color: kMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),

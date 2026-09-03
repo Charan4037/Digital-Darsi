@@ -25,10 +25,19 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _initializeApp() async {
-    await Future.delayed(const Duration(seconds: 3));
-
     final prefs = await SharedPreferences.getInstance();
     final isLoggedIn = prefs.getBool('is_logged_in') ?? false;
+
+    // The full 3s brand splash only makes sense on a genuine first launch
+    // (no session yet). Once a session exists, landing here is most often
+    // just Android having killed the process while the app sat backgrounded
+    // and recreating it fresh on reopen — not something the user asked for.
+    // A long forced delay there reads as "the app forgot where I was," not
+    // as branding, so cut it down to a quick flash instead.
+    final splashDelay = isLoggedIn
+        ? const Duration(milliseconds: 600)
+        : const Duration(seconds: 3);
+    await Future.delayed(splashDelay);
 
     // Ask for notification permission right here on the splash, BEFORE
     // navigating away. Putting it here (rather than in main()) means the

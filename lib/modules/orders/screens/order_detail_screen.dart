@@ -159,7 +159,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
     final hh = hour12.toString().padLeft(2, '0');
     final mm = d.minute.toString().padLeft(2, '0');
-    return '$day/$m/${d.year}  $hh:$mm $period';
+    return '$hh:$mm $period on $day/$m/${d.year}';
   }
 
   // Computed client-side rather than trusting the API's formatted_*
@@ -695,7 +695,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
               const SizedBox(width: 4),
               Text(
-                'Placed on ${_fmtDate(_order.placedAt)}',
+                'Placed at ${_fmtDate(_order.placedAt)}',
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.secondaryTextColor,

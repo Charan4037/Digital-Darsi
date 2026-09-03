@@ -52,8 +52,20 @@ class ApiService {
   /// layer can call it directly without going through `ApiService`.
   final AuthApiService auth;
 
-  final http.Client _client = http.Client();
+  http.Client _client = http.Client();
   String? _cartToken;
+
+  /// Closes and recreates both HTTP clients (this one + [auth]'s). The OS
+  /// silently drops idle keep-alive sockets while the app is backgrounded;
+  /// without this, the first request after a long background stint reuses
+  /// a dead socket and hangs until it hits [_requestTimeout] instead of
+  /// failing fast and retrying on a fresh connection. Call this from the
+  /// app's resume handler after a sufficiently long background stint.
+  void resetHttpClients() {
+    _client.close();
+    _client = http.Client();
+    auth.resetClient();
+  }
 
   // Against the remote DB, ordinary cart mutations (not just order
   // placement) chain many sequential round trips — a plain add-to-cart call

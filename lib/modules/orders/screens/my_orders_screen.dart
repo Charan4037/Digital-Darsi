@@ -162,7 +162,7 @@ class _OrderCard extends StatelessWidget {
     final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
     final hh = hour12.toString().padLeft(2, '0');
     final mm = d.minute.toString().padLeft(2, '0');
-    return '$day/$m/$y  $hh:$mm $period';
+    return 'Placed at $hh:$mm $period on $day/$m/$y';
   }
 
   String _fmtShortDate(DateTime d) => '${d.day}/${d.month}';

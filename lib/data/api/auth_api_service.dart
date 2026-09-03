@@ -19,7 +19,7 @@ import 'auth_storage.dart';
 ///   POST /api/v1/customer/logout-all      -> revokes every refresh token for the user
 class AuthApiService {
   final String baseUrl;
-  final http.Client _client;
+  http.Client _client;
   final AuthStorage _storage;
 
   /// Single-flight refresh so concurrent 401s don't fan out into N
@@ -27,12 +27,37 @@ class AuthApiService {
   /// call would succeed).
   Future<bool>? _inflightRefresh;
 
+  // Every request in this file must be bounded — a hung refresh call (e.g.
+  // against a socket left dead by the OS suspending the app in the
+  // background) previously had no timeout at all, so `authenticatedRequest`
+  // (and every `ApiService._get/_post/...` built on top of it) could await
+  // forever, which is what produced the "stuck on loading" bug after
+  // resuming from the background.
+  //
+  // Matches ApiService._requestTimeout (60s), not a shorter value — against
+  // the remote prod DB, ordinary requests have been measured taking 26s+
+  // to legitimately succeed (see that constant's comment); a shorter
+  // timeout here would just trade "hangs forever" for "fails widely on
+  // slow-but-successful requests," which is the same false-negative this
+  // app already got burned by once at 30s.
+  static const Duration _timeout = Duration(seconds: 60);
+
   AuthApiService({
     required this.baseUrl,
     http.Client? client,
     AuthStorage? storage,
   })  : _client = client ?? http.Client(),
         _storage = storage ?? AuthStorage.instance;
+
+  /// Closes and recreates the underlying HTTP client. Android/iOS silently
+  /// drop idle keep-alive sockets while the app is backgrounded, so the
+  /// first request on the old client after a long background stint can hang
+  /// against a dead socket until it hits [_timeout] instead of failing (and
+  /// recovering) fast. Call this from the app's resume handler.
+  void resetClient() {
+    _client.close();
+    _client = http.Client();
+  }
 
   Map<String, String> get _jsonHeaders => {
         'Content-Type': 'application/json',
@@ -45,11 +70,13 @@ class AuthApiService {
     required String email,
     required String password,
   }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/api/v1/customer/login'),
-      headers: _jsonHeaders,
-      body: jsonEncode({'email': email, 'password': password}),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/api/v1/customer/login'),
+          headers: _jsonHeaders,
+          body: jsonEncode({'email': email, 'password': password}),
+        )
+        .timeout(_timeout);
     return _consumeAuthResponse(response, defaultError: 'Login failed.');
   }
 
@@ -59,16 +86,18 @@ class AuthApiService {
     required String email,
     required String password,
   }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/api/v1/customer/register'),
-      headers: _jsonHeaders,
-      body: jsonEncode({
-        'firstName': firstName,
-        'lastName': lastName,
-        'email': email,
-        'password': password,
-      }),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/api/v1/customer/register'),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'firstName': firstName,
+            'lastName': lastName,
+            'email': email,
+            'password': password,
+          }),
+        )
+        .timeout(_timeout);
     return _consumeAuthResponse(response,
         defaultError: 'Registration failed.');
   }
@@ -88,15 +117,18 @@ class AuthApiService {
     final url = '$baseUrl/api/v1/customer/firebase-login';
     debugPrint('[AuthApi] --> POST $url');
     debugPrint('[AuthApi]     idToken length=${idToken.length}');
-    final response = await _client.post(
-      Uri.parse(url),
-      headers: _jsonHeaders,
-      body: jsonEncode({
-        'idToken': idToken,
-        if (firstName != null && firstName.isNotEmpty) 'firstName': firstName,
-        if (lastName != null && lastName.isNotEmpty) 'lastName': lastName,
-      }),
-    );
+    final response = await _client
+        .post(
+          Uri.parse(url),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'idToken': idToken,
+            if (firstName != null && firstName.isNotEmpty)
+              'firstName': firstName,
+            if (lastName != null && lastName.isNotEmpty) 'lastName': lastName,
+          }),
+        )
+        .timeout(_timeout);
     debugPrint('[AuthApi] <-- ${response.statusCode} $url');
     debugPrint('[AuthApi]     body: ${response.body}');
     return _consumeAuthResponse(response,
@@ -111,14 +143,16 @@ class AuthApiService {
     final access = await _storage.getAccessToken();
     if (access != null && refresh != null) {
       try {
-        await _client.post(
-          Uri.parse('$baseUrl/api/v1/customer/logout'),
-          headers: {
-            ..._jsonHeaders,
-            'Authorization': 'Bearer $access',
-          },
-          body: jsonEncode({'refreshToken': refresh}),
-        );
+        await _client
+            .post(
+              Uri.parse('$baseUrl/api/v1/customer/logout'),
+              headers: {
+                ..._jsonHeaders,
+                'Authorization': 'Bearer $access',
+              },
+              body: jsonEncode({'refreshToken': refresh}),
+            )
+            .timeout(_timeout);
       } catch (e) {
         debugPrint('[AuthApi] logout best-effort failed: $e');
       }
@@ -132,13 +166,15 @@ class AuthApiService {
     final access = await _storage.getAccessToken();
     if (access != null) {
       try {
-        await _client.post(
-          Uri.parse('$baseUrl/api/v1/customer/logout-all'),
-          headers: {
-            ..._jsonHeaders,
-            'Authorization': 'Bearer $access',
-          },
-        );
+        await _client
+            .post(
+              Uri.parse('$baseUrl/api/v1/customer/logout-all'),
+              headers: {
+                ..._jsonHeaders,
+                'Authorization': 'Bearer $access',
+              },
+            )
+            .timeout(_timeout);
       } catch (e) {
         debugPrint('[AuthApi] logoutAll best-effort failed: $e');
       }
@@ -206,11 +242,13 @@ class AuthApiService {
     }
 
     try {
-      final response = await _client.post(
-        Uri.parse('$baseUrl/api/v1/customer/refresh-token'),
-        headers: _jsonHeaders,
-        body: jsonEncode({'refreshToken': refresh}),
-      );
+      final response = await _client
+          .post(
+            Uri.parse('$baseUrl/api/v1/customer/refresh-token'),
+            headers: _jsonHeaders,
+            body: jsonEncode({'refreshToken': refresh}),
+          )
+          .timeout(_timeout);
 
       if (response.statusCode != 200 || response.body.isEmpty) {
         debugPrint(

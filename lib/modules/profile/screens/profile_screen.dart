@@ -30,7 +30,8 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen>
+    with WidgetsBindingObserver {
   CustomerProfile? _profile;
   String? _profileImagePath;
   bool _loading = true;
@@ -38,10 +39,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isLoggedIn = false;
   String _appVersion = '';
 
+  // Below this, a resume is treated as a quick app switch (e.g. checking a
+  // notification) and skipped — only worth a refetch once the app was away
+  // long enough for the profile fetch to plausibly have gone stale.
+  static const _staleBackgroundThreshold = Duration(seconds: 20);
+  DateTime? _pausedAt;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadUserData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
+      return;
+    }
+    if (state != AppLifecycleState.resumed) return;
+    final pausedAt = _pausedAt;
+    _pausedAt = null;
+    // Profile only ever fetched once in initState, with nothing to retrigger
+    // it on resume — a request stuck (or failed) while backgrounded would
+    // otherwise leave this screen on its loading/error state indefinitely.
+    if (pausedAt != null &&
+        DateTime.now().difference(pausedAt) >= _staleBackgroundThreshold) {
+      _loadUserData();
+    }
   }
 
   Future<void> _loadUserData() async {

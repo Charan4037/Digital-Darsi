@@ -2,6 +2,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'data/api/api_service.dart';
+import 'data/home_refresh_signal.dart';
 import 'data/services/deep_link_service.dart';
 import 'data/services/policy_config_service.dart';
 import 'data/services/push_notification_service.dart';
@@ -126,41 +128,78 @@ class DigitalDarsiApp extends StatefulWidget {
 
 class _DigitalDarsiAppState extends State<DigitalDarsiApp>
     with WidgetsBindingObserver {
+  // Hoisted out of build()'s MultiBlocProvider so the resume handler below
+  // can dispatch straight to them without a BuildContext lookup.
+  late final CartBloc _cartBloc;
+  late final WishlistBloc _wishlistBloc;
+
+  // How long the app has to sit backgrounded before we treat cached data as
+  // possibly stale/stuck. Below this we skip the refresh entirely — a quick
+  // switch to check a notification shouldn't cause a refetch flicker.
+  static const _staleBackgroundThreshold = Duration(seconds: 20);
+  DateTime? _pausedAt;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _cartBloc = CartBloc()..add(const CartLoadRequested());
+    _wishlistBloc = WishlistBloc()..add(const WishlistLoadRequested());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cartBloc.close();
+    _wishlistBloc.close();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
+      return;
+    }
+    if (state != AppLifecycleState.resumed) return;
+
     // When the app comes back to the foreground, re-confirm the FCM token
     // is on file with the server. This is the safety net for the case
     // where FCM rotated the token in the background (or a previous boot
     // failed to register and left the user without push). force=true
     // bypasses the "already registered this token" cache so the network
     // round-trip actually happens.
-    if (state == AppLifecycleState.resumed) {
-      PushNotificationService.instance.registerWithBackend(force: true);
+    PushNotificationService.instance.registerWithBackend(force: true);
+
+    final pausedAt = _pausedAt;
+    _pausedAt = null;
+    if (pausedAt == null ||
+        DateTime.now().difference(pausedAt) < _staleBackgroundThreshold) {
+      return;
     }
+
+    // The app sat backgrounded long enough that the OS likely tore down
+    // idle keep-alive sockets and/or reclaimed in-flight state. Reusing a
+    // dead socket previously made the first post-resume request (in
+    // particular the silent token-refresh call, which had no timeout at
+    // all) hang indefinitely, which is what left the whole app stuck on
+    // its loading state after being backgrounded for a while. Reset the
+    // HTTP clients so the next request opens a fresh connection, and
+    // proactively refetch the screens that only ever fetched once in
+    // initState and had no reason to try again.
+    ApiService().resetHttpClients();
+    ApiService().invalidateMainCategories();
+    HomeRefreshSignal.markDirty();
+    _cartBloc.add(const CartLoadRequested());
+    _wishlistBloc.add(const WishlistLoadRequested());
   }
 
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(
-          create: (_) => CartBloc()..add(const CartLoadRequested()),
-        ),
-        BlocProvider(
-          create: (_) => WishlistBloc()..add(const WishlistLoadRequested()),
-        ),
+        BlocProvider.value(value: _cartBloc),
+        BlocProvider.value(value: _wishlistBloc),
       ],
       child: _buildApp(context),
     );

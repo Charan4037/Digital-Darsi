@@ -199,6 +199,9 @@ class AdminRecentOrder {
   final double grandTotal;
   final String customerName;
   final String vendorName;
+  final int itemsCount;
+  final String paymentMethod;
+  final DateTime placedAt;
 
   const AdminRecentOrder({
     required this.id,
@@ -207,6 +210,9 @@ class AdminRecentOrder {
     required this.grandTotal,
     required this.customerName,
     required this.vendorName,
+    required this.itemsCount,
+    required this.paymentMethod,
+    required this.placedAt,
   });
 
   factory AdminRecentOrder.fromJson(Map<String, dynamic> json) =>
@@ -217,6 +223,9 @@ class AdminRecentOrder {
         grandTotal: _numToDouble(json['grandTotal']),
         customerName: json['customerName'] as String? ?? '',
         vendorName: json['vendorName'] as String? ?? '',
+        itemsCount: _numToInt(json['itemsCount']),
+        paymentMethod: json['paymentMethod'] as String? ?? '',
+        placedAt: _parseDate(json['placedAt']),
       );
 }
 
@@ -659,6 +668,7 @@ class AdminOrderItem {
   final int qty;
   final int qtyCanceled;
   final double price;
+  final String vendorName;
 
   const AdminOrderItem({
     this.id,
@@ -666,6 +676,7 @@ class AdminOrderItem {
     required this.qty,
     this.qtyCanceled = 0,
     required this.price,
+    this.vendorName = '',
   });
 
   int get remainingQty => qty - qtyCanceled;
@@ -677,6 +688,7 @@ class AdminOrderItem {
     qty: _numToInt(json['qty']),
     qtyCanceled: _numToInt(json['qtyCanceled']),
     price: _numToDouble(json['price']),
+    vendorName: json['vendorName'] as String? ?? '',
   );
 }
 
