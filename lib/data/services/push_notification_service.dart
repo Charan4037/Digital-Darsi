@@ -3,7 +3,9 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:open_file/open_file.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/admin_api_service.dart';
 import '../api/api_service.dart';
@@ -136,9 +138,7 @@ class PushNotificationService {
         if (data['type'] == _openFilePayloadType) {
           final path = data['path'] as String?;
           if (path != null && path.isNotEmpty) {
-            OpenFile.open(path).then((result) {
-              debugPrint('[Push] OpenFile result: ${result.type} ${result.message}');
-            });
+            _openDownloadedFile(path);
           }
           return;
         }
@@ -200,6 +200,29 @@ class PushNotificationService {
       ),
       payload: _encodePayload({'type': _openFilePayloadType, 'path': filePath}),
     );
+  }
+
+  /// Opens a file previously saved by [showFileDownloadedNotification] when
+  /// its notification is tapped. `OpenFile.open` silently does nothing
+  /// useful when the device has no app registered for the file's type —
+  /// a PDF invoice always has a viewer, but an exported .xlsx may not on a
+  /// phone with no Sheets/Excel installed — so falls back to the share
+  /// sheet (always available) instead of leaving the tap looking like it
+  /// did nothing.
+  Future<void> _openDownloadedFile(String path) async {
+    final result = await OpenFile.open(path);
+    debugPrint('[Push] OpenFile result: ${result.type} ${result.message}');
+    if (result.type == ResultType.done) return;
+
+    Fluttertoast.showToast(
+      msg: 'No app found to open this file — sharing it instead.',
+      toastLength: Toast.LENGTH_LONG,
+    );
+    try {
+      await Share.shareXFiles([XFile(path)]);
+    } catch (e) {
+      debugPrint('[Push] Share fallback failed: $e');
+    }
   }
 
   /// Request OS notification permission once per install.

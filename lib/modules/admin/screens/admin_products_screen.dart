@@ -7,6 +7,7 @@ import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_product_form_screen.dart';
+import 'admin_product_import_export_screen.dart';
 import 'admin_vendors_screen.dart' show showVendorPicker;
 
 class AdminProductsScreen extends StatefulWidget {
@@ -217,6 +218,13 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       appBar: adminAppBar(
         'All Products',
         actions: [
+          IconButton(
+            tooltip: 'Import / Export',
+            icon: const Icon(Icons.import_export_rounded, color: kAdminPrimary),
+            onPressed: () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute(builder: (_) => const AdminProductImportExportScreen()),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: AdminSpace.lg),
             child: Center(

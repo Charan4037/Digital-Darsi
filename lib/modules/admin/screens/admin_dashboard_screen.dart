@@ -22,6 +22,7 @@ import 'admin_refunds_screen.dart';
 import 'admin_roles_screen.dart';
 import 'admin_transactions_screen.dart';
 import 'admin_vendor_detail_screen.dart';
+import 'admin_product_import_export_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final void Function(int tabIndex)? onSwitchTab;
@@ -334,6 +335,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.storefront_rounded, label: 'Vendors', color: kAdminPrimary, onTap: () => widget.onSwitchTab?.call(1)),
       if (_canRead('global_categories'))
         _ActionData(icon: Icons.category_rounded, label: 'Categories', color: kAdminSecondary, onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()))),
+      if (_canRead('global_products'))
+        _ActionData(icon: Icons.import_export_rounded, label: 'Import/Export Products', color: const Color(0xFF2E8E6A), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminProductImportExportScreen()))),
       if (_canRead('customers'))
         _ActionData(icon: Icons.people_rounded, label: 'Customers', color: const Color(0xFFC68A2E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminCustomersScreen()))),
       if (_canRead('transactions'))

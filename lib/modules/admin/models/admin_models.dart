@@ -616,6 +616,69 @@ class AdminProductImage {
       );
 }
 
+/// One row that failed during a product Excel import (backend
+/// `ImportProductRowError`) — the row number matches the row in the
+/// uploaded spreadsheet (1-based, header is row 1) so the admin can find
+/// and fix it directly.
+class AdminImportRowError {
+  final int row;
+  final String? sku;
+  final String message;
+
+  const AdminImportRowError({required this.row, this.sku, required this.message});
+
+  factory AdminImportRowError.fromJson(Map<String, dynamic> json) =>
+      AdminImportRowError(
+        row: _numToInt(json['row']),
+        sku: json['sku'] as String?,
+        message: json['message'] as String? ?? '',
+      );
+}
+
+/// Summary returned after a product Excel import (backend
+/// `ImportProductsResponse`) — rows are processed in batches of 50 on the
+/// server, so a failure in one batch never blocks the others; every row's
+/// outcome is reflected here individually.
+class AdminImportResult {
+  final int totalRows;
+  final int successCount;
+  final int failedCount;
+  final int createdCount;
+  final int updatedCount;
+  // Row matched an existing product but every value already equalled what
+  // was already stored — no DB write happened for it. Kept separate from
+  // updatedCount so re-importing an unmodified export doesn't read as if
+  // it changed every row when really only a few were actually edited.
+  final int unchangedCount;
+  final List<AdminImportRowError> errors;
+  final String message;
+
+  const AdminImportResult({
+    required this.totalRows,
+    required this.successCount,
+    required this.failedCount,
+    required this.createdCount,
+    required this.updatedCount,
+    required this.unchangedCount,
+    required this.errors,
+    required this.message,
+  });
+
+  factory AdminImportResult.fromJson(Map<String, dynamic> json) =>
+      AdminImportResult(
+        totalRows: _numToInt(json['totalRows']),
+        successCount: _numToInt(json['successCount']),
+        failedCount: _numToInt(json['failedCount']),
+        createdCount: _numToInt(json['createdCount']),
+        updatedCount: _numToInt(json['updatedCount']),
+        unchangedCount: _numToInt(json['unchangedCount']),
+        errors: (json['errors'] as List<dynamic>? ?? const [])
+            .map((e) => AdminImportRowError.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        message: json['message'] as String? ?? '',
+      );
+}
+
 /// A real, independently-purchasable variant product (e.g. "1kg" of a
 /// weight-configurable product) — backend `AdminProductVariantDto`.
 class AdminProductVariant {

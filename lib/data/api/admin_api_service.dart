@@ -866,6 +866,70 @@ class AdminApiService {
   }
 
   // ===========================================================================
+  // PRODUCT IMPORT / EXPORT (bulk Excel — /admin/global-products/{export,
+  // import-template, import}). Import runs in batches of 50 rows server-side
+  // against a high-latency remote DB, so a large file can genuinely take a
+  // while — a longer timeout than the rest of the admin API is used here.
+  // ===========================================================================
+
+  static const _importExportTimeout = Duration(minutes: 5);
+
+  /// Downloads every product matching the given filters as an .xlsx file —
+  /// same filter semantics as [getProducts], minus paging.
+  Future<Uint8List> exportProducts({
+    String? search,
+    String? filter,
+    int? categoryId,
+    String? vendorName,
+  }) async {
+    final url =
+        '$baseUrl/api/v1/admin/global-products/export${_qs({'search': search, 'filter': filter, 'categoryId': categoryId, 'vendorName': vendorName})}';
+    if (kDebugMode) debugPrint('[AdminAPI] --> GET $url');
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      return _client
+          .get(Uri.parse(url), headers: authHeaders)
+          .timeout(_importExportTimeout);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to export products');
+    return response.bodyBytes;
+  }
+
+  /// Downloads a blank import template with instructions and reference
+  /// sheets of valid category IDs and vendor names.
+  Future<Uint8List> downloadImportTemplate() async {
+    final url = '$baseUrl/api/v1/admin/global-products/import-template';
+    if (kDebugMode) debugPrint('[AdminAPI] --> GET $url');
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      return _client
+          .get(Uri.parse(url), headers: authHeaders)
+          .timeout(_importExportTimeout);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to download import template');
+    return response.bodyBytes;
+  }
+
+  /// Uploads an .xlsx file to bulk-create/update products. The server
+  /// imports in batches of 50 rows — a bad row (or even a whole failed
+  /// batch) never blocks the rest of the file; [AdminImportResult.errors]
+  /// reports every failed row individually with its row number and reason.
+  Future<AdminImportResult> importProducts(File file) async {
+    final url = '$baseUrl/api/v1/admin/global-products/import';
+    if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart import)');
+    final response = await auth.authenticatedRequest((authHeaders) async {
+      final request = http.MultipartRequest('POST', Uri.parse(url));
+      request.headers.addAll(authHeaders);
+      request.files.add(await http.MultipartFile.fromPath('file', file.path));
+      final streamed = await request.send().timeout(_importExportTimeout);
+      return http.Response.fromStream(streamed);
+    });
+    if (kDebugMode) debugPrint('[AdminAPI] <-- ${response.statusCode} $url');
+    _throwOnError(response, 'Failed to import products');
+    return AdminImportResult.fromJson(_decodeObject(response));
+  }
+
+  // ===========================================================================
   // GLOBAL ORDERS  (deployed at /admin/global-orders, not /admin/orders)
   // ===========================================================================
 
