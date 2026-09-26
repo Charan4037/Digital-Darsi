@@ -15,6 +15,7 @@ import 'modules/wishlist/bloc/wishlist_event.dart';
 import 'utils/constants/api_config.dart';
 import 'utils/core/connectivity_gate.dart';
 import 'utils/locale/locale_service.dart';
+import 'utils/navigation/app_navigator_key.dart';
 import 'utils/theme/app_colors.dart';
 
 /// Observed by HomeScreen to detect when a root-navigator route (cart /
@@ -66,7 +67,16 @@ void main() async {
     // Wire FCM right after Firebase init. Safe to call before the user logs in
     // — if no auth tokens exist it falls through to the guest path, which
     // re-registers using the cached cart/session token (if any).
-    await PushNotificationService.instance.initialize();
+    // Timeout guards against getInitialMessage()/getToken() hanging forever
+    // on iOS (particularly simulators, which never complete APNs
+    // registration) — a hang here is not an exception, so without this the
+    // surrounding try/catch never fires and runApp() below never runs,
+    // leaving the whole app stuck on a blank launch screen.
+    await PushNotificationService.instance.initialize().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () =>
+          debugPrint('[Firebase] Push notification init timed out, continuing without it.'),
+    );
     // Best-effort: if tokens are already cached from a previous session,
     // re-register so today's FCM token reaches the server even when the user
     // never re-logs in. For guests, the cart token drives this.
@@ -314,6 +324,7 @@ class _DigitalDarsiAppState extends State<DigitalDarsiApp>
       // including whatever's pushed on top later, without any individual
       // screen needing to know about connectivity.
       builder: (context, child) => ConnectivityGate(child: child!),
+      navigatorKey: appNavigatorKey,
       home: const SplashScreen(),
     );
   }
