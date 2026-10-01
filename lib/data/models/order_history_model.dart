@@ -133,7 +133,7 @@ class OrderHistoryEntry {
       incrementId: json['incrementId'] as String? ?? '',
       orderId: (json['orderId'] as num?)?.toInt(),
       placedAt:
-          DateTime.tryParse(json['placedAt'] as String? ?? '') ??
+          DateTime.tryParse(json['placedAt'] as String? ?? '')?.toLocal() ??
           DateTime.now(),
       status: json['status'] as String? ?? 'pending',
       grandTotal: (json['grandTotal'] as num?)?.toDouble() ?? 0,
@@ -162,10 +162,10 @@ class OrderHistoryEntry {
       shippingMethodTitle: json['shippingMethodTitle'] as String?,
       paymentMethodTitle: json['paymentMethodTitle'] as String?,
       paymentMethodCode: json['paymentMethodCode'] as String?,
-      deliveredAt: DateTime.tryParse(json['deliveredAt'] as String? ?? ''),
+      deliveredAt: DateTime.tryParse(json['deliveredAt'] as String? ?? '')?.toLocal(),
       refundWindowDays: (json['refundWindowDays'] as num?)?.toInt(),
       isPreorder: json['isPreorder'] as bool? ?? false,
-      preorderDeliveryDate: DateTime.tryParse(json['preorderDeliveryDate'] as String? ?? ''),
+      preorderDeliveryDate: DateTime.tryParse(json['preorderDeliveryDate'] as String? ?? '')?.toLocal(),
       preorderSlotLabel: json['preorderSlotLabel'] as String?,
     );
   }

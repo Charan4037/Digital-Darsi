@@ -5,7 +5,9 @@ import '../../../data/api/admin_api_service.dart';
 import '../../../data/home_refresh_signal.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart' show showMultiAreaPicker;
 import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_preorder_screen.dart' show showProductPicker;
 
@@ -54,7 +56,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
       _accessDenied = false;
     });
     try {
-      final banners = await _api.getBanners();
+      final banners = await _api.getBanners(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _all = banners;
@@ -181,7 +183,11 @@ class _AdminBannersScreenState extends State<AdminBannersScreen>
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                              // 100 alone assumes no system nav inset — on
+                              // gesture-nav devices that inset stacks on top
+                              // of the FAB's own height, leaving the last
+                              // card partly hidden behind it.
+                              padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                               itemCount: list.length,
                               separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
@@ -265,6 +271,20 @@ class _BannerCard extends StatelessWidget {
                   Text(banner.subtitle!, style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ],
                 const SizedBox(height: 4),
+                if (banner.vendorId != null)
+                  _BannerAreaTag(icon: Icons.storefront_outlined, label: 'Via ${banner.vendorName ?? 'vendor #${banner.vendorId}'}')
+                else if (banner.areas.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final area in banner.areas)
+                        _BannerAreaTag(icon: Icons.location_on_rounded, label: area.name),
+                    ],
+                  )
+                else
+                  const _BannerAreaTag(icon: Icons.public_rounded, label: 'Visible everywhere'),
+                const SizedBox(height: 4),
                 if (canWrite)
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -277,6 +297,39 @@ class _BannerCard extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small pill for a banner card's area scoping — same shape/styling as
+/// every other area chip in the admin app (see AdminVendorsScreen's
+/// `_AreaChip`).
+class _BannerAreaTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _BannerAreaTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -312,10 +365,20 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
   String? _productName;
   int? _vendorId;
   String? _vendorName;
+  List<AdminAreaOption> _selectedAreas = [];
 
   // Fail-closed: every write control stays disabled/hidden until the server
   // confirms write access — same convention used across the admin module.
   bool _canWrite = false;
+
+  // Every field a gesture could touch must go through this, not _canWrite
+  // alone — leaving fields interactive during the save's network round-trip
+  // let a mid-flight dropdown tap (which does its own internal
+  // Navigator.pop to close its menu) race against _save's own
+  // Navigator.pop(context, true) once the request resolved, crashing with
+  // Flutter's "!_debugLocked" assertion (the pop meant for this screen's
+  // route landing on the dropdown's pending route, and vice versa).
+  bool get _editable => _canWrite && !_saving;
 
   @override
   void initState() {
@@ -332,6 +395,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
     _productName = b?.productName;
     _vendorId = b?.vendorId;
     _vendorName = b?.vendorName;
+    _selectedAreas = b?.areas ?? [];
     _api.getMyPermissions().then((p) {
       if (mounted) setState(() => _canWrite = p['banners']?.canWrite ?? false);
     }).catchError((_) {});
@@ -393,6 +457,9 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
     final categoryId = _linkType == AdminBannerLinkType.category ? _categoryId : null;
     final productId = _linkType == AdminBannerLinkType.product ? _productId : null;
     final vendorId = _linkType == AdminBannerLinkType.vendor ? _vendorId : null;
+    // A vendor-linked banner's scoping is derived from that vendor's own
+    // areas, so explicit area ids are only meaningful when there's no vendor.
+    final areaIds = vendorId != null ? <int>[] : _selectedAreas.map((a) => a.id).toList();
 
     try {
       if (isEdit) {
@@ -407,6 +474,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
           categoryId: categoryId,
           productId: productId,
           vendorId: vendorId,
+          areaIds: areaIds,
         );
       } else {
         await _api.createBanner(
@@ -420,6 +488,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
           productId: productId,
           vendorId: vendorId,
           sortOrder: widget.nextSortOrder,
+          areaIds: areaIds,
         );
       }
       if (!mounted) return;
@@ -440,7 +509,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
   Future<void> _pickCategory() async {
     List<AdminCategory>? categories;
     try {
-      categories = await _api.getCategories();
+      categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
@@ -475,7 +544,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
   Future<void> _pickVendor() async {
     List<AdminVendorOption>? vendors;
     try {
-      vendors = await _api.getVendorOptions();
+      vendors = await _api.getVendorOptions(areaIds: AdminAreaScope.selectedAreaIds);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
@@ -498,6 +567,30 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
       _vendorId = selected.id;
       _vendorName = selected.name;
     });
+  }
+
+  /// Loaded lazily on tap (no init-time prefetch, matching _pickCategory/
+  /// _pickVendor above) — most banners never touch this field since leaving
+  /// it empty means "visible everywhere".
+  Future<void> _pickAreas() async {
+    List<AdminAreaOption>? areas;
+    try {
+      areas = await _api.getAreaOptions();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
+      return;
+    }
+    if (!mounted) return;
+
+    final result = await showMultiAreaPicker(
+      context,
+      areas: areas,
+      initialSelectedIds: _selectedAreas.map((a) => a.id).toList(),
+      title: 'Show this banner in',
+    );
+    if (result == null || !mounted) return;
+    setState(() => _selectedAreas = result);
   }
 
   @override
@@ -556,7 +649,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
             AdminFieldLabel(
               label: 'Banner Image *  (recommended 1200×450)',
               child: InkWell(
-                onTap: !_canWrite ? null : _pickImage,
+                onTap: !_editable ? null : _pickImage,
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   height: 140,
@@ -591,19 +684,19 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
                 items: kBannerSiteKeys.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: !_canWrite ? null : (v) => setState(() => _siteKey = v ?? _siteKey),
+                onChanged: !_editable ? null : (v) => setState(() => _siteKey = v ?? _siteKey),
               ),
             ),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(label: 'Title', child: TextFormField(
               controller: _titleCtrl,
-              enabled: _canWrite,
+              enabled: _editable,
               decoration: adminInputDecoration('e.g. Fresh Vegetables'),
             )),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(label: 'Subtitle', child: TextFormField(
               controller: _subtitleCtrl,
-              enabled: _canWrite,
+              enabled: _editable,
               decoration: adminInputDecoration('e.g. Delivered in 30 minutes'),
             )),
             const SizedBox(height: AdminSpace.md),
@@ -616,21 +709,21 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
                 items: AdminBannerLinkType.values
                     .map((t) => DropdownMenuItem(value: t, child: Text(t.label)))
                     .toList(),
-                onChanged: !_canWrite ? null : (v) => setState(() => _linkType = v ?? _linkType),
+                onChanged: !_editable ? null : (v) => setState(() => _linkType = v ?? _linkType),
               ),
             ),
             const SizedBox(height: AdminSpace.md),
             if (_linkType == AdminBannerLinkType.url)
               AdminFieldLabel(label: 'Link URL', child: TextFormField(
                 controller: _linkCtrl,
-                enabled: _canWrite,
+                enabled: _editable,
                 decoration: adminInputDecoration('Opened when the banner is tapped'),
               ))
             else if (_linkType == AdminBannerLinkType.category)
               AdminFieldLabel(
                 label: 'Category',
                 child: InkWell(
-                  onTap: !_canWrite ? null : _pickCategory,
+                  onTap: !_editable ? null : _pickCategory,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
                     decoration: adminInputDecoration('Tap to choose a category'),
@@ -648,7 +741,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
               AdminFieldLabel(
                 label: 'Product',
                 child: InkWell(
-                  onTap: !_canWrite ? null : _pickProduct,
+                  onTap: !_editable ? null : _pickProduct,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
                     decoration: adminInputDecoration('Tap to choose a product'),
@@ -666,7 +759,7 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
               AdminFieldLabel(
                 label: 'Vendor',
                 child: InkWell(
-                  onTap: !_canWrite ? null : _pickVendor,
+                  onTap: !_editable ? null : _pickVendor,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
                     decoration: adminInputDecoration('Tap to choose a vendor'),
@@ -680,6 +773,28 @@ class _AdminAddEditBannerScreenState extends State<AdminAddEditBannerScreen> {
                   ),
                 ),
               ),
+            if (_linkType != AdminBannerLinkType.vendor) ...[
+              const SizedBox(height: AdminSpace.md),
+              AdminFieldLabel(
+                label: 'Areas (leave empty to show everywhere)',
+                child: InkWell(
+                  onTap: !_editable ? null : _pickAreas,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InputDecorator(
+                    decoration: adminInputDecoration('Tap to choose areas'),
+                    child: Text(
+                      _selectedAreas.isEmpty
+                          ? 'All areas'
+                          : _selectedAreas.map((a) => a.name).join(', '),
+                      style: TextStyle(
+                        color: _selectedAreas.isNotEmpty ? Colors.black87 : kEyebrow,
+                        fontWeight: _selectedAreas.isNotEmpty ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AdminSpace.xl),
             if (_canWrite)
               AdminFilledButton(label: 'Save Banner', loading: _saving, onPressed: _saving ? null : _save),

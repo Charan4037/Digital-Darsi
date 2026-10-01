@@ -3,6 +3,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kInk, kMuted, kCardBorder;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart';
 
 class AdminRoleFormScreen extends StatefulWidget {
   final AdminRole? role;
@@ -21,10 +22,23 @@ class _AdminRoleFormScreenState extends State<AdminRoleFormScreen> {
   bool _loading = true;
   bool _saving = false;
   bool _isSystem = false;
+  String _slug = '';
   String? _loadError;
   bool _accessDenied = false;
   String? _saveError;
   List<AdminPermissionGrant> _grants = [];
+
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
+  int? _areaId;
+  String? _areaName;
+
+  // Super Admin (protected, handled by _isSystem already) plus the two
+  // seeded generic roles stay global/unscoped forever — matches
+  // AdminRolesController.IsReservedGlobalRole on the backend. Every other
+  // role (including every brand-new one) must have an Area.
+  bool get _areaFieldApplies =>
+      !_isSystem && _slug != 'admin' && _slug != 'data-evaluator';
 
   // Fail-closed: the whole form (fields, matrix, Save) stays disabled/hidden
   // until the server confirms write access — same convention used across
@@ -41,6 +55,18 @@ class _AdminRoleFormScreenState extends State<AdminRoleFormScreen> {
     _api.getMyPermissions().then((p) {
       if (mounted) setState(() => _canWrite = p['roles_admins']?.canWrite ?? false);
     }).catchError((_) {});
+    // Always the full list — this configures which areas a ROLE can be
+    // scoped to, unrelated to "which area does this record apply to", so it
+    // shouldn't be narrowed by whatever the current admin happens to have
+    // selected on the dashboard gate right now.
+    _api.getAreaOptions(respectAdminScope: false).then((areas) {
+      if (mounted) setState(() {
+        _areas = areas;
+        _loadingAreas = false;
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
+    });
   }
 
   @override
@@ -64,6 +90,9 @@ class _AdminRoleFormScreenState extends State<AdminRoleFormScreen> {
         _descCtrl.text = detail.description ?? '';
         setState(() {
           _isSystem = detail.isSystem;
+          _slug = detail.slug;
+          _areaId = detail.areaId;
+          _areaName = detail.areaName;
           _grants = detail.permissions;
           _loading = false;
         });
@@ -112,6 +141,10 @@ class _AdminRoleFormScreenState extends State<AdminRoleFormScreen> {
   Future<void> _save() async {
     if (_isSystem || !_canWrite) return; // protected role / no write access — form fields are disabled anyway
     if (!_formKey.currentState!.validate()) return;
+    if (_areaFieldApplies && _areaId == null) {
+      setState(() => _saveError = 'An Area is required for this role.');
+      return;
+    }
     setState(() {
       _saving = true;
       _saveError = null;
@@ -122,9 +155,15 @@ class _AdminRoleFormScreenState extends State<AdminRoleFormScreen> {
 
     try {
       if (_isEdit) {
-        await _api.updateRole(widget.role!.id, name: name, description: description, permissions: _grants);
+        await _api.updateRole(
+          widget.role!.id,
+          name: name,
+          description: description,
+          areaId: _areaFieldApplies ? _areaId : null,
+          permissions: _grants,
+        );
       } else {
-        await _api.createRole(name: name, description: description, permissions: _grants);
+        await _api.createRole(name: name, description: description, areaId: _areaId!, permissions: _grants);
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -217,6 +256,49 @@ class _AdminRoleFormScreenState extends State<AdminRoleFormScreen> {
                           decoration: adminInputDecoration('What this role is for…'),
                         ),
                       ),
+                      if (_areaFieldApplies) ...[
+                        const SizedBox(height: 14),
+                        AdminFieldLabel(
+                          label: 'Area *',
+                          child: AdminAreaField(
+                            areas: _areas,
+                            loadingAreas: _loadingAreas,
+                            selectedId: _areaId,
+                            selectedName: _areaName,
+                            enabled: _canWrite,
+                            emptyLabel: 'Select area',
+                            pickerTitle: 'Select Area',
+                            onChanged: (area) => setState(() {
+                              _areaId = area?.id;
+                              _areaName = area?.name;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Staff with this role can only see and manage this one area — everywhere '
+                          'in the admin panel.',
+                          style: AdminText.body.copyWith(color: kMuted, fontSize: 11.5),
+                        ),
+                      ] else if (!_isSystem) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: kAdminPrimarySoft, borderRadius: BorderRadius.circular(12)),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.public_rounded, size: 16, color: kAdminPrimary),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'This role is global — it applies to every area and cannot be area-locked.',
+                                  style: TextStyle(fontSize: 12, color: kAdminPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AdminSpace.xl),
                       const AdminSectionLabel('Permissions'),
                       const SizedBox(height: AdminSpace.md),

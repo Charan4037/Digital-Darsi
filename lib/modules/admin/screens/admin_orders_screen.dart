@@ -4,6 +4,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kMuted;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_order_detail_screen.dart';
 
@@ -70,6 +71,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen>
         page: page,
         search: _search.isEmpty ? null : _search,
         status: _statusValues[tab],
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() {
@@ -243,6 +245,28 @@ class _OrderCard extends StatelessWidget {
             style: AdminText.caption.copyWith(color: kMuted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                order.areaName != null ? Icons.location_on_rounded : Icons.location_off_rounded,
+                size: 12,
+                color: order.areaName != null ? kAdminPrimary : kMuted,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                // No area = the ordering customer never completed area
+                // selection at all — this is why such an order never shows
+                // up under a Darsi/Podili admin filter, only under "All".
+                order.areaName ?? 'No area set',
+                style: AdminText.caption.copyWith(
+                  color: order.areaName != null ? kAdminPrimary : kMuted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ],
       ),

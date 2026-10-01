@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../home/screens/home_screen.dart' show kCardBorder, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_stats_refresh_signal.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_vendors_screen.dart';
 import 'admin_orders_screen.dart';
@@ -16,6 +17,9 @@ class AdminMainScreen extends StatefulWidget {
 
 class _AdminMainScreenState extends State<AdminMainScreen> {
   late int _currentIndex;
+  final _dashboardKey = GlobalKey<AdminDashboardScreenState>();
+
+  static const _dashboardTabIndex = 0;
 
   @override
   void initState() {
@@ -23,7 +27,16 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
     _currentIndex = widget.initialIndex;
   }
 
-  void _switchTab(int index) => setState(() => _currentIndex = index);
+  void _switchTab(int index) {
+    setState(() => _currentIndex = index);
+    // The Dashboard tab sits in an IndexedStack below — it's never disposed
+    // or re-initState'd on tab switch, so this is the one place that can
+    // notice "a mutation happened elsewhere, the stats might be stale" and
+    // tell it to refresh. See AdminStatsRefreshSignal.
+    if (index == _dashboardTabIndex && AdminStatsRefreshSignal.consumeDirty()) {
+      _dashboardKey.currentState?.reload();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +47,14 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_currentIndex != 0) {
-          setState(() => _currentIndex = 0);
+          _switchTab(0);
         }
       },
       child: Scaffold(
         body: IndexedStack(
           index: _currentIndex,
           children: [
-            AdminDashboardScreen(onSwitchTab: _switchTab),
+            AdminDashboardScreen(key: _dashboardKey, onSwitchTab: _switchTab),
             const AdminVendorsScreen(),
             const AdminOrdersScreen(),
             const AdminProductsScreen(),

@@ -122,7 +122,14 @@ class CartScreen extends StatefulWidget {
 }
 
 class _CartScreenState extends State<CartScreen> {
+  // Independent minimums per bucket — a "regular" checkout and a
+  // "preorder" checkout in the same mixed cart can have different minimum
+  // order values (see ShopCheckoutSettingsController.Get's scopeType).
+  // Sharing one value between both buckets was the bug: the preorder
+  // bucket's banner/gate used to show the regular minimum instead of its
+  // own.
   CheckoutSettings _settings = CheckoutSettings.zero;
+  CheckoutSettings _preorderSettings = CheckoutSettings.zero;
 
   // The bottom-bar banner is easy to miss (small text, below the fold on a
   // long cart) — a cart that needs preorder shows this dialog once when the
@@ -221,8 +228,17 @@ class _CartScreenState extends State<CartScreen> {
 
   Future<void> _fetchSettings() async {
     try {
-      final s = await ApiService().getCheckoutSettings();
-      if (mounted) setState(() => _settings = s);
+      final api = ApiService();
+      final results = await Future.wait([
+        api.getCheckoutSettings(),
+        api.getCheckoutSettings(scopeType: 'preorder'),
+      ]);
+      if (mounted) {
+        setState(() {
+          _settings = results[0];
+          _preorderSettings = results[1];
+        });
+      }
     } catch (_) {}
   }
 
@@ -595,6 +611,7 @@ class _CartScreenState extends State<CartScreen> {
           amountLabel: 'Cart Total',
           amount: cart.formattedGrandTotal ?? formatInr(cart.grandTotal),
           subtotal: cart.subTotal,
+          settings: cart.requiresPreorder ? _preorderSettings : _settings,
           showTaxNote: true,
           buttonLabel: 'CHECKOUT',
           onCheckout: () =>
@@ -686,6 +703,7 @@ class _CartScreenState extends State<CartScreen> {
         amountLabel: 'Preorder Items (${allItems.length})',
         amount: formatInr(subtotal),
         subtotal: subtotal,
+        settings: _preorderSettings,
         hasExtraCharges: _preorderHasExtraCharges ?? false,
         onCheckout: () => _openCheckoutFor(context, preorder: true),
       ),
@@ -730,6 +748,7 @@ class _CartScreenState extends State<CartScreen> {
         amountLabel: 'Regular Items (${regularItems.length})',
         amount: formatInr(subtotal),
         subtotal: subtotal,
+        settings: _settings,
         hasExtraCharges: _regularHasExtraCharges ?? false,
         onCheckout: () => _openCheckoutFor(context, preorder: false),
       ),
@@ -750,14 +769,15 @@ class _CartScreenState extends State<CartScreen> {
     required String amount,
     required double subtotal,
     required VoidCallback onCheckout,
+    required CheckoutSettings settings,
     bool showTaxNote = false,
     bool hasExtraCharges = false,
     String buttonLabel = 'PROCEED TO BUY',
   }) {
-    final belowMin = _settings.isBelowMinimum(subtotal);
-    final shortfall = _settings.shortfall(subtotal);
+    final belowMin = settings.isBelowMinimum(subtotal);
+    final shortfall = settings.shortfall(subtotal);
     final progress =
-        (_settings.hasMinimum ? subtotal / _settings.minimumOrderValue : 1.0)
+        (settings.hasMinimum ? subtotal / settings.minimumOrderValue : 1.0)
             .clamp(0.0, 1.0);
 
     return Column(
@@ -779,7 +799,7 @@ class _CartScreenState extends State<CartScreen> {
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        'Add ${formatInr(shortfall)} more · Min. order ${formatInr(_settings.minimumOrderValue)}',
+                        'Add ${formatInr(shortfall)} more · Min. order ${formatInr(settings.minimumOrderValue)}',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -1166,8 +1186,9 @@ class _CartScreenState extends State<CartScreen> {
         .where((i) => i.isPreorder == preorder)
         .toList();
     final cartTotal = bucketItems.fold(0.0, (s, i) => s + i.total);
-    if (_settings.isBelowMinimum(cartTotal)) {
-      final shortfall = _settings.shortfall(cartTotal);
+    final settings = preorder ? _preorderSettings : _settings;
+    if (settings.isBelowMinimum(cartTotal)) {
+      final shortfall = settings.shortfall(cartTotal);
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -1190,7 +1211,7 @@ class _CartScreenState extends State<CartScreen> {
           ),
           content: Text(
             'The minimum order value is '
-            '${formatInr(_settings.minimumOrderValue)}.\n\n'
+            '${formatInr(settings.minimumOrderValue)}.\n\n'
             'Please add ${formatInr(shortfall)} more to proceed.',
             style: const TextStyle(fontSize: 14, height: 1.5),
           ),

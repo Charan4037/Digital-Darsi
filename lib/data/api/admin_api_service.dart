@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../utils/constants/api_config.dart';
 import '../../modules/admin/models/admin_models.dart';
+import '../../modules/admin/services/admin_area_scope.dart';
 import 'api_service.dart';
 import 'auth_api_service.dart';
 
@@ -156,6 +157,16 @@ class AdminApiService {
     throw Exception(_extractMessage(response, fallback));
   }
 
+  /// `http.MultipartRequest.fields` is a `Map<String, String>`, so banners
+  /// and roadblock popups (the multipart endpoints that take area scoping)
+  /// send `areaIds` as a single comma-separated field instead of a real
+  /// list. Omitting the field entirely leaves areas unchanged (update only);
+  /// sending it empty clears all areas; a non-null, non-empty list sends
+  /// the specific ids. Only call this when [areaIds] is non-null.
+  void _setAreaIdsField(http.MultipartRequest request, List<int> areaIds) {
+    request.fields['areaIds'] = areaIds.join(',');
+  }
+
   String _qs(Map<String, dynamic> params) {
     final entries = params.entries
         .where((e) => e.value != null && e.value.toString().isNotEmpty)
@@ -170,8 +181,10 @@ class AdminApiService {
   // DASHBOARD
   // ===========================================================================
 
-  Future<AdminDashboardData> getDashboard() async {
-    final response = await _get('$baseUrl/api/v1/admin/dashboard');
+  Future<AdminDashboardData> getDashboard({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/dashboard${_qs({'areaIds': areaIds?.join(',')})}',
+    );
     _throwOnError(response, 'Failed to load dashboard');
     final json = _decodeObject(response);
     return AdminDashboardData.fromJson(
@@ -188,9 +201,11 @@ class AdminApiService {
     int limit = 20,
     String? search,
     String? status,
+    List<int>? areaIds,
+    String? sort,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/vendors${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
+        '$baseUrl/api/v1/admin/vendors${_qs({'page': page, 'limit': limit, 'search': search, 'status': status, 'areaIds': areaIds?.join(','), 'sort': sort})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendors');
     final json = _decodeObject(response);
@@ -208,13 +223,16 @@ class AdminApiService {
   /// form opens (see AdminVendorsController.Lookup on the backend).
   /// Pass [categoryId] to narrow to vendors that actually sell in that
   /// category (or any of its subcategories) — used by the Products list's
-  /// Vendor filter once a Category filter is also active.
+  /// Vendor filter once a Category filter is also active. Pass [areaIds] to
+  /// narrow to vendors serving the admin's currently selected area(s) —
+  /// see AdminAreaScope.
   Future<List<AdminVendorOption>> getVendorOptions({
     bool activeOnly = true,
     int? categoryId,
+    List<int>? areaIds,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/vendors/lookup${_qs({'activeOnly': activeOnly, 'categoryId': categoryId})}';
+        '$baseUrl/api/v1/admin/vendors/lookup${_qs({'activeOnly': activeOnly, 'categoryId': categoryId, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load vendors');
     final json = _decodeObject(response);
@@ -230,6 +248,7 @@ class AdminApiService {
     String? address,
     required bool active,
     int sortOrder = 0,
+    List<int>? areaIds,
   }) async {
     final response = await _post(
       '$baseUrl/api/v1/admin/vendors',
@@ -240,6 +259,7 @@ class AdminApiService {
         'address': ?address,
         'active': active,
         'sortOrder': sortOrder,
+        'areaIds': ?areaIds,
       },
     );
     _throwOnError(response, 'Failed to create vendor');
@@ -250,6 +270,8 @@ class AdminApiService {
   }
 
   /// [sortOrder] — home-page priority; omit to leave it unchanged.
+  /// [areaIds] — omit (null) to leave the vendor's current area assignments
+  /// unchanged; pass an empty list to explicitly clear all areas.
   Future<AdminVendor> updateVendor(
     int id, {
     required String name,
@@ -258,6 +280,7 @@ class AdminApiService {
     String? address,
     required bool active,
     int? sortOrder,
+    List<int>? areaIds,
   }) async {
     final response = await _put(
       '$baseUrl/api/v1/admin/vendors/$id',
@@ -268,6 +291,7 @@ class AdminApiService {
         'address': address ?? '',
         'active': active,
         'sortOrder': ?sortOrder,
+        'areaIds': ?areaIds,
       },
     );
     _throwOnError(response, 'Failed to update vendor');
@@ -535,6 +559,53 @@ class AdminApiService {
     return _extractMessage(response, 'Category priority removed');
   }
 
+  // ─── Category area overrides (backend: /admin/vendors/{vendorId}/category-areas) ───
+  // Narrows this vendor's presence in one category below its own Areas —
+  // e.g. a vendor serving Darsi + Podili can keep one category Darsi-only.
+  // Separate concept from category *priority* (rank) above — a vendor can
+  // set either independently. Empty AreaIds = no override, that category
+  // just follows the vendor's own areas.
+
+  /// Every category area override this vendor has, keyed by categoryId.
+  Future<Map<int, List<AdminAreaOption>>> getVendorCategoryAreas(
+    int vendorId,
+  ) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-areas',
+    );
+    _throwOnError(response, 'Failed to load category area overrides');
+    final json = _decodeObject(response);
+    final rows = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => e as Map<String, dynamic>)
+        .toList();
+    return {
+      for (final row in rows)
+        (row['categoryId'] as num).toInt(): (row['areas'] as List<dynamic>? ?? const [])
+            .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+            .toList(),
+    };
+  }
+
+  /// Replaces this vendor's area override for one category with exactly
+  /// [areaIds] — pass an empty list to clear it (reverts to following the
+  /// vendor's own areas).
+  Future<List<AdminAreaOption>> setVendorCategoryAreas(
+    int vendorId,
+    int categoryId,
+    List<int> areaIds,
+  ) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/vendors/$vendorId/category-areas/$categoryId',
+      body: {'areaIds': areaIds},
+    );
+    _throwOnError(response, 'Failed to update category area override');
+    final json = _decodeObject(response);
+    final data = json['data'] as Map<String, dynamic>? ?? const {};
+    return (data['areas'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<({List<AdminOrder> items, AdminPageMeta meta})> getVendorOrders(
     int vendorId, {
     int page = 1,
@@ -593,9 +664,10 @@ class AdminApiService {
     String? filter,
     int? categoryId,
     String? vendorName,
+    List<int>? areaIds,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/global-products${_qs({'page': page, 'limit': limit, 'search': search, 'filter': filter, 'categoryId': categoryId, 'vendorName': vendorName})}';
+        '$baseUrl/api/v1/admin/global-products${_qs({'page': page, 'limit': limit, 'search': search, 'filter': filter, 'categoryId': categoryId, 'vendorName': vendorName, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load products');
     final json = _decodeObject(response);
@@ -626,6 +698,10 @@ class AdminApiService {
     String? descriptionTe,
     int? minQty,
     int? maxQty,
+    // Omit for "no override, follow the vendor's own areas" (the common
+    // case). Pass a list — including an empty one — to explicitly narrow
+    // this product below the vendor's own areas.
+    List<int>? areaIds,
   }) async {
     final response = await _post(
       '$baseUrl/api/v1/admin/global-products',
@@ -647,6 +723,7 @@ class AdminApiService {
         'descriptionTe': ?descriptionTe,
         'minQty': ?minQty,
         'maxQty': ?maxQty,
+        'areaIds': ?areaIds,
       },
     );
     _throwOnError(response, 'Failed to create product');
@@ -675,6 +752,10 @@ class AdminApiService {
     String? descriptionTe,
     int? minQty,
     int? maxQty,
+    // Omit to leave the product's current area override untouched. Pass a
+    // list — including an empty one — to replace it; an empty list clears
+    // the override (reverts to following the vendor's own areas).
+    List<int>? areaIds,
   }) async {
     final response = await _put(
       '$baseUrl/api/v1/admin/global-products/$id',
@@ -700,6 +781,7 @@ class AdminApiService {
         'descriptionTe': descriptionTe ?? '',
         'minQty': ?minQty,
         'maxQty': ?maxQty,
+        'areaIds': ?areaIds,
       },
     );
     _throwOnError(response, 'Failed to update product');
@@ -881,9 +963,10 @@ class AdminApiService {
     String? filter,
     int? categoryId,
     String? vendorName,
+    List<int>? areaIds,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/global-products/export${_qs({'search': search, 'filter': filter, 'categoryId': categoryId, 'vendorName': vendorName})}';
+        '$baseUrl/api/v1/admin/global-products/export${_qs({'search': search, 'filter': filter, 'categoryId': categoryId, 'vendorName': vendorName, 'areaIds': areaIds?.join(',')})}';
     if (kDebugMode) debugPrint('[AdminAPI] --> GET $url');
     final response = await auth.authenticatedRequest((authHeaders) async {
       return _client
@@ -914,8 +997,8 @@ class AdminApiService {
   /// imports in batches of 50 rows — a bad row (or even a whole failed
   /// batch) never blocks the rest of the file; [AdminImportResult.errors]
   /// reports every failed row individually with its row number and reason.
-  Future<AdminImportResult> importProducts(File file) async {
-    final url = '$baseUrl/api/v1/admin/global-products/import';
+  Future<AdminImportResult> importProducts(File file, {List<int>? areaIds}) async {
+    final url = '$baseUrl/api/v1/admin/global-products/import${_qs({'areaIds': areaIds?.join(',')})}';
     if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart import)');
     final response = await auth.authenticatedRequest((authHeaders) async {
       final request = http.MultipartRequest('POST', Uri.parse(url));
@@ -938,9 +1021,10 @@ class AdminApiService {
     int limit = 20,
     String? search,
     String? status,
+    List<int>? areaIds,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/global-orders${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
+        '$baseUrl/api/v1/admin/global-orders${_qs({'page': page, 'limit': limit, 'search': search, 'status': status, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load orders');
     final json = _decodeObject(response);
@@ -1008,9 +1092,10 @@ class AdminApiService {
     int? orderId,
     int page = 1,
     int limit = 20,
+    List<int>? areaIds,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/refunds${_qs({'state': state, 'orderId': orderId, 'page': page, 'limit': limit})}';
+        '$baseUrl/api/v1/admin/refunds${_qs({'state': state, 'orderId': orderId, 'page': page, 'limit': limit, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load refunds');
     final json = _decodeObject(response);
@@ -1111,6 +1196,98 @@ class AdminApiService {
     return _extractMessage(response, 'Refund window updated');
   }
 
+  Future<List<AdminRefundWindowRule>> getRefundWindowRules({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/settings/refund-window/rules${_qs({'areaIds': areaIds?.join(',')})}',
+    );
+    _throwOnError(response, 'Failed to load refund window rules');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminRefundWindowRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// [areaId] omitted defaults to Darsi server-side, not "every area".
+  Future<AdminRefundWindowRule> createRefundWindowRule({
+    required int windowDays,
+    int? areaId,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/settings/refund-window/rules',
+      body: {
+        'windowDays': windowDays,
+        'areaId': ?areaId,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add refund window rule');
+    final json = _decodeObject(response);
+    return AdminRefundWindowRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminRefundWindowRule> updateRefundWindowRule(
+    int id, {
+    required int windowDays,
+    int? areaId,
+    bool active = true,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/settings/refund-window/rules/$id',
+      body: {
+        'windowDays': windowDays,
+        'areaId': ?areaId,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to update refund window rule');
+    final json = _decodeObject(response);
+    return AdminRefundWindowRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<String> deleteRefundWindowRule(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/settings/refund-window/rules/$id');
+    _throwOnError(response, 'Failed to delete refund window rule');
+    return _extractMessage(response, 'Refund window rule removed');
+  }
+
+  /// Admin-configurable policy for the customer-facing Area Selection
+  /// screen — see AdminAreaSelectionSettings.
+  Future<AdminAreaSelectionSettings> getAreaSelectionSettings() async {
+    final response = await _get('$baseUrl/api/v1/admin/settings/area-selection');
+    _throwOnError(response, 'Failed to load area selection settings');
+    final json = _decodeObject(response);
+    return AdminAreaSelectionSettings.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminAreaSelectionSettings> updateAreaSelectionSettings({
+    required bool enabled,
+    int? defaultAreaId,
+    required bool showToNewUsers,
+    required bool showToExistingUsers,
+  }) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/settings/area-selection',
+      body: {
+        'enabled': enabled,
+        'defaultAreaId': ?defaultAreaId,
+        'showToNewUsers': showToNewUsers,
+        'showToExistingUsers': showToExistingUsers,
+      },
+    );
+    _throwOnError(response, 'Failed to update area selection settings');
+    final json = _decodeObject(response);
+    return AdminAreaSelectionSettings.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
   /// Minimum cart total (₹) required before checkout is allowed. 0 means no
   /// minimum is enforced — see ShopCheckoutSettingsController/CheckoutService
   /// on the API side.
@@ -1128,6 +1305,75 @@ class AdminApiService {
     );
     _throwOnError(response, 'Failed to update minimum order value');
     return _extractMessage(response, 'Minimum order value updated');
+  }
+
+  /// Full per-area minimum-order rule list — see AdminMinOrderRule. Pass
+  /// [areaIds] to scope to the admin's currently selected area(s), same
+  /// convention as every other area-scoped list endpoint.
+  Future<List<AdminMinOrderRule>> getMinOrderRules({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/settings/min-order/rules${_qs({'areaIds': areaIds?.join(',')})}',
+    );
+    _throwOnError(response, 'Failed to load minimum order rules');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminMinOrderRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// [areaId] omitted defaults to Darsi server-side, not "every area".
+  /// [scopeType] is "regular" (default) or "preorder" — an area can have one
+  /// rule of each, so preorder checkout can enforce a different minimum
+  /// than regular checkout (see MinimumOrderRule.ScopeType on the backend).
+  Future<AdminMinOrderRule> createMinOrderRule({
+    required double minimumOrderValue,
+    int? areaId,
+    bool active = true,
+    String scopeType = 'regular',
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/settings/min-order/rules',
+      body: {
+        'minimumOrderValue': minimumOrderValue,
+        'areaId': ?areaId,
+        'active': active,
+        'scopeType': scopeType,
+      },
+    );
+    _throwOnError(response, 'Failed to add minimum order rule');
+    final json = _decodeObject(response);
+    return AdminMinOrderRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminMinOrderRule> updateMinOrderRule(
+    int id, {
+    required double minimumOrderValue,
+    int? areaId,
+    bool active = true,
+    String scopeType = 'regular',
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/settings/min-order/rules/$id',
+      body: {
+        'minimumOrderValue': minimumOrderValue,
+        'areaId': ?areaId,
+        'active': active,
+        'scopeType': scopeType,
+      },
+    );
+    _throwOnError(response, 'Failed to update minimum order rule');
+    final json = _decodeObject(response);
+    return AdminMinOrderRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<String> deleteMinOrderRule(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/settings/min-order/rules/$id');
+    _throwOnError(response, 'Failed to delete minimum order rule');
+    return _extractMessage(response, 'Minimum order rule removed');
   }
 
   /// Whether Cash on Delivery / online (Razorpay) payment are currently
@@ -1198,6 +1444,72 @@ class AdminApiService {
     return _extractMessage(response, 'Razorpay credentials updated');
   }
 
+  /// Full per-area payment method rule list — see AdminPaymentMethodRule.
+  /// Pass [areaIds] to scope to the admin's currently selected area(s), same
+  /// convention as every other area-scoped list endpoint.
+  Future<List<AdminPaymentMethodRule>> getPaymentMethodRules({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/settings/payment/methods/rules${_qs({'areaIds': areaIds?.join(',')})}',
+    );
+    _throwOnError(response, 'Failed to load payment method rules');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminPaymentMethodRule.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// [areaId] omitted defaults to Darsi server-side, not "every area".
+  Future<AdminPaymentMethodRule> createPaymentMethodRule({
+    required bool codEnabled,
+    required bool onlineEnabled,
+    int? areaId,
+    bool active = true,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/settings/payment/methods/rules',
+      body: {
+        'codEnabled': codEnabled,
+        'onlineEnabled': onlineEnabled,
+        'areaId': ?areaId,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to add payment method rule');
+    final json = _decodeObject(response);
+    return AdminPaymentMethodRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<AdminPaymentMethodRule> updatePaymentMethodRule(
+    int id, {
+    required bool codEnabled,
+    required bool onlineEnabled,
+    int? areaId,
+    bool active = true,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/settings/payment/methods/rules/$id',
+      body: {
+        'codEnabled': codEnabled,
+        'onlineEnabled': onlineEnabled,
+        'areaId': ?areaId,
+        'active': active,
+      },
+    );
+    _throwOnError(response, 'Failed to update payment method rule');
+    final json = _decodeObject(response);
+    return AdminPaymentMethodRule.fromJson(
+      json['data'] as Map<String, dynamic>? ?? const {},
+    );
+  }
+
+  Future<String> deletePaymentMethodRule(int id) async {
+    final response = await _delete('$baseUrl/api/v1/admin/settings/payment/methods/rules/$id');
+    _throwOnError(response, 'Failed to delete payment method rule');
+    return _extractMessage(response, 'Payment method rule removed');
+  }
+
   // ===========================================================================
   // APP UPDATE (force/optional in-app update policy — /admin/settings/app-update)
   // ===========================================================================
@@ -1225,8 +1537,10 @@ class AdminApiService {
   // GLOBAL CATEGORIES  (deployed at /admin/global-categories, not /admin/categories)
   // ===========================================================================
 
-  Future<List<AdminCategory>> getCategories() async {
-    final response = await _get('$baseUrl/api/v1/admin/global-categories');
+  Future<List<AdminCategory>> getCategories({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/global-categories${_qs({'areaIds': areaIds?.join(',')})}',
+    );
     _throwOnError(response, 'Failed to load categories');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -1234,6 +1548,11 @@ class AdminApiService {
         .toList();
   }
 
+  /// Omit [areaIds] to leave the category visible everywhere (no override).
+  /// Pass a list — including an empty one — to scope it to specific area(s)
+  /// right from creation (e.g. the admin's currently-selected area filter)
+  /// instead of it defaulting to "every area" and needing a separate edit
+  /// afterward.
   Future<AdminCategory> createCategory({
     required String name,
     required String slug,
@@ -1242,6 +1561,7 @@ class AdminApiService {
     int? parentId,
     String? nameTe,
     String? descriptionTe,
+    List<int>? areaIds,
   }) async {
     final response = await _post(
       '$baseUrl/api/v1/admin/global-categories',
@@ -1253,6 +1573,7 @@ class AdminApiService {
         'parentId': ?parentId,
         'nameTe': ?nameTe,
         'descriptionTe': ?descriptionTe,
+        'areaIds': ?areaIds,
       },
     );
     _throwOnError(response, 'Failed to create category');
@@ -1262,6 +1583,8 @@ class AdminApiService {
     );
   }
 
+  /// Omit [areaIds] to leave the category's existing area override
+  /// untouched — same convention as [createCategory]'s own [areaIds].
   Future<AdminCategory> updateCategory(
     int id, {
     required String name,
@@ -1271,6 +1594,7 @@ class AdminApiService {
     int? parentId,
     String? nameTe,
     String? descriptionTe,
+    List<int>? areaIds,
   }) async {
     final response = await _put(
       '$baseUrl/api/v1/admin/global-categories/$id',
@@ -1282,6 +1606,7 @@ class AdminApiService {
         'parentId': ?parentId,
         'nameTe': nameTe ?? '',
         'descriptionTe': descriptionTe ?? '',
+        'areaIds': ?areaIds,
       },
     );
     _throwOnError(response, 'Failed to update category');
@@ -1361,12 +1686,46 @@ class AdminApiService {
     return _extractMessage(response, 'Category deleted');
   }
 
+  // ─── Category area override (independent of any vendor) ───────────────
+  // Narrows a whole category to specific area(s) — e.g. only show it in
+  // Darsi, regardless of which vendor sells there. Empty areaIds = no
+  // override, the category stays visible everywhere.
+
+  /// This category's current area override, if any (empty = none set).
+  Future<List<AdminAreaOption>> getCategoryAreas(int categoryId) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/global-categories/$categoryId/areas',
+    );
+    _throwOnError(response, 'Failed to load category areas');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Replaces this category's area override with exactly [areaIds] — pass
+  /// an empty list to clear it (the category shows everywhere again).
+  Future<List<AdminAreaOption>> setCategoryAreas(
+    int categoryId,
+    List<int> areaIds,
+  ) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/global-categories/$categoryId/areas',
+      body: {'areaIds': areaIds},
+    );
+    _throwOnError(response, 'Failed to update category areas');
+    final json = _decodeObject(response);
+    return (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   // ===========================================================================
   // BANNERS (homepage promotional carousels — /admin/banners)
   // ===========================================================================
 
-  Future<List<AdminBanner>> getBanners({String? siteKey}) async {
-    final url = '$baseUrl/api/v1/admin/banners${_qs({'siteKey': siteKey})}';
+  Future<List<AdminBanner>> getBanners({String? siteKey, List<int>? areaIds}) async {
+    final url = '$baseUrl/api/v1/admin/banners${_qs({'siteKey': siteKey, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load banners');
     final json = _decodeObject(response);
@@ -1386,6 +1745,7 @@ class AdminApiService {
     int? productId,
     int? vendorId,
     int sortOrder = 0,
+    List<int>? areaIds,
   }) async {
     final url = '$baseUrl/api/v1/admin/banners';
     if (kDebugMode) debugPrint('[AdminAPI] --> POST $url (multipart banner)');
@@ -1401,6 +1761,7 @@ class AdminApiService {
       if (productId != null) request.fields['productId'] = '$productId';
       if (vendorId != null) request.fields['vendorId'] = '$vendorId';
       request.fields['sortOrder'] = '$sortOrder';
+      if (areaIds != null) _setAreaIdsField(request, areaIds);
       request.files.add(
         await http.MultipartFile.fromPath('image', imageFile.path),
       );
@@ -1431,6 +1792,7 @@ class AdminApiService {
     int? productId,
     int? vendorId,
     int? sortOrder,
+    List<int>? areaIds,
   }) async {
     final url = '$baseUrl/api/v1/admin/banners/$id';
     if (kDebugMode) debugPrint('[AdminAPI] --> PUT $url (multipart banner)');
@@ -1452,6 +1814,7 @@ class AdminApiService {
       if (productId != null) request.fields['productId'] = '$productId';
       if (vendorId != null) request.fields['vendorId'] = '$vendorId';
       if (sortOrder != null) request.fields['sortOrder'] = '$sortOrder';
+      if (areaIds != null) _setAreaIdsField(request, areaIds);
       if (imageFile != null) {
         request.files.add(
           await http.MultipartFile.fromPath('image', imageFile.path),
@@ -1487,8 +1850,8 @@ class AdminApiService {
   // ROADBLOCK POPUP (home-screen one-time interstitial — /admin/roadblocks)
   // ===========================================================================
 
-  Future<List<AdminRoadblock>> getRoadblocks() async {
-    final url = '$baseUrl/api/v1/admin/roadblocks';
+  Future<List<AdminRoadblock>> getRoadblocks({List<int>? areaIds}) async {
+    final url = '$baseUrl/api/v1/admin/roadblocks${_qs({'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load roadblock popups');
     final json = _decodeObject(response);
@@ -1506,6 +1869,7 @@ class AdminApiService {
     int? vendorId,
     int sortOrder = 0,
     bool isActive = true,
+    List<int>? areaIds,
   }) async {
     final url = '$baseUrl/api/v1/admin/roadblocks';
     if (kDebugMode) {
@@ -1521,6 +1885,7 @@ class AdminApiService {
       if (vendorId != null) request.fields['vendorId'] = '$vendorId';
       request.fields['sortOrder'] = '$sortOrder';
       request.fields['isActive'] = '$isActive';
+      if (areaIds != null) _setAreaIdsField(request, areaIds);
       request.files.add(
         await http.MultipartFile.fromPath('image', imageFile.path),
       );
@@ -1549,6 +1914,7 @@ class AdminApiService {
     int? vendorId,
     int? sortOrder,
     bool? isActive,
+    List<int>? areaIds,
   }) async {
     final url = '$baseUrl/api/v1/admin/roadblocks/$id';
     if (kDebugMode) {
@@ -1570,6 +1936,7 @@ class AdminApiService {
       if (vendorId != null) request.fields['vendorId'] = '$vendorId';
       if (sortOrder != null) request.fields['sortOrder'] = '$sortOrder';
       if (isActive != null) request.fields['isActive'] = '$isActive';
+      if (areaIds != null) _setAreaIdsField(request, areaIds);
       if (imageFile != null) {
         request.files.add(
           await http.MultipartFile.fromPath('image', imageFile.path),
@@ -1596,8 +1963,10 @@ class AdminApiService {
   // SERVICE AREAS (delivery pincode allowlist — /admin/service-areas)
   // ===========================================================================
 
-  Future<List<AdminServiceablePincode>> getServiceAreas() async {
-    final response = await _get('$baseUrl/api/v1/admin/service-areas');
+  Future<List<AdminServiceablePincode>> getServiceAreas({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/service-areas${_qs({'areaIds': areaIds?.join(',')})}',
+    );
     _throwOnError(response, 'Failed to load service areas');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -1611,6 +1980,7 @@ class AdminApiService {
     String? district,
     String? postalDivision,
     bool active = true,
+    int? areaId,
   }) async {
     final response = await _post(
       '$baseUrl/api/v1/admin/service-areas',
@@ -1620,6 +1990,7 @@ class AdminApiService {
         'district': ?district,
         'postalDivision': ?postalDivision,
         'active': active,
+        'areaId': ?areaId,
       },
     );
     _throwOnError(response, 'Failed to add pincode');
@@ -1636,6 +2007,7 @@ class AdminApiService {
     String? district,
     String? postalDivision,
     bool active = true,
+    int? areaId,
   }) async {
     final response = await _put(
       '$baseUrl/api/v1/admin/service-areas/$id',
@@ -1645,6 +2017,7 @@ class AdminApiService {
         'district': ?district,
         'postalDivision': ?postalDivision,
         'active': active,
+        'areaId': ?areaId,
       },
     );
     _throwOnError(response, 'Failed to update pincode');
@@ -1670,11 +2043,121 @@ class AdminApiService {
   }
 
   // ===========================================================================
+  // AREAS (delivery zones — /admin/areas). Distinct from SERVICE AREAS above
+  // (the older pincode allowlist) — see AdminArea's doc comment.
+  // ===========================================================================
+
+  Future<({List<AdminArea> items, AdminPageMeta meta})> getAreas({
+    int page = 1,
+    int limit = 20,
+    String? search,
+    String? status,
+  }) async {
+    final url =
+        '$baseUrl/api/v1/admin/areas${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load areas');
+    final json = _decodeObject(response);
+    final items = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminArea.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final meta = AdminPageMeta.fromJson(
+      json['meta'] as Map<String, dynamic>? ?? const {},
+    );
+    return (items: items, meta: meta);
+  }
+
+  /// Lightweight area list for pickers — vendor form, service-area pincode
+  /// form, and the area-scoping fields on extra charges/delivery types/
+  /// preorder rules/banners/roadblock popups.
+  /// [respectAdminScope] (default true) narrows the result to whichever
+  /// area(s) are currently selected on the Admin Dashboard gate
+  /// (AdminAreaScope) — while managing Podili, a "which area does this
+  /// record apply to" picker (Categories, Extra Charges, Delivery Types,
+  /// Min Order, Preorder, Banners, Roadblocks, Payment Method Rules, ...)
+  /// shouldn't also offer Darsi. Pass false for anything that must always
+  /// see every area regardless of the current filter: the gate screen
+  /// itself (narrowing it would make broadening the selection again
+  /// impossible), the platform-wide fallback-area config, and per-role
+  /// permission setup — none of those are "tag this record" pickers.
+  Future<List<AdminAreaOption>> getAreaOptions({
+    bool activeOnly = true,
+    bool respectAdminScope = true,
+  }) async {
+    final url =
+        '$baseUrl/api/v1/admin/areas/lookup${_qs({'activeOnly': activeOnly})}';
+    final response = await _get(url);
+    _throwOnError(response, 'Failed to load areas');
+    final json = _decodeObject(response);
+    final areas = (json['data'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList();
+
+    if (!respectAdminScope) return areas;
+    final scoped = AdminAreaScope.selectedAreaIds;
+    if (scoped == null) return areas;
+    return areas.where((a) => scoped.contains(a.id)).toList();
+  }
+
+  Future<AdminArea> createArea({
+    required String name,
+    String? nameTe,
+    required bool active,
+    int sortOrder = 0,
+  }) async {
+    final response = await _post(
+      '$baseUrl/api/v1/admin/areas',
+      body: {
+        'name': name,
+        'nameTe': ?nameTe,
+        'active': active,
+        'sortOrder': sortOrder,
+      },
+    );
+    _throwOnError(response, 'Failed to create area');
+    final json = _decodeObject(response);
+    return AdminArea.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  /// [sortOrder] — display order; omit to leave it unchanged.
+  Future<AdminArea> updateArea(
+    int id, {
+    required String name,
+    String? nameTe,
+    required bool active,
+    int? sortOrder,
+  }) async {
+    final response = await _put(
+      '$baseUrl/api/v1/admin/areas/$id',
+      body: {
+        'name': name,
+        'nameTe': nameTe ?? '',
+        'active': active,
+        'sortOrder': ?sortOrder,
+      },
+    );
+    _throwOnError(response, 'Failed to update area');
+    final json = _decodeObject(response);
+    return AdminArea.fromJson(json['data'] as Map<String, dynamic>? ?? const {});
+  }
+
+  Future<String> setAreaStatus(int id, bool active) async {
+    final response = await _patch(
+      '$baseUrl/api/v1/admin/areas/$id/status',
+      body: {'active': active},
+    );
+    _throwOnError(response, 'Failed to update status');
+    return _extractMessage(response, 'Status updated');
+  }
+
+  // ===========================================================================
   // EXTRA CHARGES (cart-wide fees — /admin/extra-charges)
   // ===========================================================================
 
-  Future<List<AdminExtraCharge>> getExtraCharges() async {
-    final response = await _get('$baseUrl/api/v1/admin/extra-charges');
+  Future<List<AdminExtraCharge>> getExtraCharges({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/extra-charges${_qs({'areaIds': areaIds?.join(',')})}',
+    );
     _throwOnError(response, 'Failed to load extra charges');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -1687,6 +2170,7 @@ class AdminApiService {
     required String chargeType,
     required double amount,
     int? categoryId,
+    int? areaId,
     double? minCartValue,
     double? maxCartValue,
     int sortOrder = 0,
@@ -1699,6 +2183,7 @@ class AdminApiService {
         'chargeType': chargeType,
         'amount': amount,
         'categoryId': ?categoryId,
+        'areaId': ?areaId,
         'minCartValue': ?minCartValue,
         'maxCartValue': ?maxCartValue,
         'sortOrder': sortOrder,
@@ -1720,6 +2205,7 @@ class AdminApiService {
     required String chargeType,
     required double amount,
     required List<int> categoryIds,
+    int? areaId,
     double? minCartValue,
     double? maxCartValue,
     int sortOrder = 0,
@@ -1732,6 +2218,7 @@ class AdminApiService {
         'chargeType': chargeType,
         'amount': amount,
         'categoryIds': categoryIds,
+        'areaId': ?areaId,
         'minCartValue': ?minCartValue,
         'maxCartValue': ?maxCartValue,
         'sortOrder': sortOrder,
@@ -1768,6 +2255,7 @@ class AdminApiService {
     required String chargeType,
     required double amount,
     int? categoryId,
+    int? areaId,
     double? minCartValue,
     double? maxCartValue,
     int sortOrder = 0,
@@ -1780,6 +2268,7 @@ class AdminApiService {
         'chargeType': chargeType,
         'amount': amount,
         'categoryId': ?categoryId,
+        'areaId': ?areaId,
         'minCartValue': ?minCartValue,
         'maxCartValue': ?maxCartValue,
         'sortOrder': sortOrder,
@@ -1812,8 +2301,10 @@ class AdminApiService {
   // DELIVERY TYPES (checkout shipping tiers — /admin/delivery-types)
   // ===========================================================================
 
-  Future<List<AdminDeliveryType>> getDeliveryTypes() async {
-    final response = await _get('$baseUrl/api/v1/admin/delivery-types');
+  Future<List<AdminDeliveryType>> getDeliveryTypes({List<int>? areaIds}) async {
+    final response = await _get(
+      '$baseUrl/api/v1/admin/delivery-types${_qs({'areaIds': areaIds?.join(',')})}',
+    );
     _throwOnError(response, 'Failed to load delivery types');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -1827,6 +2318,7 @@ class AdminApiService {
     String? description,
     required double price,
     required int deliveryHours,
+    int? areaId,
     int sortOrder = 0,
     bool active = true,
   }) async {
@@ -1838,6 +2330,7 @@ class AdminApiService {
         'description': ?description,
         'price': price,
         'deliveryHours': deliveryHours,
+        'areaId': ?areaId,
         'sortOrder': sortOrder,
         'active': active,
       },
@@ -1856,6 +2349,7 @@ class AdminApiService {
     String? description,
     required double price,
     required int deliveryHours,
+    int? areaId,
     int sortOrder = 0,
     bool active = true,
   }) async {
@@ -1867,6 +2361,7 @@ class AdminApiService {
         'description': ?description,
         'price': price,
         'deliveryHours': deliveryHours,
+        'areaId': ?areaId,
         'sortOrder': sortOrder,
         'active': active,
       },
@@ -2037,9 +2532,9 @@ class AdminApiService {
   // PREORDER (targeting rules — /admin/preorder)
   // ===========================================================================
 
-  Future<List<AdminPreorderRule>> getPreorderRules({String? scopeType}) async {
+  Future<List<AdminPreorderRule>> getPreorderRules({String? scopeType, List<int>? areaIds}) async {
     final url =
-        '$baseUrl/api/v1/admin/preorder/rules${_qs({'scopeType': scopeType})}';
+        '$baseUrl/api/v1/admin/preorder/rules${_qs({'scopeType': scopeType, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load preorder rules');
     final json = _decodeObject(response);
@@ -2063,6 +2558,7 @@ class AdminApiService {
     int? vendorId,
     int? categoryId,
     String? pincode,
+    int? areaId,
     int? windowDays,
     int? minLeadHours,
     String? note,
@@ -2081,6 +2577,7 @@ class AdminApiService {
         'vendorId': ?vendorId,
         'categoryId': ?categoryId,
         'pincode': ?pincode,
+        'areaId': ?areaId,
         'windowDays': ?windowDays,
         'minLeadHours': ?minLeadHours,
         'note': ?note,
@@ -2103,6 +2600,7 @@ class AdminApiService {
     int? vendorId,
     int? categoryId,
     String? pincode,
+    int? areaId,
     int? windowDays,
     int? minLeadHours,
     String? note,
@@ -2121,6 +2619,7 @@ class AdminApiService {
         'vendorId': ?vendorId,
         'categoryId': ?categoryId,
         'pincode': ?pincode,
+        'areaId': ?areaId,
         'windowDays': ?windowDays,
         'minLeadHours': ?minLeadHours,
         'note': ?note,
@@ -2148,6 +2647,7 @@ class AdminApiService {
   >
   createPreorderRulesBulkProducts({
     required List<int> productIds,
+    int? areaId,
     int? windowDays,
     int? minLeadHours,
     String? note,
@@ -2157,6 +2657,7 @@ class AdminApiService {
       '$baseUrl/api/v1/admin/preorder/rules/products/bulk',
       body: {
         'productIds': productIds,
+        'areaId': ?areaId,
         'windowDays': ?windowDays,
         'minLeadHours': ?minLeadHours,
         'note': ?note,
@@ -2222,6 +2723,7 @@ class AdminApiService {
   >
   createPreorderRulesBulkCategories({
     required List<int> categoryIds,
+    int? areaId,
     int? windowDays,
     int? minLeadHours,
     String? note,
@@ -2231,6 +2733,7 @@ class AdminApiService {
       '$baseUrl/api/v1/admin/preorder/rules/categories/bulk',
       body: {
         'categoryIds': categoryIds,
+        'areaId': ?areaId,
         'windowDays': ?windowDays,
         'minLeadHours': ?minLeadHours,
         'note': ?note,
@@ -2486,9 +2989,10 @@ class AdminApiService {
     int limit = 20,
     String? search,
     String? status,
+    List<int>? areaIds,
   }) async {
     final url =
-        '$baseUrl/api/v1/admin/customers${_qs({'page': page, 'limit': limit, 'search': search, 'status': status})}';
+        '$baseUrl/api/v1/admin/customers${_qs({'page': page, 'limit': limit, 'search': search, 'status': status, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load customers');
     final json = _decodeObject(response);
@@ -2524,9 +3028,9 @@ class AdminApiService {
       AdminTransactionSummary summary,
     })
   >
-  getTransactions({int page = 1, int limit = 20}) async {
+  getTransactions({int page = 1, int limit = 20, List<int>? areaIds}) async {
     final url =
-        '$baseUrl/api/v1/admin/transactions${_qs({'page': page, 'limit': limit})}';
+        '$baseUrl/api/v1/admin/transactions${_qs({'page': page, 'limit': limit, 'areaIds': areaIds?.join(',')})}';
     final response = await _get(url);
     _throwOnError(response, 'Failed to load transactions');
     final json = _decodeObject(response);
@@ -2546,8 +3050,11 @@ class AdminApiService {
   // ROLES & PERMISSIONS
   // ===========================================================================
 
-  Future<List<AdminRole>> getRoles() async {
-    final response = await _get('$baseUrl/api/v1/admin/roles');
+  Future<List<AdminRole>> getRoles({List<int>? areaIds}) async {
+    final qs = (areaIds != null && areaIds.isNotEmpty)
+        ? '?areaIds=${areaIds.join(',')}'
+        : '';
+    final response = await _get('$baseUrl/api/v1/admin/roles$qs');
     _throwOnError(response, 'Failed to load roles');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])
@@ -2573,9 +3080,13 @@ class AdminApiService {
     );
   }
 
+  /// [areaId] is required — every role created here is a brand-new custom
+  /// role (Super Admin/Admin/Data Evaluator already exist), tenant-locked to
+  /// exactly this Area. See AdminRolesController.Create.
   Future<AdminRoleDetail> createRole({
     required String name,
     String? description,
+    required int areaId,
     required List<AdminPermissionGrant> permissions,
   }) async {
     final response = await _post(
@@ -2583,6 +3094,7 @@ class AdminApiService {
       body: {
         'name': name,
         'description': ?description,
+        'areaId': areaId,
         'permissions': permissions.map((p) => p.toJson()).toList(),
       },
     );
@@ -2593,10 +3105,14 @@ class AdminApiService {
     );
   }
 
+  /// [areaId] is ignored server-side for the reserved global roles
+  /// (Admin/Data Evaluator) — pass null for those. Required for any other
+  /// (custom) role.
   Future<AdminRoleDetail> updateRole(
     int id, {
     required String name,
     String? description,
+    int? areaId,
     required List<AdminPermissionGrant> permissions,
   }) async {
     final response = await _put(
@@ -2604,6 +3120,7 @@ class AdminApiService {
       body: {
         'name': name,
         'description': ?description,
+        'areaId': ?areaId,
         'permissions': permissions.map((p) => p.toJson()).toList(),
       },
     );
@@ -2641,12 +3158,16 @@ class AdminApiService {
     });
   }
 
-  /// The caller's own role name/slug (e.g. "Data Evaluator") — same backend
-  /// response as [getMyPermissions], fetched separately so callers that only
-  /// need the permission map (the vast majority) aren't forced to also
-  /// thread a role object through. Returns null for the X-Admin-Key bypass
-  /// path (no customer, so no role) or if the caller isn't an admin at all.
-  Future<({String name, String slug})?> getMyRole() async {
+  /// The caller's own role name/slug (e.g. "Data Evaluator") plus their
+  /// tenant lock, if any — same backend response as [getMyPermissions],
+  /// fetched separately so callers that only need the permission map (the
+  /// vast majority) aren't forced to also thread a role object through.
+  /// Returns null for the X-Admin-Key bypass path (no customer, so no role)
+  /// or if the caller isn't an admin at all. [areaId] is null for a global
+  /// role (Super Admin/Admin/Data Evaluator) — non-null means every
+  /// area-scoped screen must be pinned to exactly that Area, see
+  /// [AdminAreaGateScreen].
+  Future<({String name, String slug, int? areaId, String? areaName})?> getMyRole() async {
     final response = await _get('$baseUrl/api/v1/admin/me/permissions');
     _throwOnError(response, 'Failed to load role');
     final json = _decodeObject(response);
@@ -2655,6 +3176,8 @@ class AdminApiService {
     return (
       name: role['name'] as String? ?? '',
       slug: role['slug'] as String? ?? '',
+      areaId: role['areaId'] as int?,
+      areaName: role['areaName'] as String?,
     );
   }
 
@@ -2716,8 +3239,11 @@ class AdminApiService {
   // ADMIN USERS (staff — customers with a role assigned)
   // ===========================================================================
 
-  Future<List<AdminUser>> getAdminUsers() async {
-    final response = await _get('$baseUrl/api/v1/admin/customers/admins');
+  Future<List<AdminUser>> getAdminUsers({List<int>? areaIds}) async {
+    final qs = (areaIds != null && areaIds.isNotEmpty)
+        ? '?areaIds=${areaIds.join(',')}'
+        : '';
+    final response = await _get('$baseUrl/api/v1/admin/customers/admins$qs');
     _throwOnError(response, 'Failed to load admin users');
     final json = _decodeObject(response);
     return (json['data'] as List<dynamic>? ?? const [])

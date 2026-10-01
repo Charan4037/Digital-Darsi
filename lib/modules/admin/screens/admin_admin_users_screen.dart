@@ -4,6 +4,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kInk, kMuted, kEyebrow, kCardBorder;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 
 class AdminAdminUsersScreen extends StatefulWidget {
@@ -47,8 +48,8 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
     });
     try {
       final results = await Future.wait([
-        _api.getAdminUsers(),
-        _api.getRoles(),
+        _api.getAdminUsers(areaIds: AdminAreaScope.selectedAreaIds),
+        _api.getRoles(areaIds: AdminAreaScope.selectedAreaIds),
       ]);
       if (!mounted) return;
       setState(() {
@@ -231,27 +232,39 @@ class _AdminAdminUsersScreenState extends State<AdminAdminUsersScreen> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 8),
-                InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: _canWrite ? () => _changeRole(user) : null,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      StatusPill(
-                        label: user.roleName,
-                        color: isSuperAdmin ? kAdminSecondary : kAdminPrimary,
-                        dense: true,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _canWrite ? () => _changeRole(user) : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          StatusPill(
+                            label: user.roleName,
+                            color: isSuperAdmin ? kAdminSecondary : kAdminPrimary,
+                            dense: true,
+                          ),
+                          if (_canWrite) ...[
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.unfold_more_rounded,
+                              size: 14,
+                              color: kEyebrow,
+                            ),
+                          ],
+                        ],
                       ),
-                      if (_canWrite) ...[
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.unfold_more_rounded,
-                          size: 14,
-                          color: kEyebrow,
-                        ),
-                      ],
-                    ],
-                  ),
+                    ),
+                    StatusPill(
+                      label: user.areaName ?? 'Global',
+                      color: kEyebrow,
+                      dense: true,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -376,8 +389,13 @@ class _CustomerPickerSheet extends StatefulWidget {
 
 class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
   final _api = AdminApiService();
+  static const _pageSize = 50;
   List<AdminCustomer> _results = [];
   bool _loading = false;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 1;
+  String _query = '';
   String? _error;
   Timer? _debounce;
 
@@ -394,15 +412,22 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
   }
 
   Future<void> _search(String query) async {
-    setState(() => _loading = true);
+    _query = query;
+    setState(() {
+      _loading = true;
+      _page = 1;
+      _hasMore = true;
+    });
     try {
       final result = await _api.getCustomers(
         search: query.isEmpty ? null : query,
-        limit: 20,
+        limit: _pageSize,
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() {
         _results = result.items;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
         _loading = false;
         _error = null;
       });
@@ -412,6 +437,33 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
         _error = e.toString().replaceFirst('Exception: ', '');
         _loading = false;
       });
+    }
+  }
+
+  /// Loads the next page and appends it — without this, a search matching
+  /// more than one page's worth of customers silently hides the rest, with
+  /// no indication anything was missing (same bug the product picker had).
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _page + 1;
+      final result = await _api.getCustomers(
+        search: _query.isEmpty ? null : _query,
+        page: nextPage,
+        limit: _pageSize,
+        areaIds: AdminAreaScope.selectedAreaIds,
+      );
+      if (!mounted) return;
+      setState(() {
+        _results = [..._results, ...result.items];
+        _page = nextPage;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -492,33 +544,47 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
                           style: TextStyle(color: kMuted),
                         ),
                       )
-                    : ListView.builder(
-                        controller: scrollController,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: _results.length,
-                        itemBuilder: (ctx, i) {
-                          final c = _results[i];
-                          return ListTile(
-                            leading: AdminInitialsAvatar(
-                              name: c.name,
-                              size: 36,
-                            ),
-                            title: Text(
-                              c.name,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: kInk,
-                              ),
-                            ),
-                            subtitle: Text(
-                              c.phone,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: () => Navigator.pop(context, c),
-                          );
+                    : NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - 200) {
+                            _loadMore();
+                          }
+                          return false;
                         },
+                        child: ListView.builder(
+                          controller: scrollController,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: _results.length + (_hasMore ? 1 : 0),
+                          itemBuilder: (ctx, i) {
+                            if (i >= _results.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
+                              );
+                            }
+                            final c = _results[i];
+                            return ListTile(
+                              leading: AdminInitialsAvatar(
+                                name: c.name,
+                                size: 36,
+                              ),
+                              title: Text(
+                                c.name,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: kInk,
+                                ),
+                              ),
+                              subtitle: Text(
+                                c.phone,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => Navigator.pop(context, c),
+                            );
+                          },
+                        ),
                       ),
               ),
             ],

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../data/api/api_service.dart';
 import '../../../data/api/auth_storage.dart';
+import '../../../data/home_refresh_signal.dart';
 import '../../../data/models/customer_profile_model.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../utils/core/core.dart';
@@ -13,11 +14,12 @@ import '../../../utils/theme/app_colors.dart';
 import '../../../utils/core/state_views.dart';
 import '../../../utils/locale/locale_service.dart';
 import '../../addresses/screens/address_book_screen.dart';
+import '../../auth/screens/area_selection_screen.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../home/screens/home_screen.dart'
     show kEmerald, kPageBg, kInk, kCardBorder, kEyebrow, kMuted, kPillBg;
 import '../../orders/screens/my_orders_screen.dart';
-import '../../admin/screens/admin_main_screen.dart';
+import '../../admin/screens/admin_area_gate_screen.dart';
 import '../../vendor/screens/vendor_main_screen.dart';
 import '../../wishlist/screens/wishlist_screen.dart';
 import 'edit_profile_screen.dart';
@@ -195,6 +197,28 @@ class _ProfileScreenState extends State<ProfileScreen>
         CoreUtils.showSnackBar(context, 'Profile updated successfully', backgroundColor: AppColors.successColor);
       }
     }
+  }
+
+  Future<void> _openAreaSelection() async {
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => AreaSelectionScreen(
+          canCancel: true,
+          initialAreaId: _profile?.areaId,
+          onDone: (ctx) {
+            // The Home screen's product/category/banner data is all
+            // area-scoped server-side — mark it dirty so it refetches
+            // against the new area next time it's shown, same signal admin
+            // screens already use after mutating data Home displays.
+            HomeRefreshSignal.markDirty();
+            Navigator.of(ctx).pop();
+          },
+        ),
+      ),
+    );
+    // Refresh so the "Delivery area" row's value reflects whatever was just
+    // picked, instead of waiting for the next full screen reload.
+    _loadUserData();
   }
 
   Future<void> _logout() async {
@@ -603,6 +627,18 @@ class _ProfileScreenState extends State<ProfileScreen>
                             MaterialPageRoute(builder: (_) => const AddressBookScreen()),
                           ),
                         ),
+                        // Admin/Super Admin only — regular customers set
+                        // their area once at signup and don't get a casual
+                        // "change area" affordance in Profile.
+                        if (_profile?.isAdmin == true) ...[
+                          const Divider(height: 1, color: kCardBorder),
+                          _buildStandardRow(
+                            title: Loc.get('delivery_area'),
+                            icon: Icons.map_outlined,
+                            onTap: _openAreaSelection,
+                            valueText: _profile?.areaName,
+                          ),
+                        ],
                         const Divider(height: 1, color: kCardBorder),
                         _buildStandardRow(
                           title: Loc.get('help_support'),
@@ -895,7 +931,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Widget _buildAdminRow(BuildContext context) {
     return InkWell(
       onTap: () => Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute(builder: (_) => const AdminMainScreen()),
+        MaterialPageRoute(builder: (_) => const AdminAreaGateScreen()),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -992,7 +1028,9 @@ class _ProfileScreenState extends State<ProfileScreen>
     required String title,
     required IconData icon,
     VoidCallback? onTap,
+    String? valueText,
   }) {
+    final hasValue = valueText != null && valueText.isNotEmpty;
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -1006,15 +1044,33 @@ class _ProfileScreenState extends State<ProfileScreen>
                   Icon(icon, size: 20, color: kMuted),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: kInk,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: kInk,
+                          ),
+                        ),
+                        if (hasValue) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            valueText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: kMuted,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],

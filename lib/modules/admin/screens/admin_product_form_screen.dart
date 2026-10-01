@@ -6,8 +6,10 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_vendors_screen.dart' show showVendorPicker;
+import '../widgets/area_picker.dart' show showMultiAreaPicker;
 import '../widgets/html_editable_field.dart';
 import '../widgets/admin_ui.dart';
 
@@ -48,11 +50,21 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
   int? _selectedCategoryId;
   String? _selectedCategoryName;
   late bool _active;
+  // Optional narrowing below the vendor's own areas — empty means no
+  // override, this product follows the vendor's own areas everywhere (see
+  // Models/Catalog/ProductArea.cs on the backend).
+  late List<int> _selectedAreaIds;
 
   List<AdminCategory> _categories = [];
   bool _loadingCategories = true;
   List<AdminVendorOption> _vendors = [];
   bool _loadingVendors = true;
+  // Scoped to whichever vendor is currently selected — never every area
+  // system-wide, since a product can only ever be restricted to a subset of
+  // its own vendor's serviceable areas (see Models/Catalog/ProductArea.cs).
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
+  int? _vendorId;
   bool _saving = false;
   String? _saveError;
 
@@ -107,8 +119,9 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     _selectedCategoryId = p?.categoryId;
     _selectedCategoryName = p?.categoryName;
     _active  = p?.active ?? true;
+    _selectedAreaIds = p?.areas.map((a) => a.id).toList() ?? [];
     _loadCategories();
-    _loadVendors();
+    _loadVendorsThenAreas();
     _loadPermission();
     if (p != null) {
       _loadVariants();
@@ -303,7 +316,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
 
   Future<void> _loadCategories() async {
     try {
-      final categories = await _api.getCategories();
+      final categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _categories = categories;
@@ -334,17 +347,76 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
     return (te != null && te.trim().isNotEmpty) ? te : _selectedCategoryName;
   }
 
-  Future<void> _loadVendors() async {
+  // Areas can only be resolved once the vendor is known (they need to be
+  // scoped to it — see _loadAreasForCurrentVendor), so this loads vendors
+  // first and only then areas, instead of firing both in parallel from
+  // initState like every other independent lookup on this screen.
+  Future<void> _loadVendorsThenAreas() async {
     try {
-      final vendors = await _api.getVendorOptions();
+      final vendors = await _api.getVendorOptions(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _vendors = vendors;
         _loadingVendors = false;
+        _vendorId = _resolveVendorId(_vendorCtrl.text);
       });
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingVendors = false);
+    }
+    await _loadAreasForCurrentVendor();
+  }
+
+  // Vendor names are unique (enforced server-side — see
+  // AdminVendorsController.Create/Update's conflict check), so matching the
+  // form's free-text vendor field against the already-loaded option list is
+  // a reliable way to recover an id from a name-only field.
+  int? _resolveVendorId(String vendorName) {
+    final name = vendorName.trim();
+    if (name.isEmpty) return null;
+    for (final v in _vendors) {
+      if (v.name.trim().toLowerCase() == name.toLowerCase()) return v.id;
+    }
+    return null;
+  }
+
+  /// Only offers areas the CURRENTLY selected vendor actually serves — a
+  /// product can only ever narrow below its own vendor's areas, never
+  /// outside them (see Models/Catalog/ProductArea.cs). No vendor selected
+  /// yet (or a brand-new vendor name not in the system) means there's
+  /// nothing valid to scope to, so the picker offers nothing until a real
+  /// vendor is chosen.
+  Future<void> _loadAreasForCurrentVendor() async {
+    final vendorId = _vendorId;
+    if (vendorId == null) {
+      if (!mounted) return;
+      setState(() {
+        _areas = [];
+        _loadingAreas = false;
+        _selectedAreaIds = [];
+      });
+      return;
+    }
+    setState(() => _loadingAreas = true);
+    try {
+      final detail = await _api.getVendorDetail(vendorId);
+      if (!mounted) return;
+      setState(() {
+        _areas = detail.areas;
+        _loadingAreas = false;
+        // Drop any previously-selected area that isn't valid for this
+        // vendor (relevant when the vendor was just changed, not on first
+        // load — an existing product's own saved areas are always a
+        // subset of its vendor's areas already).
+        final validIds = _areas.map((a) => a.id).toSet();
+        _selectedAreaIds = _selectedAreaIds.where(validIds.contains).toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _areas = [];
+        _loadingAreas = false;
+      });
     }
   }
 
@@ -406,6 +478,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           descriptionTe: _descTeCtrl.text.trim(),
           minQty: minQty,
           maxQty: maxQty,
+          areaIds: _selectedAreaIds,
         );
         // Image upload needs a real product id, which only exists after
         // create succeeds — upload the staged files now, before returning.
@@ -437,6 +510,7 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
           descriptionTe: _descTeCtrl.text.trim(),
           minQty: minQty,
           maxQty: maxQty,
+          areaIds: _selectedAreaIds,
         );
       }
       if (!mounted) return;
@@ -598,8 +672,12 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
                                     preferTelugu: _localeTabController.index == 1,
                                   );
                                   if (result == null) return;
-                                  setState(() => _vendorCtrl.text = result);
+                                  setState(() {
+                                    _vendorCtrl.text = result;
+                                    _vendorId = _resolveVendorId(result);
+                                  });
                                   state.didChange(result);
+                                  _loadAreasForCurrentVendor();
                                 },
                                 child: Container(
                                   height: 48,
@@ -820,6 +898,80 @@ class _AdminProductFormScreenState extends State<AdminProductFormScreen> with Si
               value: _active,
               onChanged: !_canWrite ? null : (v) => setState(() => _active = v),
             ),
+            const SizedBox(height: 14),
+            AdminFieldLabel(
+              label: 'Restrict to Areas (optional)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: (!_canWrite || _loadingAreas || _vendorId == null) ? null : () async {
+                  final result = await showMultiAreaPicker(
+                    context,
+                    areas: _areas,
+                    title: 'Restrict This Product to Areas',
+                    initialSelectedIds: _selectedAreaIds,
+                  );
+                  if (result == null) return;
+                  setState(() => _selectedAreaIds = result.map((a) => a.id).toList());
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kCardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _selectedAreaIds.isEmpty ? Icons.map_outlined : Icons.map_rounded,
+                        size: 18,
+                        color: _selectedAreaIds.isEmpty ? kEyebrow : kAdminPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _loadingAreas
+                            ? const Text('Loading areas…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
+                            : _vendorId == null
+                                ? const Text('Select a vendor first', style: TextStyle(fontSize: 13.5, color: kEyebrow))
+                                : Text(
+                                    _selectedAreaIds.isEmpty
+                                        ? "No override — follows the vendor's own areas"
+                                        : '${_selectedAreaIds.length} area${_selectedAreaIds.length == 1 ? '' : 's'} only',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: _selectedAreaIds.isEmpty ? FontWeight.w500 : FontWeight.w700,
+                                      color: _selectedAreaIds.isEmpty ? kEyebrow : kInk,
+                                    ),
+                                  ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 20, color: kEyebrow),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_selectedAreaIds.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedAreaIds.map((id) {
+                  final match = _areas.where((a) => a.id == id);
+                  final name = match.isEmpty ? 'Area #$id' : match.first.name;
+                  return Chip(
+                    label: Text(name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    backgroundColor: kAdminPrimarySoft,
+                    deleteIcon: _canWrite ? const Icon(Icons.close_rounded, size: 16) : null,
+                    onDeleted: !_canWrite
+                        ? null
+                        : () => setState(() => _selectedAreaIds.remove(id)),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide.none,
+                  );
+                }).toList(),
+              ),
+            ],
             if (isEdit) ...[
               const SizedBox(height: 20),
               Row(

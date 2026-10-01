@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../data/api/api_service.dart';
 import '../../../data/services/app_update_checker.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../widgets/force_update_screen.dart';
 import '../widgets/optional_update_dialog.dart';
+import 'area_selection_screen.dart';
 import 'login_screen.dart';
 import '../../home/screens/home_screen.dart';
 
@@ -77,7 +79,47 @@ class _SplashScreenState extends State<SplashScreen> {
       );
     }
 
+    // The Area picker itself now lives after the login/guest action (see
+    // LoginScreen._continueAsGuest and OtpScreen._signInWithCredential) so a
+    // not-yet-logged-in user reaches the familiar Login screen immediately
+    // instead of an area picker first. This is just a belt-and-braces
+    // fallback for an *existing* session whose stored Area went missing
+    // independently of its login state (e.g. app data partially cleared) —
+    // catches it before Home rather than leaving the area_required 400
+    // fallback in ApiService to do it reactively once the app is already on
+    // screen.
     if (!mounted) return;
+    if (isLoggedIn) {
+      var needsArea = await _needsAreaSelection();
+      if (needsArea) {
+        // Local cache is genuinely empty (the case this fallback exists
+        // for) — ask the admin's configured policy before assuming the
+        // picker should show. The session is already logged in, so the
+        // backend can resolve this as a known existing customer.
+        final gate = await ApiService().getAreaGate();
+        if (!gate.shouldShow) {
+          needsArea = false;
+          if (gate.areaId != null) await ApiService().setSelectedAreaId(gate.areaId!);
+        }
+      }
+      if (!mounted) return;
+      if (needsArea) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AreaSelectionScreen(
+              onDone: (ctx) => _routeToNextScreen(ctx, isLoggedIn),
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    _routeToNextScreen(context, isLoggedIn);
+  }
+
+  void _routeToNextScreen(BuildContext context, bool isLoggedIn) {
     if (isLoggedIn) {
       Navigator.pushReplacement(
         context,
@@ -89,6 +131,13 @@ class _SplashScreenState extends State<SplashScreen> {
         MaterialPageRoute(builder: (context) => const LoginScreen()),
       );
     }
+  }
+
+  /// True when this device has no delivery Area stored yet — see the
+  /// fallback usage above.
+  Future<bool> _needsAreaSelection() async {
+    final areaId = await ApiService().getSelectedAreaId();
+    return areaId == null;
   }
 
   @override

@@ -4,6 +4,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_product_form_screen.dart';
@@ -82,6 +83,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         filter: _filterValues[_filter],
         categoryId: _categoryId,
         vendorName: _vendorName,
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() {
@@ -131,13 +133,17 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   }
 
   Future<void> _pickVendor() async {
-    // Re-fetch scoped to the active category filter (if any) every time the
-    // picker opens, rather than reusing the unscoped list loaded at startup —
-    // so picking a category first narrows this to vendors that actually sell
-    // in it instead of showing every vendor in the catalog.
+    // Re-fetch scoped to the active category filter (if any) and the admin's
+    // currently selected area(s) every time the picker opens, rather than
+    // reusing the unscoped list loaded at startup — so this only ever offers
+    // vendors that actually sell in the picked category and serve the
+    // selected area(s), instead of every vendor system-wide.
     List<AdminVendorOption> vendors;
     try {
-      vendors = await _api.getVendorOptions(categoryId: _categoryId);
+      vendors = await _api.getVendorOptions(
+        categoryId: _categoryId,
+        areaIds: AdminAreaScope.selectedAreaIds,
+      );
     } catch (e) {
       if (!mounted) return;
       _snack(e.toString().replaceFirst('Exception: ', ''), color: kDanger);
@@ -302,7 +308,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                                 return false;
                               },
                               child: ListView.separated(
-                                padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                                // 100 alone assumes no system nav inset — on
+                                // gesture-nav devices that inset stacks on top
+                                // of the FAB's own height, leaving the last
+                                // card partly hidden behind it.
+                                padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                                 itemCount: _products.length + (_loadingMore ? 1 : 0),
                                 separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                                 itemBuilder: (ctx, i) {

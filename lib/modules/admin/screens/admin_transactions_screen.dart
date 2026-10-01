@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
-import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
+import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 
 class AdminTransactionsScreen extends StatefulWidget {
@@ -40,7 +41,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
     });
     try {
       final page = append ? _meta.currentPage + 1 : 1;
-      final result = await _api.getTransactions(page: page);
+      final result = await _api.getTransactions(page: page, areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _transactions = append ? [..._transactions, ...result.items] : result.items;
@@ -191,13 +192,13 @@ class _TransactionRow extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: (t.isCredit ? kSuccess : kDanger).withValues(alpha: 0.1),
+              color: kAdminPrimarySoft,
               borderRadius: BorderRadius.circular(12),
             ),
             alignment: Alignment.center,
-            child: Icon(
-              t.isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
-              color: t.isCredit ? kSuccess : kDanger,
+            child: const Icon(
+              Icons.receipt_long_rounded,
+              color: kAdminPrimary,
               size: 20,
             ),
           ),
@@ -210,7 +211,34 @@ class _TransactionRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text('${t.vendorName} · ${t.paymentMethod}', style: AdminText.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 6),
-                StatusPill(label: t.status, color: _statusColor, dense: true),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusPill(label: t.status, color: _statusColor, dense: true),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          t.areaName != null ? Icons.location_on_rounded : Icons.location_off_rounded,
+                          size: 12,
+                          color: t.areaName != null ? kAdminPrimary : kEyebrow,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          // No area = the ordering customer never completed
+                          // area selection at all.
+                          t.areaName ?? 'No area set',
+                          style: AdminText.caption.copyWith(
+                            color: t.areaName != null ? kAdminPrimary : kEyebrow,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -219,8 +247,8 @@ class _TransactionRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${t.isCredit ? '+' : '-'}${formatInr(t.amount)}',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: t.isCredit ? kSuccess : kDanger),
+                formatInr(t.amount),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: kInk),
               ),
               const SizedBox(height: 3),
               Text('${t.date.day}/${t.date.month}/${t.date.year}', style: AdminText.caption),

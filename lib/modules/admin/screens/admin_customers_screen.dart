@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 
 class AdminCustomersScreen extends StatefulWidget {
@@ -61,6 +62,7 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
         page: page,
         search: _search.isEmpty ? null : _search,
         status: _filterValues[_filter],
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() {
@@ -235,6 +237,29 @@ class _CustomerCard extends StatelessWidget {
                   style: AdminText.caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      c.areaName != null ? Icons.location_on_rounded : Icons.location_off_rounded,
+                      size: 12,
+                      color: c.areaName != null ? kAdminPrimary : kEyebrow,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      // No area = never completed area selection at all
+                      // (e.g. a pre-existing seed account) — this is why
+                      // such a customer never shows up under a Darsi/
+                      // Podili filter, only under "All".
+                      c.areaName ?? 'No area set',
+                      style: AdminText.caption.copyWith(
+                        color: c.areaName != null ? kAdminPrimary : kEyebrow,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Text(

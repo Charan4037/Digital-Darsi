@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 
 /// Admin CRUD for delivery/shipping tiers (Express, Normal, Free, or
@@ -47,7 +49,7 @@ class _AdminDeliveryTypesScreenState extends State<AdminDeliveryTypesScreen> {
       _accessDenied = false;
     });
     try {
-      final types = await _api.getDeliveryTypes();
+      final types = await _api.getDeliveryTypes(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _all = types;
@@ -144,7 +146,11 @@ class _AdminDeliveryTypesScreenState extends State<AdminDeliveryTypesScreen> {
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                              // 100 alone assumes no system nav inset — on
+                              // gesture-nav devices that inset stacks on top
+                              // of the FAB's own height, leaving the last
+                              // card partly hidden behind it.
+                              padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                               itemCount: _all.length,
                               separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
@@ -227,7 +233,7 @@ class _DeliveryTypeCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Global default · delivers in ~${deliveryType.deliveryHours}h',
+                      'Delivers in ~${deliveryType.deliveryHours}h',
                       style: AdminText.subtitle,
                     ),
                   ],
@@ -236,31 +242,40 @@ class _DeliveryTypeCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          InkWell(
-            borderRadius: BorderRadius.circular(999),
-            onTap: onCategoryPrices,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: kAdminPrimarySoft,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (deliveryType.areaName != null)
+                _DeliveryTypeTag(icon: Icons.location_on_rounded, label: deliveryType.areaName!),
+              InkWell(
                 borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
-                  const SizedBox(width: 4),
-                  Text(
-                    deliveryType.hasCategoryPrices
-                        ? '${deliveryType.categoryPrices.length} category price override${deliveryType.categoryPrices.length == 1 ? '' : 's'}'
-                        : 'No category overrides — tap to add',
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                onTap: onCategoryPrices,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: kAdminPrimarySoft,
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  const SizedBox(width: 2),
-                  const Icon(Icons.chevron_right_rounded, size: 13, color: kAdminPrimary),
-                ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.category_outlined, size: 11, color: kAdminPrimary),
+                      const SizedBox(width: 4),
+                      Text(
+                        deliveryType.hasCategoryPrices
+                            ? '${deliveryType.categoryPrices.length} category price override${deliveryType.categoryPrices.length == 1 ? '' : 's'}'
+                            : 'No category overrides — tap to add',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(Icons.chevron_right_rounded, size: 13, color: kAdminPrimary),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
           const SizedBox(height: 6),
           Row(
@@ -291,6 +306,36 @@ class _DeliveryTypeCard extends StatelessWidget {
   }
 }
 
+/// Small pill for a tier's area — same shape/styling as every other
+/// area chip in the admin app (see AdminVendorsScreen's `_AreaChip`).
+class _DeliveryTypeTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _DeliveryTypeTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AdminAddEditDeliveryTypeScreen extends StatefulWidget {
   final AdminDeliveryType? deliveryType;
   const _AdminAddEditDeliveryTypeScreen({this.deliveryType});
@@ -309,6 +354,10 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
   late TextEditingController _deliveryHoursCtrl;
   late TextEditingController _sortOrderCtrl;
   late bool _active;
+  int? _areaId;
+  String? _areaName;
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
   bool _saving = false;
   String? _saveError;
 
@@ -328,9 +377,16 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
     _deliveryHoursCtrl = TextEditingController(text: '${d?.deliveryHours ?? ''}');
     _sortOrderCtrl = TextEditingController(text: '${d?.sortOrder ?? 0}');
     _active = d?.active ?? true;
+    _areaId = d?.areaId;
+    _areaName = d?.areaName;
     _api.getMyPermissions().then((v) {
       if (mounted) setState(() => _canWrite = v['delivery_types']?.canWrite ?? false);
     }).catchError((_) {});
+    _api.getAreaOptions().then((areas) {
+      if (mounted) setState(() { _areas = areas; _loadingAreas = false; });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
+    });
   }
 
   @override
@@ -367,6 +423,7 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
           description: description.isEmpty ? null : description,
           price: price,
           deliveryHours: deliveryHours,
+          areaId: _areaId,
           sortOrder: sortOrder,
           active: _active,
         );
@@ -377,6 +434,7 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
           description: description.isEmpty ? null : description,
           price: price,
           deliveryHours: deliveryHours,
+          areaId: _areaId,
           sortOrder: sortOrder,
           active: _active,
         );
@@ -513,6 +571,28 @@ class _AdminAddEditDeliveryTypeScreenState extends State<_AdminAddEditDeliveryTy
             ),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(
+              label: 'Area (optional)',
+              child: AdminAreaField(
+                areas: _areas,
+                loadingAreas: _loadingAreas,
+                selectedId: _areaId,
+                selectedName: _areaName,
+                enabled: _canWrite,
+                emptyLabel: 'Offered in every area',
+                pickerTitle: 'Restrict Tier to Area',
+                onChanged: (area) => setState(() {
+                  _areaId = area?.id;
+                  _areaName = area?.name;
+                }),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Leave unset to offer this delivery option everywhere.',
+              style: TextStyle(fontSize: 11.5, color: kEyebrow),
+            ),
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(
               label: 'Sort Order',
               child: TextFormField(
                 controller: _sortOrderCtrl,
@@ -639,7 +719,7 @@ class _AdminDeliveryTypeCategoryPricesScreenState extends State<AdminDeliveryTyp
     if (groupId == null) return;
     List<AdminCategory> categories;
     try {
-      categories = await _api.getCategories();
+      categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
     } catch (e) {
       if (!mounted) return;
       _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -1062,7 +1142,7 @@ class _AdminAddEditCategoryPriceScreenState extends State<_AdminAddEditCategoryP
     _active = o?.active ?? true;
     _categoryId = o?.categoryId;
     _categoryName = o?.categoryName;
-    _api.getCategories().then((cats) {
+    _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds).then((cats) {
       if (mounted) setState(() { _categories = cats; _loadingCategories = false; });
     }).catchError((_) {
       if (mounted) setState(() => _loadingCategories = false);

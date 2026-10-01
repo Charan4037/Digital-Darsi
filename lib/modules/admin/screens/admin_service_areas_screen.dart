@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart';
 
 class AdminServiceAreasScreen extends StatefulWidget {
   const AdminServiceAreasScreen({super.key});
@@ -40,7 +42,7 @@ class _AdminServiceAreasScreenState extends State<AdminServiceAreasScreen> {
       _accessDenied = false;
     });
     try {
-      final areas = await _api.getServiceAreas();
+      final areas = await _api.getServiceAreas(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _all = areas;
@@ -129,7 +131,11 @@ class _AdminServiceAreasScreenState extends State<AdminServiceAreasScreen> {
                               ],
                             )
                           : ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                              // 100 alone assumes no system nav inset — on
+                              // gesture-nav devices that inset stacks on top
+                              // of the FAB's own height, leaving the last
+                              // card partly hidden behind it.
+                              padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                               itemCount: _all.length,
                               separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                               itemBuilder: (ctx, i) {
@@ -210,6 +216,16 @@ class _ServiceAreaCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
+                const SizedBox(height: 2),
+                Text(
+                  pincode.areaName != null ? 'Area: ${pincode.areaName}' : 'No area linked yet',
+                  style: AdminText.subtitle.copyWith(
+                    color: pincode.areaName != null ? kAdminPrimary : kEyebrow,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
@@ -258,6 +274,10 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
   late TextEditingController _districtCtrl;
   late TextEditingController _postalDivisionCtrl;
   late bool _active;
+  int? _areaId;
+  String? _areaName;
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
   bool _saving = false;
   String? _saveError;
 
@@ -274,9 +294,19 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
     _districtCtrl = TextEditingController(text: p?.district ?? '');
     _postalDivisionCtrl = TextEditingController(text: p?.postalDivision ?? '');
     _active = p?.active ?? true;
+    _areaId = p?.areaId;
+    _areaName = p?.areaName;
     _api.getMyPermissions().then((v) {
       if (mounted) setState(() => _canWrite = v['service_areas']?.canWrite ?? false);
     }).catchError((_) {});
+    _api.getAreaOptions().then((areas) {
+      if (mounted) setState(() {
+        _areas = areas;
+        _loadingAreas = false;
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
+    });
   }
 
   @override
@@ -309,6 +339,7 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
           district: district,
           postalDivision: postalDivision,
           active: _active,
+          areaId: _areaId,
         );
       } else {
         await _api.createServiceArea(
@@ -317,6 +348,7 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
           district: district,
           postalDivision: postalDivision,
           active: _active,
+          areaId: _areaId,
         );
       }
       if (!mounted) return;
@@ -420,6 +452,23 @@ class _AdminAddEditServiceAreaScreenState extends State<_AdminAddEditServiceArea
                 controller: _postalDivisionCtrl,
                 enabled: _canWrite,
                 decoration: adminInputDecoration('e.g. Markapur Division'),
+              ),
+            ),
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(
+              label: 'Area',
+              child: AdminAreaField(
+                areas: _areas,
+                loadingAreas: _loadingAreas,
+                selectedId: _areaId,
+                selectedName: _areaName,
+                enabled: _canWrite,
+                emptyLabel: 'No area linked (won\'t resolve area-scoped data)',
+                pickerTitle: 'Link Pincode to Area',
+                onChanged: (area) => setState(() {
+                  _areaId = area?.id;
+                  _areaName = area?.name;
+                }),
               ),
             ),
             const SizedBox(height: AdminSpace.md),

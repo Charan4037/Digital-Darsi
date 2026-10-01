@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 
 class AdminExtraChargesScreen extends StatefulWidget {
@@ -41,7 +43,7 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
       _accessDenied = false;
     });
     try {
-      final charges = await _api.getExtraCharges();
+      final charges = await _api.getExtraCharges(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _all = charges;
@@ -102,7 +104,7 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
     if (groupId == null) return;
     List<AdminCategory> categories;
     try {
-      categories = await _api.getCategories();
+      categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
     } catch (e) {
       if (!mounted) return;
       _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -191,7 +193,12 @@ class _AdminExtraChargesScreenState extends State<AdminExtraChargesScreen> {
                           : Builder(builder: (context) {
                               final groups = _groups;
                               return ListView.separated(
-                                padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                                // 100 alone assumes no system nav inset — on
+                                // gesture-nav devices that inset stacks on
+                                // top of the FAB's own height, leaving the
+                                // last card's bottom row (switch/edit/delete)
+                                // still hidden behind it.
+                                padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                                 itemCount: groups.length,
                                 separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                                 itemBuilder: (ctx, i) {
@@ -292,12 +299,14 @@ class _ExtraChargeCard extends StatelessWidget {
                       : 'Fixed amount',
                   style: AdminText.subtitle,
                 ),
-                if (charge.isCategoryScoped || charge.hasCartValueRange) ...[
+                if (charge.areaName != null || charge.isCategoryScoped || charge.hasCartValueRange) ...[
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
+                      if (charge.areaName != null)
+                        _ChargeTag(icon: Icons.location_on_rounded, label: charge.areaName!),
                       if (charge.isCategoryScoped)
                         _ChargeTag(icon: Icons.category_outlined, label: charge.categoryName ?? 'Category #${charge.categoryId}'),
                       if (charge.hasCartValueRange)
@@ -439,14 +448,21 @@ class _GroupedExtraChargeCardState extends State<_GroupedExtraChargeCard> {
                         ],
                       ),
                       const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (_first.areaName != null)
+                            _ChargeTag(icon: Icons.location_on_rounded, label: _first.areaName!),
+                          _ChargeTag(icon: Icons.category_outlined, label: '${widget.charges.length} categories'),
+                          if (_first.hasCartValueRange)
+                            _ChargeTag(icon: Icons.price_change_outlined, label: _first.cartValueRangeLabel!),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
                       Row(
                         children: [
-                          _ChargeTag(icon: Icons.category_outlined, label: '${widget.charges.length} categories'),
-                          if (_first.hasCartValueRange) ...[
-                            const SizedBox(width: 6),
-                            _ChargeTag(icon: Icons.price_change_outlined, label: _first.cartValueRangeLabel!),
-                          ],
-                          const SizedBox(width: 6),
                           Text(
                             '$activeCount active',
                             style: const TextStyle(fontSize: 11, color: kEyebrow),
@@ -547,6 +563,10 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
   List<CategoryPickResult> _selectedCategories = [];
   List<AdminCategory> _categories = [];
   bool _loadingCategories = true;
+  int? _areaId;
+  String? _areaName;
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
   bool _saving = false;
   String? _saveError;
 
@@ -568,13 +588,20 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
     _active = c?.active ?? true;
     _categoryId = c?.categoryId;
     _categoryName = c?.categoryName;
+    _areaId = c?.areaId;
+    _areaName = c?.areaName;
     _api.getMyPermissions().then((v) {
       if (mounted) setState(() => _canWrite = v['extra_charges']?.canWrite ?? false);
     }).catchError((_) {});
-    _api.getCategories().then((cats) {
+    _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds).then((cats) {
       if (mounted) setState(() { _categories = cats; _loadingCategories = false; });
     }).catchError((_) {
       if (mounted) setState(() => _loadingCategories = false);
+    });
+    _api.getAreaOptions().then((areas) {
+      if (mounted) setState(() { _areas = areas; _loadingAreas = false; });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
     });
   }
 
@@ -611,6 +638,7 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryId: _categoryId,
+          areaId: _areaId,
           minCartValue: minCartValue,
           maxCartValue: maxCartValue,
           sortOrder: sortOrder,
@@ -622,6 +650,7 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryIds: _selectedCategories.map((c) => c.id!).toList(),
+          areaId: _areaId,
           minCartValue: minCartValue,
           maxCartValue: maxCartValue,
           sortOrder: sortOrder,
@@ -633,6 +662,7 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
           chargeType: _chargeType,
           amount: amount,
           categoryId: _categoryId,
+          areaId: _areaId,
           minCartValue: minCartValue,
           maxCartValue: maxCartValue,
           sortOrder: sortOrder,
@@ -893,6 +923,28 @@ class _AdminAddEditExtraChargeScreenState extends State<_AdminAddEditExtraCharge
                       : 'Creates one independent charge for each selected category — you can edit or remove them individually afterwards.')
                   : 'Leave unset to apply this charge to every cart.',
               style: const TextStyle(fontSize: 11.5, color: kEyebrow),
+            ),
+            const SizedBox(height: AdminSpace.md),
+            AdminFieldLabel(
+              label: 'Area (optional)',
+              child: AdminAreaField(
+                areas: _areas,
+                loadingAreas: _loadingAreas,
+                selectedId: _areaId,
+                selectedName: _areaName,
+                enabled: _canWrite,
+                emptyLabel: 'All areas',
+                pickerTitle: 'Scope Charge to Area',
+                onChanged: (area) => setState(() {
+                  _areaId = area?.id;
+                  _areaName = area?.name;
+                }),
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Leave unset to apply this charge in every area.',
+              style: TextStyle(fontSize: 11.5, color: kEyebrow),
             ),
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(

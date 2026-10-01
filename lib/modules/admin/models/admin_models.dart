@@ -77,9 +77,16 @@ enum AdminOrderStatus {
 
 double _numToDouble(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
 int _numToInt(dynamic v) => (v as num?)?.toInt() ?? 0;
+// .toLocal() matters here, not just correctness of the parse: the backend
+// now correctly marks every timestamp as UTC (see
+// Infrastructure/UtcDateTimeJsonConverters.cs on the API side), so
+// DateTime.tryParse alone returns a UTC-kind DateTime — reading its
+// .hour/.day directly (as every _fmt* helper in this module does) would
+// still show the raw UTC clock time instead of the device's local time.
 DateTime _parseDate(dynamic v) =>
-    DateTime.tryParse(v as String? ?? '') ??
-    DateTime.fromMillisecondsSinceEpoch(0);
+    (DateTime.tryParse(v as String? ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0))
+        .toLocal();
 
 /// Pagination envelope every list endpoint returns as `meta`.
 class AdminPageMeta {
@@ -273,6 +280,10 @@ class AdminVendor {
   // backend). 0 = no explicit priority.
   int sortOrder;
   final DateTime joinedAt;
+  // Which Area(s) this vendor serves (backend vendor_areas) — drives which
+  // customers see this vendor's products/categories/banners. Empty = not
+  // visible in any area yet.
+  List<AdminAreaOption> areas;
 
   AdminVendor({
     required this.id,
@@ -289,6 +300,7 @@ class AdminVendor {
     required this.active,
     this.sortOrder = 0,
     required this.joinedAt,
+    this.areas = const [],
   });
 
   factory AdminVendor.fromJson(Map<String, dynamic> json) => AdminVendor(
@@ -306,6 +318,9 @@ class AdminVendor {
     active: json['active'] as bool? ?? false,
     sortOrder: _numToInt(json['sortOrder']),
     joinedAt: _parseDate(json['joinedAt']),
+    areas: (json['areas'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 
@@ -450,6 +465,10 @@ class AdminVendorDetail {
   final AdminVendorStats stats;
   final List<AdminRecentProduct> recentProducts;
   final List<AdminRecentOrder> recentOrders;
+  // The areas this vendor actually serves — used to scope any
+  // narrower-than-vendor area picker (e.g. a product's own "Restrict to
+  // Areas" field) to only areas that make sense for this vendor.
+  final List<AdminAreaOption> areas;
 
   AdminVendorDetail({
     required this.id,
@@ -465,6 +484,7 @@ class AdminVendorDetail {
     required this.stats,
     required this.recentProducts,
     required this.recentOrders,
+    this.areas = const [],
   });
 
   factory AdminVendorDetail.fromJson(Map<String, dynamic> json) =>
@@ -487,6 +507,9 @@ class AdminVendorDetail {
             .toList(),
         recentOrders: (json['recentOrders'] as List<dynamic>? ?? const [])
             .map((e) => AdminRecentOrder.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        areas: (json['areas'] as List<dynamic>? ?? const [])
+            .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }
@@ -526,6 +549,10 @@ class AdminProduct {
   // used to render section headers on the vendor products screen.
   final int? mainCategoryId;
   final String? mainCategoryName;
+  // Optional narrowing below the vendor's own areas (see
+  // Models/Catalog/ProductArea.cs on the backend). Empty means no
+  // override — this product follows the vendor's own areas everywhere.
+  List<AdminAreaOption> areas;
 
   AdminProduct({
     required this.id,
@@ -554,6 +581,7 @@ class AdminProduct {
     this.vendorSortOrder = 0,
     this.mainCategoryId,
     this.mainCategoryName,
+    this.areas = const [],
   });
 
   double get effectivePrice => specialPrice ?? price;
@@ -595,6 +623,9 @@ class AdminProduct {
         ? null
         : _numToInt(json['mainCategoryId']),
     mainCategoryName: json['mainCategoryName'] as String?,
+    areas: (json['areas'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 
@@ -786,6 +817,13 @@ class AdminOrder {
 
   final String deliveryAddress;
 
+  // The ordering customer's own Area (orders have no AreaId of their own) —
+  // null means that customer never completed area selection, which is also
+  // why such an order never shows up under an area-specific admin filter,
+  // only under "All".
+  final int? areaId;
+  final String? areaName;
+
   /// Only populated on the detail response, not the list one.
   final double subTotal;
   final double taxAmount;
@@ -811,6 +849,8 @@ class AdminOrder {
     this.deliveredAt,
     this.refundWindowDays,
     required this.deliveryAddress,
+    this.areaId,
+    this.areaName,
     this.subTotal = 0,
     this.taxAmount = 0,
     this.shippingAmount = 0,
@@ -843,6 +883,8 @@ class AdminOrder {
     paymentMethod: json['paymentMethod'] as String? ?? '',
     isCod: json['isCod'] as bool? ?? false,
     deliveryAddress: json['deliveryAddress'] as String? ?? '',
+    areaId: json['areaId'] as int?,
+    areaName: json['areaName'] as String?,
     items: const [],
   );
 
@@ -959,6 +1001,11 @@ class AdminRefund {
   final String? orderStatus;
   final String? customerName;
   final String? customerEmail;
+  // The ordering customer's own Area (refunds are order-derived, no AreaId
+  // of their own) — null means that customer never completed area
+  // selection.
+  final int? areaId;
+  final String? areaName;
   final List<AdminRefundItem> items;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -975,6 +1022,8 @@ class AdminRefund {
     this.orderStatus,
     this.customerName,
     this.customerEmail,
+    this.areaId,
+    this.areaName,
     required this.items,
     required this.createdAt,
     required this.updatedAt,
@@ -998,6 +1047,8 @@ class AdminRefund {
     orderStatus: json['order_status'] as String?,
     customerName: json['customer_name'] as String?,
     customerEmail: json['customer_email'] as String?,
+    areaId: json['area_id'] as int?,
+    areaName: json['area_name'] as String?,
     items: (json['items'] as List<dynamic>? ?? const [])
         .map((e) => AdminRefundItem.fromJson(e as Map<String, dynamic>))
         .toList(),
@@ -1020,6 +1071,12 @@ class AdminCustomer {
   // never registered one (e.g. web-only, or never granted push permission).
   final String? appVersion;
   final String? platform;
+  // The delivery Area this customer picked (or was silently defaulted
+  // into) — null means they never completed area selection at all (e.g. a
+  // pre-existing seed account), which is also why they never show up under
+  // an area-specific filter, only under "All".
+  final int? areaId;
+  final String? areaName;
 
   AdminCustomer({
     required this.id,
@@ -1033,6 +1090,8 @@ class AdminCustomer {
     required this.active,
     this.appVersion,
     this.platform,
+    this.areaId,
+    this.areaName,
   });
 
   factory AdminCustomer.fromJson(Map<String, dynamic> json) => AdminCustomer(
@@ -1047,6 +1106,8 @@ class AdminCustomer {
     active: json['active'] as bool? ?? false,
     appVersion: json['appVersion'] as String?,
     platform: json['platform'] as String?,
+    areaId: json['areaId'] as int?,
+    areaName: json['areaName'] as String?,
   );
 }
 
@@ -1105,6 +1166,11 @@ class AdminTransaction {
   final bool isCredit;
   final String status;
   final String paymentMethod;
+  // The ordering customer's own Area (transactions are order-derived, no
+  // AreaId of their own) — null means that customer never completed area
+  // selection.
+  final int? areaId;
+  final String? areaName;
 
   AdminTransaction({
     required this.id,
@@ -1115,6 +1181,8 @@ class AdminTransaction {
     required this.isCredit,
     required this.status,
     required this.paymentMethod,
+    this.areaId,
+    this.areaName,
   });
 
   factory AdminTransaction.fromJson(Map<String, dynamic> json) =>
@@ -1127,6 +1195,8 @@ class AdminTransaction {
         isCredit: json['isCredit'] as bool? ?? false,
         status: json['status'] as String? ?? '',
         paymentMethod: json['paymentMethod'] as String? ?? '',
+        areaId: json['areaId'] as int?,
+        areaName: json['areaName'] as String?,
       );
 }
 
@@ -1281,6 +1351,10 @@ class AdminBanner {
   int? vendorId;
   String? vendorName;
   int sortOrder;
+  // Explicit area scoping — only meaningful when vendorId is null (a
+  // vendor-linked banner's real scoping is derived from that vendor's own
+  // areas instead). Empty + vendorId null = visible everywhere.
+  List<AdminAreaOption> areas;
 
   AdminBanner({
     required this.id,
@@ -1297,6 +1371,7 @@ class AdminBanner {
     this.vendorId,
     this.vendorName,
     required this.sortOrder,
+    this.areas = const [],
   });
 
   factory AdminBanner.fromJson(Map<String, dynamic> json) => AdminBanner(
@@ -1316,6 +1391,9 @@ class AdminBanner {
     vendorId: json['vendorId'] == null ? null : _numToInt(json['vendorId']),
     vendorName: json['vendorName'] as String?,
     sortOrder: _numToInt(json['sortOrder']),
+    areas: (json['areas'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 
@@ -1338,6 +1416,8 @@ class AdminRoadblock {
   String? vendorName;
   int sortOrder;
   bool isActive;
+  // Same semantics as AdminBanner.areas — see its remarks.
+  List<AdminAreaOption> areas;
 
   AdminRoadblock({
     required this.id,
@@ -1352,6 +1432,7 @@ class AdminRoadblock {
     this.vendorName,
     required this.sortOrder,
     this.isActive = true,
+    this.areas = const [],
   });
 
   factory AdminRoadblock.fromJson(Map<String, dynamic> json) => AdminRoadblock(
@@ -1369,6 +1450,9 @@ class AdminRoadblock {
     vendorName: json['vendorName'] as String?,
     sortOrder: _numToInt(json['sortOrder']),
     isActive: json['isActive'] as bool? ?? true,
+    areas: (json['areas'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 
@@ -1389,6 +1473,12 @@ class AdminServiceablePincode {
   String? district;
   String? postalDivision;
   bool active;
+  // Which Area (see AdminArea) this pincode belongs to — drives which
+  // customers see which vendors (see ServiceAreaService.ResolveAreaAsync on
+  // the backend). Null = serviceable (orders/addresses still allowed) but
+  // not yet linked to an Area, so it won't resolve any area-scoped data.
+  int? areaId;
+  String? areaName;
 
   AdminServiceablePincode({
     required this.id,
@@ -1397,6 +1487,8 @@ class AdminServiceablePincode {
     this.district,
     this.postalDivision,
     required this.active,
+    this.areaId,
+    this.areaName,
   });
 
   factory AdminServiceablePincode.fromJson(Map<String, dynamic> json) =>
@@ -1407,6 +1499,102 @@ class AdminServiceablePincode {
         district: json['district'] as String?,
         postalDivision: json['postalDivision'] as String?,
         active: json['isActive'] as bool? ?? true,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
+      );
+}
+
+/// A delivery Area (backend `Area` via `/api/v1/admin/areas`) — the
+/// top-level zone concept a vendor is assigned to (see AdminVendor.areas /
+/// vendor_areas) and a customer picks at signup (see the customer-facing
+/// AreaSelectionScreen). Distinct from [AdminServiceablePincode], which is
+/// the older pincode allowlist — pincodes now optionally link to an Area
+/// (see [AdminServiceablePincode.areaId]), but the two are separate
+/// concepts and separate admin screens.
+class AdminArea {
+  final int id;
+  String name;
+  String? nameTe;
+  bool active;
+  int sortOrder;
+  final int vendorCount;
+  final int pincodeCount;
+
+  AdminArea({
+    required this.id,
+    required this.name,
+    this.nameTe,
+    required this.active,
+    this.sortOrder = 0,
+    this.vendorCount = 0,
+    this.pincodeCount = 0,
+  });
+
+  factory AdminArea.fromJson(Map<String, dynamic> json) => AdminArea(
+    id: _numToInt(json['id']),
+    name: json['name'] as String? ?? '',
+    nameTe: json['nameTe'] as String?,
+    active: json['active'] as bool? ?? true,
+    sortOrder: _numToInt(json['sortOrder']),
+    vendorCount: _numToInt(json['vendorCount']),
+    pincodeCount: _numToInt(json['pincodeCount']),
+  );
+}
+
+/// Lean Area entry for pickers (vendor form, service-area pincode form,
+/// extra charges/delivery types/preorder/banners/roadblock) — see
+/// AdminAreasController.Lookup on the backend.
+class AdminAreaOption {
+  final int id;
+  final String name;
+  final String? nameTe;
+  final bool active;
+
+  const AdminAreaOption({
+    required this.id,
+    required this.name,
+    this.nameTe,
+    required this.active,
+  });
+
+  factory AdminAreaOption.fromJson(Map<String, dynamic> json) =>
+      AdminAreaOption(
+        id: _numToInt(json['id']),
+        name: json['name'] as String? ?? '',
+        nameTe: json['nameTe'] as String?,
+        active: json['active'] as bool? ?? true,
+      );
+}
+
+/// Admin-configurable policy for the customer-facing Area Selection screen
+/// — backend `AreaSelectionSettingsService` via
+/// `/api/v1/admin/settings/area-selection`. See
+/// `Controllers/AreasController.cs`'s `Gate` endpoint on the API side for
+/// how the app actually reads this.
+class AdminAreaSelectionSettings {
+  bool enabled;
+  int? defaultAreaId;
+  String? defaultAreaName;
+  bool showToNewUsers;
+  bool showToExistingUsers;
+
+  AdminAreaSelectionSettings({
+    required this.enabled,
+    this.defaultAreaId,
+    this.defaultAreaName,
+    required this.showToNewUsers,
+    required this.showToExistingUsers,
+  });
+
+  factory AdminAreaSelectionSettings.fromJson(Map<String, dynamic> json) =>
+      AdminAreaSelectionSettings(
+        enabled: json['enabled'] as bool? ?? true,
+        defaultAreaId: json['defaultAreaId'] == null
+            ? null
+            : _numToInt(json['defaultAreaId']),
+        defaultAreaName: json['defaultAreaName'] as String?,
+        showToNewUsers: json['showToNewUsers'] as bool? ?? true,
+        showToExistingUsers: json['showToExistingUsers'] as bool? ?? false,
       );
 }
 
@@ -1426,6 +1614,11 @@ class AdminExtraCharge {
   /// cart contains a product from this category or one of its subcategories.
   int? categoryId;
   String? categoryName;
+
+  /// Null = applies in every area. Set = only applies for customers
+  /// resolved to this Area.
+  int? areaId;
+  String? areaName;
 
   /// Null for a normal single add. Shared by every row created together via
   /// the "scope to several categories at once" bulk-add — purely a display
@@ -1452,6 +1645,8 @@ class AdminExtraCharge {
     required this.active,
     this.categoryId,
     this.categoryName,
+    this.areaId,
+    this.areaName,
     this.groupId,
     this.minCartValue,
     this.maxCartValue,
@@ -1488,6 +1683,8 @@ class AdminExtraCharge {
             ? null
             : _numToInt(json['categoryId']),
         categoryName: json['categoryName'] as String?,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
         groupId: json['groupId'] as String?,
         minCartValue: json['minCartValue'] == null
             ? null
@@ -1495,6 +1692,128 @@ class AdminExtraCharge {
         maxCartValue: json['maxCartValue'] == null
             ? null
             : _numToDouble(json['maxCartValue']),
+      );
+}
+
+/// A minimum cart order value scoped to one Area — backend
+/// `MinimumOrderRule` via `/api/v1/admin/settings/min-order/rules`. Replaces
+/// the old single global `sales.checkout.minimum_order_value` core_config
+/// value (still readable/writable for the default area via the legacy
+/// `getMinimumOrderValue`/`setMinimumOrderValue` endpoints, kept for
+/// backward compatibility).
+class AdminMinOrderRule {
+  final int id;
+  double minimumOrderValue;
+  bool active;
+
+  /// Null = applies in every area that has no more specific rule of its
+  /// own. Set = only applies for customers resolved to this Area.
+  int? areaId;
+  String? areaName;
+
+  /// "regular" (default) or "preorder" — an area can have one of each, so
+  /// preorder checkout can enforce a different minimum than regular
+  /// checkout. See MinimumOrderRule.ScopeType on the backend.
+  String scopeType;
+
+  AdminMinOrderRule({
+    required this.id,
+    required this.minimumOrderValue,
+    required this.active,
+    this.areaId,
+    this.areaName,
+    this.scopeType = 'regular',
+  });
+
+  bool get isPreorder => scopeType == 'preorder';
+
+  factory AdminMinOrderRule.fromJson(Map<String, dynamic> json) =>
+      AdminMinOrderRule(
+        id: _numToInt(json['id']),
+        minimumOrderValue: _numToDouble(json['minimumOrderValue']),
+        active: json['isActive'] as bool? ?? true,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
+        scopeType: json['scopeType'] as String? ?? 'regular',
+      );
+}
+
+/// How many days after delivery a refund can still be requested, scoped to
+/// one Area — backend `RefundWindowRule` via
+/// `/api/v1/admin/settings/refund-window/rules`. Replaces the old single
+/// global value (still readable/writable for the default area via the
+/// legacy `getRefundWindowDays`/`setRefundWindowDays` endpoints, kept for
+/// backward compatibility).
+class AdminRefundWindowRule {
+  final int id;
+  int windowDays;
+  bool active;
+
+  /// Null = applies in every area that has no more specific rule of its
+  /// own. Set = only applies for orders whose customer resolved to this Area.
+  int? areaId;
+  String? areaName;
+
+  AdminRefundWindowRule({
+    required this.id,
+    required this.windowDays,
+    required this.active,
+    this.areaId,
+    this.areaName,
+  });
+
+  factory AdminRefundWindowRule.fromJson(Map<String, dynamic> json) =>
+      AdminRefundWindowRule(
+        id: _numToInt(json['id']),
+        windowDays: _numToInt(json['windowDays']),
+        active: json['isActive'] as bool? ?? true,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
+      );
+}
+
+/// Which payment methods (COD / online) are offered at checkout, scoped to
+/// one Area — backend `PaymentMethodRule` via
+/// `/api/v1/admin/settings/payment/methods/rules`. Replaces the old single
+/// global toggle (still readable/writable for the default area via the
+/// legacy `getPaymentMethodSettings`/`setPaymentMethodSettings` endpoints,
+/// kept for backward compatibility). Razorpay credentials stay global — see
+/// AdminApiService.getRazorpayKeyStatus/setRazorpayKeys, unaffected by area.
+class AdminPaymentMethodRule {
+  final int id;
+  bool codEnabled;
+  bool onlineEnabled;
+  bool active;
+
+  /// Whether online payment is actually usable for this rule right now —
+  /// true only when both [onlineEnabled] AND the global Razorpay
+  /// credentials are configured.
+  final bool onlineUsable;
+
+  /// Null = applies in every area that has no more specific rule of its
+  /// own. Set = only applies for customers resolved to this Area.
+  int? areaId;
+  String? areaName;
+
+  AdminPaymentMethodRule({
+    required this.id,
+    required this.codEnabled,
+    required this.onlineEnabled,
+    required this.active,
+    this.onlineUsable = false,
+    this.areaId,
+    this.areaName,
+  });
+
+  factory AdminPaymentMethodRule.fromJson(Map<String, dynamic> json) =>
+      AdminPaymentMethodRule(
+        id: _numToInt(json['id']),
+        codEnabled: json['codEnabled'] as bool? ?? true,
+        onlineEnabled: json['onlineEnabled'] as bool? ?? false,
+        onlineUsable: json['onlineUsable'] as bool? ?? false,
+        active: json['isActive'] as bool? ?? true,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
       );
 }
 
@@ -1552,6 +1871,11 @@ class AdminDeliveryType {
   int deliveryHours;
   int sortOrder;
   bool active;
+  // Null = this tier is offered in every area. Set = only offered for
+  // customers resolved to this Area (e.g. "Express" not available
+  // everywhere).
+  int? areaId;
+  String? areaName;
   List<AdminDeliveryTypeCategoryPrice> categoryPrices;
 
   AdminDeliveryType({
@@ -1563,6 +1887,8 @@ class AdminDeliveryType {
     required this.deliveryHours,
     required this.sortOrder,
     required this.active,
+    this.areaId,
+    this.areaName,
     this.categoryPrices = const [],
   });
 
@@ -1578,6 +1904,8 @@ class AdminDeliveryType {
         deliveryHours: _numToInt(json['deliveryHours']),
         sortOrder: _numToInt(json['sortOrder']),
         active: json['isActive'] as bool? ?? true,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
         categoryPrices: (json['categoryPrices'] as List<dynamic>? ?? const [])
             .map(
               (e) => AdminDeliveryTypeCategoryPrice.fromJson(
@@ -1673,6 +2001,12 @@ class AdminPreorderRule {
   String? categoryName;
   String? pincode;
   String? town;
+  // Preferred alternative to pincode for "location" scope going forward —
+  // set means it's what actually matches at resolve time (see
+  // PreorderService.ResolveAsync on the backend); pincode is the legacy
+  // fallback for rules created before Areas existed.
+  int? areaId;
+  String? areaName;
   bool active;
   int? windowDays;
   int? minLeadHours;
@@ -1703,6 +2037,8 @@ class AdminPreorderRule {
     this.categoryName,
     this.pincode,
     this.town,
+    this.areaId,
+    this.areaName,
     required this.active,
     this.windowDays,
     this.minLeadHours,
@@ -1725,6 +2061,7 @@ class AdminPreorderRule {
       case 'category':
         return categoryName ?? 'Category #$categoryId';
       case 'location':
+        if (areaId != null) return areaName ?? 'Area #$areaId';
         return town != null ? '$town ($pincode)' : (pincode ?? '');
       default:
         return 'Entire catalog';
@@ -1747,6 +2084,8 @@ class AdminPreorderRule {
         categoryName: json['categoryName'] as String?,
         pincode: json['pincode'] as String?,
         town: json['town'] as String?,
+        areaId: json['areaId'] == null ? null : _numToInt(json['areaId']),
+        areaName: json['areaName'] as String?,
         active: json['isActive'] as bool? ?? true,
         windowDays: json['windowDays'] == null
             ? null
@@ -1796,6 +2135,10 @@ class AdminCategory {
   // sorts first. Mutable so the reorder screen can swap values in place
   // (same convention as AdminBanner.sortOrder).
   int position;
+  // Area override, if any (empty = visible everywhere) — mutable so editing
+  // it in place updates the list row without a full reload, same convention
+  // as `active`/`position`.
+  List<AdminAreaOption> areas;
 
   AdminCategory({
     required this.id,
@@ -1812,6 +2155,7 @@ class AdminCategory {
     this.nameTe,
     this.descriptionTe,
     this.position = 0,
+    this.areas = const [],
   });
 
   AdminCategory copyWith({bool? active}) => AdminCategory(
@@ -1829,6 +2173,7 @@ class AdminCategory {
     nameTe: nameTe,
     descriptionTe: descriptionTe,
     position: position,
+    areas: areas,
   );
 
   factory AdminCategory.fromJson(Map<String, dynamic> json) => AdminCategory(
@@ -1846,6 +2191,9 @@ class AdminCategory {
     nameTe: json['nameTe'] as String?,
     descriptionTe: json['descriptionTe'] as String?,
     position: _numToInt(json['position']),
+    areas: (json['areas'] as List<dynamic>? ?? const [])
+        .map((e) => AdminAreaOption.fromJson(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 
@@ -1861,6 +2209,10 @@ class AdminRole {
   final bool isSystem;
   final bool isActive;
   final int adminUserCount;
+  // Null = global role (Super Admin, Admin, Data Evaluator). Any other role
+  // is tenant-locked to exactly this Area.
+  final int? areaId;
+  final String? areaName;
 
   const AdminRole({
     required this.id,
@@ -1870,6 +2222,8 @@ class AdminRole {
     required this.isSystem,
     required this.isActive,
     required this.adminUserCount,
+    this.areaId,
+    this.areaName,
   });
 
   factory AdminRole.fromJson(Map<String, dynamic> json) => AdminRole(
@@ -1880,6 +2234,8 @@ class AdminRole {
     isSystem: json['isSystem'] as bool? ?? false,
     isActive: json['isActive'] as bool? ?? true,
     adminUserCount: _numToInt(json['adminUserCount']),
+    areaId: json['areaId'] as int?,
+    areaName: json['areaName'] as String?,
   );
 }
 
@@ -1946,6 +2302,8 @@ class AdminRoleDetail {
   final String? description;
   final bool isSystem;
   final bool isActive;
+  final int? areaId;
+  final String? areaName;
   final List<AdminPermissionGrant> permissions;
 
   const AdminRoleDetail({
@@ -1955,6 +2313,8 @@ class AdminRoleDetail {
     this.description,
     required this.isSystem,
     required this.isActive,
+    this.areaId,
+    this.areaName,
     required this.permissions,
   });
 
@@ -1966,6 +2326,8 @@ class AdminRoleDetail {
         description: json['description'] as String?,
         isSystem: json['isSystem'] as bool? ?? false,
         isActive: json['isActive'] as bool? ?? true,
+        areaId: json['areaId'] as int?,
+        areaName: json['areaName'] as String?,
         permissions: (json['permissions'] as List<dynamic>? ?? const [])
             .map(
               (e) => AdminPermissionGrant.fromJson(e as Map<String, dynamic>),
@@ -1985,6 +2347,9 @@ class AdminUser {
   int roleId;
   String roleName;
   String roleSlug;
+  // The role's Area (null = global role).
+  int? areaId;
+  String? areaName;
 
   AdminUser({
     required this.customerId,
@@ -1994,6 +2359,8 @@ class AdminUser {
     required this.roleId,
     required this.roleName,
     required this.roleSlug,
+    this.areaId,
+    this.areaName,
   });
 
   factory AdminUser.fromJson(Map<String, dynamic> json) => AdminUser(
@@ -2004,5 +2371,7 @@ class AdminUser {
     roleId: _numToInt(json['roleId']),
     roleName: json['roleName'] as String? ?? '',
     roleSlug: json['roleSlug'] as String? ?? '',
+    areaId: json['areaId'] as int?,
+    areaName: json['areaName'] as String?,
   );
 }

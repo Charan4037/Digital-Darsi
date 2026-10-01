@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kInk, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_role_form_screen.dart';
 import 'admin_admin_users_screen.dart';
@@ -40,7 +41,7 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
       _accessDenied = false;
     });
     try {
-      final roles = await _api.getRoles();
+      final roles = await _api.getRoles(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _roles = roles;
@@ -133,7 +134,11 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
                           ],
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                          // 100 alone assumes no system nav inset — on
+                          // gesture-nav devices that inset stacks on top of
+                          // the FAB's own height, leaving the last card
+                          // partly hidden behind it.
+                          padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                           itemCount: _roles.length,
                           separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.md),
                           itemBuilder: (ctx, i) => _buildRoleRow(_roles[i]),
@@ -204,6 +209,11 @@ class _AdminRolesScreenState extends State<AdminRolesScreen> {
           Row(
             children: [
               _CountChip(icon: Icons.people_alt_outlined, label: '${role.adminUserCount} user${role.adminUserCount == 1 ? '' : 's'}'),
+              const SizedBox(width: 8),
+              _CountChip(
+                icon: role.areaName != null ? Icons.location_on_rounded : Icons.public_rounded,
+                label: role.areaName ?? 'Global',
+              ),
               const Spacer(),
               if (!role.isSystem && _canWrite)
                 AdminIconAction(icon: Icons.delete_outline_rounded, color: kDanger.withValues(alpha: 0.75), onTap: () => _deleteRole(role)),

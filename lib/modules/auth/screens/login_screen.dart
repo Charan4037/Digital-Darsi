@@ -3,12 +3,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../data/api/api_service.dart';
 import '../../../data/services/policy_config_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../home/screens/home_screen.dart';
 import '../../legal/screens/policy_webview_screen.dart';
+import 'area_selection_screen.dart';
 import 'otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -140,8 +142,43 @@ class _LoginScreenState extends State<LoginScreen> {
     await prefs.setBool('is_guest', true);
     await prefs.setString('user_name', 'Guest User');
 
+    // Delivery-area picker shows right after this guest action — see the
+    // matching OtpScreen._signInWithCredential gate for the phone-login
+    // path. Local cache is checked first as a fast path (no network round
+    // trip when a device already has an area); only when it's empty does
+    // the admin's configured policy (ApiService.getAreaGate) decide whether
+    // to actually show the picker or silently apply a default instead.
+    final api = ApiService();
+    var hasArea = await api.getSelectedAreaId() != null;
+    int? skipToAreaId;
+    if (!hasArea) {
+      final gate = await api.getAreaGate();
+      if (!gate.shouldShow) {
+        hasArea = true;
+        skipToAreaId = gate.areaId;
+      }
+    }
+
     if (!mounted) return;
     setState(() => _isGuestLoading = false);
+
+    if (!hasArea) {
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => AreaSelectionScreen(
+            onDone: (ctx) => Navigator.of(ctx, rootNavigator: true)
+                .pushAndRemoveUntil(
+              MaterialPageRoute(builder: (_) => const HomeScreen()),
+              (route) => false,
+            ),
+          ),
+        ),
+        (route) => false,
+      );
+      return;
+    }
+
+    if (skipToAreaId != null) await api.setSelectedAreaId(skipToAreaId);
 
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const HomeScreen()),

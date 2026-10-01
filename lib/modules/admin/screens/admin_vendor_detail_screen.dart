@@ -6,6 +6,7 @@ import '../../home/screens/home_screen.dart' show kPageBg, kInk, kEyebrow;
 import '../models/admin_models.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_categories_screen.dart' show CategoryThumb, groupByParent, showCategoryPicker;
+import '../widgets/area_picker.dart' show showMultiAreaPicker;
 import '../widgets/html_editable_field.dart' show stripHtmlPreview;
 import 'admin_order_detail_screen.dart';
 import 'admin_product_form_screen.dart';
@@ -42,8 +43,11 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
   // server-side: vendor status + per-product status toggle here go through
   // /admin/vendors/... ("vendors"); Add/Edit/Delete on products delegate to
   // the same /admin/global-products endpoint the dedicated screen uses. The
-  // Categories tab here is read-only (see _CategoriesTab) — category
-  // management lives solely in the dedicated Global Categories screen.
+  // Categories tab's derived "products currently filed here" browse is
+  // read-only (see _CategoriesTab) — taxonomy management (creating/editing
+  // categories themselves) still lives solely in Global Categories. Its
+  // separate "assigned categories" section is genuinely editable, gated on
+  // this same "vendors" write permission.
   bool _canWriteVendors = false;
   bool _canWriteProducts = false;
 
@@ -176,32 +180,38 @@ class _AdminVendorDetailScreenState extends State<AdminVendorDetailScreen>
                 tabs: _tabs.map((t) => Tab(text: t)).toList(),
               ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
-          : _accessDenied
-              ? AdminAccessDeniedState(onRefresh: _load)
-              : _error != null
-              ? AdminErrorState(message: _error!, onRetry: _load)
-              : vendor == null
-                  ? const SizedBox.shrink()
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _OverviewTab(vendor: vendor, onOrderTap: _openOrderDetail),
-                        _ProductsTab(
-                          key: ValueKey('products-$_productsTick'),
-                          vendorId: widget.vendorId,
-                          categories: _allCategories,
-                          canWriteVendors: _canWriteVendors,
-                          canWriteProducts: _canWriteProducts,
-                          onAdd: () => _openProductForm(),
-                          onEdit: (p) => _openProductForm(product: p),
-                        ),
-                        _CategoriesTab(vendorId: widget.vendorId),
-                        _OrdersTab(vendorId: widget.vendorId, onTap: _openOrderDetail),
-                        _TransactionsTab(vendorId: widget.vendorId),
-                      ],
-                    ),
+      body: SafeArea(
+        top: false,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
+            : _accessDenied
+                ? AdminAccessDeniedState(onRefresh: _load)
+                : _error != null
+                ? AdminErrorState(message: _error!, onRetry: _load)
+                : vendor == null
+                    ? const SizedBox.shrink()
+                    : TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _OverviewTab(vendor: vendor, onOrderTap: _openOrderDetail),
+                          _ProductsTab(
+                            key: ValueKey('products-$_productsTick'),
+                            vendorId: widget.vendorId,
+                            categories: _allCategories,
+                            canWriteVendors: _canWriteVendors,
+                            canWriteProducts: _canWriteProducts,
+                            onAdd: () => _openProductForm(),
+                            onEdit: (p) => _openProductForm(product: p),
+                          ),
+                          _CategoriesTab(
+                            vendorId: widget.vendorId,
+                            canWrite: _canWriteVendors,
+                          ),
+                          _OrdersTab(vendorId: widget.vendorId, onTap: _openOrderDetail),
+                          _TransactionsTab(vendorId: widget.vendorId),
+                        ],
+                      ),
+      ),
     );
   }
 }
@@ -321,23 +331,29 @@ class _OverviewTab extends StatelessWidget {
                 Text(vendor.name,
                     style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.2),
                     overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 4),
-                Row(children: [
-                  const Icon(Icons.star_rounded, size: 13, color: Colors.amber),
-                  const SizedBox(width: 3),
-                  Text('${vendor.rating}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.white70)),
-                ]),
+                if (vendor.rating > 0) ...[
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    const Icon(Icons.star_rounded, size: 13, color: Colors.amber),
+                    const SizedBox(width: 3),
+                    Text(vendor.rating.toStringAsFixed(1), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.white70)),
+                  ]),
+                ],
               ]),
             ),
           ]),
           const SizedBox(height: AdminSpace.lg),
           const Divider(color: Colors.white24, height: 1),
           const SizedBox(height: AdminSpace.md),
-          _InfoRow(icon: Icons.email_outlined, label: vendor.email),
-          const SizedBox(height: AdminSpace.sm),
+          if (vendor.email.isNotEmpty) ...[
+            _InfoRow(icon: Icons.email_outlined, label: vendor.email),
+            const SizedBox(height: AdminSpace.sm),
+          ],
           _InfoRow(icon: Icons.phone_rounded, label: vendor.phone),
-          const SizedBox(height: AdminSpace.sm),
-          _InfoRow(icon: Icons.location_on_rounded, label: vendor.city),
+          if (vendor.city.isNotEmpty) ...[
+            const SizedBox(height: AdminSpace.sm),
+            _InfoRow(icon: Icons.location_on_rounded, label: vendor.city),
+          ],
           const SizedBox(height: AdminSpace.sm),
           _InfoRow(icon: Icons.calendar_today_rounded, label: 'Since ${vendor.joinedAt.year}'),
         ],
@@ -985,14 +1001,21 @@ class _ProductPositionInputState extends State<_ProductPositionInput> {
   }
 }
 
-// ─── Tab: Categories (read-only, filtered to this vendor's own products —
-// see AdminVendorsController.GetCategories for how "belongs to this vendor"
-// is computed. Category management itself lives in the dedicated Global
-// Categories screen, not here.) ──────────────────────────────────────────
+// ─── Tab: Categories — the drill-down browse itself stays read-only,
+// filtered to whichever categories this vendor's own PRODUCTS happen to be
+// filed under (see AdminVendorsController.GetCategories); taxonomy
+// management (creating/editing categories themselves) still lives solely in
+// the dedicated Global Categories screen. What IS editable here, per
+// category, is that category's area override for this vendor — narrowing
+// where this one category shows below the vendor's own Areas (e.g. a vendor
+// serving Darsi + Podili keeping one category Darsi-only). Backed by the
+// existing VendorCategoryArea table / .../category-areas endpoints — see
+// Models/Catalog/VendorCategoryArea.cs. ─────────────────────────────────────
 
 class _CategoriesTab extends StatefulWidget {
   final int vendorId;
-  const _CategoriesTab({required this.vendorId});
+  final bool canWrite;
+  const _CategoriesTab({required this.vendorId, required this.canWrite});
 
   @override
   State<_CategoriesTab> createState() => _CategoriesTabState();
@@ -1005,12 +1028,64 @@ class _CategoriesTabState extends State<_CategoriesTab> {
   String? _error;
   bool _accessDenied = false;
 
+  List<AdminAreaOption> _allAreas = [];
+  Map<int, List<AdminAreaOption>> _categoryAreaOverrides = {};
+
   final List<AdminCategory> _stack = [];
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadAreaOverrides();
+  }
+
+  Future<void> _loadAreaOverrides() async {
+    try {
+      final results = await Future.wait([
+        _api.getAreaOptions(),
+        _api.getVendorCategoryAreas(widget.vendorId),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _allAreas = results[0] as List<AdminAreaOption>;
+        _categoryAreaOverrides = results[1] as Map<int, List<AdminAreaOption>>;
+      });
+    } catch (_) {
+      // Best-effort — the derived category browse below still works even if
+      // area-override data fails to load; editing just stays unavailable.
+    }
+  }
+
+  Future<void> _editCategoryAreas(AdminCategory cat) async {
+    final result = await showMultiAreaPicker(
+      context,
+      areas: _allAreas,
+      initialSelectedIds: _categoryAreaOverrides[cat.id]?.map((a) => a.id).toList() ?? const [],
+      title: 'Areas for "${cat.name}"',
+    );
+    if (result == null || !mounted) return;
+
+    final ids = result.map((a) => a.id).toList();
+    try {
+      final updated = await _api.setVendorCategoryAreas(widget.vendorId, cat.id, ids);
+      if (!mounted) return;
+      setState(() {
+        if (updated.isEmpty) {
+          _categoryAreaOverrides.remove(cat.id);
+        } else {
+          _categoryAreaOverrides[cat.id] = updated;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: kDanger,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    }
   }
 
   Future<void> _load() async {
@@ -1150,6 +1225,34 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                                       ),
                                     ],
                                   ),
+                                  const Divider(height: 18),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: (_categoryAreaOverrides[cat.id]?.isNotEmpty ?? false)
+                                            ? Wrap(
+                                                spacing: 6,
+                                                runSpacing: 6,
+                                                children: [
+                                                  for (final a in _categoryAreaOverrides[cat.id]!) _CategoryAreaChip(a.name),
+                                                ],
+                                              )
+                                            : Text(
+                                                "Follows vendor's own areas",
+                                                style: AdminText.caption.copyWith(color: kEyebrow),
+                                              ),
+                                      ),
+                                      if (widget.canWrite)
+                                        AdminIconAction(
+                                          icon: (_categoryAreaOverrides[cat.id]?.isNotEmpty ?? false)
+                                              ? Icons.edit_outlined
+                                              : Icons.add_location_alt_outlined,
+                                          color: kAdminPrimary,
+                                          onTap: () => _editCategoryAreas(cat),
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             );
@@ -1158,6 +1261,33 @@ class _CategoriesTabState extends State<_CategoriesTab> {
                       ),
       ),
     ]);
+  }
+}
+
+/// Small pill for one area override on a category row in [_CategoriesTab] —
+/// same shape as the Vendors list's `_AreaChip`, so an override reads at a
+/// glance instead of blending into plain text.
+class _CategoryAreaChip extends StatelessWidget {
+  final String name;
+  const _CategoryAreaChip(this.name);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.location_on_rounded, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 3),
+          Text(name, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary)),
+        ],
+      ),
+    );
   }
 }
 
@@ -1174,8 +1304,13 @@ class _OrdersTab extends StatefulWidget {
 
 class _OrdersTabState extends State<_OrdersTab> {
   final _api = AdminApiService();
+  static const _pageSize = 50;
+  final _scrollController = ScrollController();
   List<AdminOrder> _orders = [];
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 1;
   String? _error;
   bool _accessDenied = false;
   String _filter = 'All';
@@ -1191,7 +1326,21 @@ class _OrdersTabState extends State<_OrdersTab> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+      _loadMore();
+    }
   }
 
   Future<void> _load() async {
@@ -1199,16 +1348,19 @@ class _OrdersTabState extends State<_OrdersTab> {
       _loading = true;
       _error = null;
       _accessDenied = false;
+      _page = 1;
+      _hasMore = true;
     });
     try {
       final result = await _api.getVendorOrders(
         widget.vendorId,
-        limit: 100,
+        limit: _pageSize,
         status: _filterValues[_filter],
       );
       if (!mounted) return;
       setState(() {
         _orders = result.items;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
         _loading = false;
       });
     } catch (e) {
@@ -1218,6 +1370,33 @@ class _OrdersTabState extends State<_OrdersTab> {
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  /// Loads the next page and appends it — without this, a vendor with more
+  /// orders than one page silently has the older ones hidden, with no
+  /// indication anything was missing (same bug the product picker had).
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _page + 1;
+      final result = await _api.getVendorOrders(
+        widget.vendorId,
+        page: nextPage,
+        limit: _pageSize,
+        status: _filterValues[_filter],
+      );
+      if (!mounted) return;
+      setState(() {
+        _orders = [..._orders, ...result.items];
+        _page = nextPage;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -1252,10 +1431,17 @@ class _OrdersTabState extends State<_OrdersTab> {
                         color: kAdminPrimary,
                         onRefresh: _load,
                         child: ListView.separated(
+                          controller: _scrollController,
                           padding: const EdgeInsets.all(AdminSpace.lg),
-                          itemCount: _orders.length,
+                          itemCount: _orders.length + (_hasMore ? 1 : 0),
                           separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                           itemBuilder: (ctx, i) {
+                            if (i >= _orders.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
+                              );
+                            }
                             final o = _orders[i];
                             return AdminCard(
                               onTap: () => widget.onTap(o.id),

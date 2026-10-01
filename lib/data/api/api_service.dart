@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +8,7 @@ import '../../utils/constants/api_config.dart';
 import '../../utils/core/currency_formatter.dart';
 import '../../utils/locale/locale_service.dart';
 import '../models/app_update_config_model.dart';
+import '../models/area_model.dart';
 import '../models/banner_model.dart';
 import '../models/roadblock_model.dart';
 import '../models/category_model.dart';
@@ -21,6 +22,8 @@ import '../models/wishlist_model.dart';
 import '../models/order_history_model.dart';
 import '../models/notification_model.dart';
 import '../models/vendor_store_model.dart';
+import '../../modules/auth/screens/area_selection_screen.dart';
+import '../../utils/navigation/app_navigator_key.dart';
 import 'auth_api_service.dart';
 import 'auth_storage.dart';
 
@@ -30,6 +33,7 @@ class ApiService {
   static String get baseUrl => ApiConfig.baseUrl;
   static const String _cartTokenKey = 'x_cart_token';
   static const String _cartTokenHeader = 'X-Cart-Token';
+  static const String _areaIdKey = 'selected_area_id';
 
   /// Resolves an image path to a full URL.
   /// If already a full URL (http/https), returns as-is.
@@ -54,6 +58,8 @@ class ApiService {
 
   http.Client _client = http.Client();
   String? _cartToken;
+  int? _areaId;
+  bool _areaIdLoaded = false;
 
   /// Closes and recreates both HTTP clients (this one + [auth]'s). The OS
   /// silently drops idle keep-alive sockets while the app is backgrounded;
@@ -129,6 +135,33 @@ class ApiService {
     _cartToken = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_cartTokenKey);
+  }
+
+  /// The customer's selected delivery Area — picked at signup/login (see
+  /// AreaSelectionScreen) before any catalog data can be shown, and
+  /// resettable later via "change my area". Read by [_get] to automatically
+  /// attach `?areaId=` to every GET request (see below), so individual
+  /// catalog/banner call sites don't each need to pass it explicitly.
+  Future<int?> getSelectedAreaId() async {
+    if (_areaIdLoaded) return _areaId;
+    final prefs = await SharedPreferences.getInstance();
+    _areaId = prefs.getInt(_areaIdKey);
+    _areaIdLoaded = true;
+    return _areaId;
+  }
+
+  Future<void> setSelectedAreaId(int areaId) async {
+    _areaId = areaId;
+    _areaIdLoaded = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_areaIdKey, areaId);
+  }
+
+  Future<void> clearSelectedAreaId() async {
+    _areaId = null;
+    _areaIdLoaded = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_areaIdKey);
   }
 
   Future<void> _captureTokenFromResponse(http.Response response) async {
@@ -229,27 +262,80 @@ class ApiService {
   ///
   /// Endpoints that don't require auth still go through this path —
   /// the Bearer header is harmless on anonymous routes.
+  ///
+  /// Also merges in `?areaId=` from [getSelectedAreaId] on every request —
+  /// the single injection point for the area-based marketplace feature, so
+  /// individual GET call sites (category browse, product list/search/detail,
+  /// banners, roadblock) don't each need to pass it. Harmless on endpoints
+  /// that don't read it (unknown query params are ignored server-side).
   Future<http.Response> _get(String url, {Map<String, String>? headers}) async {
     final base = headers ?? _headers;
+    final resolvedUrl = await _withAreaId(url);
     if (kDebugMode) {
-      debugPrint('[API] --> GET $url');
+      debugPrint('[API] --> GET $resolvedUrl');
       _logHeaders(base);
     }
     try {
       final response = await auth.authenticatedRequest((authHeaders) async {
         final merged = {...base, ...authHeaders};
         final r = await _client
-            .get(Uri.parse(url), headers: merged)
+            .get(Uri.parse(resolvedUrl), headers: merged)
             .timeout(_requestTimeout);
         _logResponse(r);
         return r;
       });
       _maybeShowErrorToast(response);
+      await _maybeHandleAreaRequired(response);
       return response;
     } catch (e) {
-      debugPrint('[API] !! ERROR GET $url -> $e');
+      debugPrint('[API] !! ERROR GET $resolvedUrl -> $e');
       rethrow;
     }
+  }
+
+  bool _redirectingToAreaSelection = false;
+
+  /// Defensive net for the rare case the Splash-level hard gate can't
+  /// prevent (e.g. an admin deletes the customer's stored area between
+  /// sessions): if the backend rejects a request with `code: "area_required"`,
+  /// the locally-stored area is stale — clear it and send the customer back
+  /// through area selection rather than leaving them looking at a confusing
+  /// error on whatever screen they were on.
+  Future<void> _maybeHandleAreaRequired(http.Response response) async {
+    if (response.statusCode != 400 || response.body.isEmpty) return;
+    if (_redirectingToAreaSelection) return;
+    try {
+      final json = jsonDecode(response.body);
+      if (json is! Map || json['code'] != 'area_required') return;
+    } catch (_) {
+      return;
+    }
+
+    final navigator = appNavigatorKey.currentState;
+    if (navigator == null) return;
+    _redirectingToAreaSelection = true;
+    await clearSelectedAreaId();
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => AreaSelectionScreen(
+          onDone: (ctx) {
+            _redirectingToAreaSelection = false;
+            Navigator.of(ctx).pop();
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Merges the stored area id into [url]'s query string, preserving
+  /// whatever query params are already present.
+  Future<String> _withAreaId(String url) async {
+    final areaId = await getSelectedAreaId();
+    if (areaId == null) return url;
+    final uri = Uri.parse(url);
+    return uri
+        .replace(queryParameters: {...uri.queryParameters, 'areaId': '$areaId'})
+        .toString();
   }
 
   /// Authenticated POST. Same auto-refresh-on-401 contract as [_get].
@@ -410,6 +496,56 @@ class ApiService {
   }
 
   /// Get subcategories of a given category
+  /// Active delivery Areas the customer can pick from — see
+  /// AreaSelectionScreen. Public/unauthenticated; a fresh install can call
+  /// this before any login has happened.
+  ///
+  /// Backend contract: GET /api/v1/areas -> { data: [{ id, name, nameTe }] }
+  Future<List<AreaModel>> getAreas() async {
+    final response = await _get('$baseUrl/api/v1/areas');
+    if (response.statusCode == 200) {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = json['data'] as List<dynamic>? ?? [];
+      return data
+          .map((e) => AreaModel.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+    throw Exception('Failed to load areas: ${response.statusCode}');
+  }
+
+  /// Whether to show [AreaSelectionScreen] right now, per the admin's
+  /// configured policy (AdminSettingsController's area-selection
+  /// endpoints), and what area to silently apply instead when it
+  /// shouldn't be shown. Public/unauthenticated route, but if a session
+  /// exists the auth token is sent anyway (via [_get]'s normal flow) so the
+  /// backend can tell a known existing customer apart from a new signup or
+  /// guest — an existing customer's own area always wins over the admin's
+  /// default when skipped, never the other way around.
+  ///
+  /// Every gating call site should call this instead of only checking
+  /// [getSelectedAreaId] — that local cache is still checked FIRST, as a
+  /// fast path, so a device that already has an area cached never needs
+  /// this network round trip.
+  Future<AreaGateResult> getAreaGate() async {
+    try {
+      final response = await _get('$baseUrl/api/v1/areas/gate');
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (json['data'] ?? json) as Map<String, dynamic>;
+        return AreaGateResult(
+          shouldShow: data['shouldShow'] as bool? ?? true,
+          areaId: (data['areaId'] as num?)?.toInt(),
+          areaName: data['areaName'] as String?,
+        );
+      }
+    } catch (e) {
+      debugPrint('[API] getAreaGate error: $e');
+    }
+    // Fail open to showing the picker — same "don't silently guess an area"
+    // reasoning as every other area-gated endpoint in this app.
+    return const AreaGateResult(shouldShow: true, areaId: null, areaName: null);
+  }
+
   Future<List<CategoryModel>> getSubCategories(int parentId) async {
     final response = await _get(
       '$baseUrl/api/v1/categories?parentId=$parentId',
@@ -674,9 +810,18 @@ class ApiService {
   /// Fetch checkout configuration — currently just the minimum order value.
   /// Returns [CheckoutSettings.zero] on any failure so the UI stays permissive
   /// when the network is unavailable.
-  Future<CheckoutSettings> getCheckoutSettings() async {
+  ///
+  /// [scopeType] must match whichever bucket the caller is about to check
+  /// against — "regular" (default) or "preorder". A mixed cart's two
+  /// buckets can have independent minimums, so the cart screen calls this
+  /// once per bucket rather than sharing one result between them.
+  Future<CheckoutSettings> getCheckoutSettings({
+    String scopeType = 'regular',
+  }) async {
     try {
-      final response = await _get('$baseUrl/api/shop/checkout-settings');
+      final response = await _get(
+        '$baseUrl/api/shop/checkout-settings?scopeType=$scopeType',
+      );
       if (response.statusCode == 200 && response.body.isNotEmpty) {
         final json = jsonDecode(response.body) as Map<String, dynamic>;
         final data = (json['data'] ?? json) as Map<String, dynamic>;
@@ -812,6 +957,25 @@ class ApiService {
       return CustomerProfile.fromJson(data);
     }
     throw Exception(_extractMessage(response) ?? 'Failed to update profile');
+  }
+
+  /// Sets/changes just the customer's delivery Area — the lighter-weight
+  /// endpoint behind "change my area" (and the post-login sync in
+  /// OtpScreen), so switching areas doesn't require resending the whole
+  /// profile. Does NOT update local storage itself — callers should also
+  /// call [setSelectedAreaId] so the app's own query-param injection (see
+  /// [_get]) and UI stay in sync even if this call fails or the customer is
+  /// offline.
+  ///
+  /// Backend contract: PUT /api/shop/customer-area/{customerId}
+  Future<void> updateCustomerArea(int customerId, int areaId) async {
+    final response = await _put(
+      '$baseUrl/api/shop/customer-area/$customerId',
+      body: {'AreaId': areaId},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_extractMessage(response) ?? 'Failed to update area');
+    }
   }
 
   /// Permanently (soft-)delete the authenticated customer's account. The
@@ -1948,19 +2112,19 @@ class ApiService {
         extraCharges: extraCharges,
         itemsCount: (o['total_item_count'] as num?)?.toInt() ?? 0,
         placedAt:
-            DateTime.tryParse(o['created_at'] as String? ?? '') ??
+            DateTime.tryParse(o['created_at'] as String? ?? '')?.toLocal() ??
             DateTime.now(),
         items: items,
         address: address,
         shippingMethodTitle: o['shipping_title'] as String?,
         paymentMethodTitle: _resolvePaymentTitle(payment),
         paymentMethodCode: payment?['method'] as String?,
-        deliveredAt: DateTime.tryParse(o['delivered_at'] as String? ?? ''),
+        deliveredAt: DateTime.tryParse(o['delivered_at'] as String? ?? '')?.toLocal(),
         refundWindowDays: (o['refund_window_days'] as num?)?.toInt(),
         isPreorder: o['is_preorder'] as bool? ?? false,
         preorderDeliveryDate: DateTime.tryParse(
           o['preorder_delivery_date'] as String? ?? '',
-        ),
+        )?.toLocal(),
         preorderSlotLabel: o['preorder_slot_label'] as String?,
       );
     } catch (e) {
@@ -2515,6 +2679,21 @@ class CheckoutSettings {
   double shortfall(double cartTotal) => hasMinimum
       ? (minimumOrderValue - cartTotal).clamp(0, double.infinity)
       : 0;
+}
+
+/// Result of [ApiService.getAreaGate] — whether to show [AreaSelectionScreen]
+/// right now, and the area to silently apply instead when [shouldShow] is
+/// false.
+class AreaGateResult {
+  final bool shouldShow;
+  final int? areaId;
+  final String? areaName;
+
+  const AreaGateResult({
+    required this.shouldShow,
+    required this.areaId,
+    required this.areaName,
+  });
 }
 
 class CustomerOwnReview {

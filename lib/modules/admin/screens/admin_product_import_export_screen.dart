@@ -13,6 +13,7 @@ import '../../../data/services/push_notification_service.dart';
 import '../../../utils/media_scanner.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_vendors_screen.dart' show showVendorPicker;
@@ -67,7 +68,7 @@ class _AdminProductImportExportScreenState extends State<AdminProductImportExpor
   void initState() {
     super.initState();
     _refreshCount();
-    _api.getCategories().then((v) {
+    _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds).then((v) {
       if (mounted) setState(() => _categories = v);
     }).catchError((_) {});
     _api.getMyPermissions().then((v) {
@@ -91,6 +92,7 @@ class _AdminProductImportExportScreenState extends State<AdminProductImportExpor
         filter: _filterValues[_filter],
         categoryId: _categoryId,
         vendorName: _vendorName,
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() {
@@ -138,7 +140,10 @@ class _AdminProductImportExportScreenState extends State<AdminProductImportExpor
   Future<void> _pickVendor() async {
     List<AdminVendorOption> vendors;
     try {
-      vendors = await _api.getVendorOptions(categoryId: _categoryId);
+      vendors = await _api.getVendorOptions(
+        categoryId: _categoryId,
+        areaIds: AdminAreaScope.selectedAreaIds,
+      );
     } catch (e) {
       if (!mounted) return;
       _snack(e.toString().replaceFirst('Exception: ', ''), color: kDanger);
@@ -224,6 +229,7 @@ class _AdminProductImportExportScreenState extends State<AdminProductImportExpor
         filter: _filterValues[_filter],
         categoryId: _categoryId,
         vendorName: _vendorName,
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() => _exporting = false);
@@ -270,13 +276,18 @@ class _AdminProductImportExportScreenState extends State<AdminProductImportExpor
       _importResult = null;
     });
     try {
-      final result = await _api.importProducts(file);
+      final result = await _api.importProducts(file, areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _importResult = result;
         _importing = false;
         _pickedFile = null;
       });
+      // A successful import can add/remove products matching the current
+      // filters (new rows created, an existing one's category/vendor
+      // changed) — refresh the "N products match" count right away instead
+      // of leaving it stale until the admin navigates away and back.
+      _refreshCount();
       _snack(result.message, color: result.failedCount == 0 ? kSuccess : kWarning);
     } catch (e) {
       if (!mounted) return;

@@ -10,6 +10,12 @@ class CustomerProfile {
   final String? image;
   final String? imageUrl;
   final bool isAdmin;
+  // The customer's saved delivery Area — null id means none picked yet.
+  // See ShopCustomerProfileController.FormatCustomerProfileAsync on the
+  // backend for where area/area_id come from.
+  final int? areaId;
+  final String? areaName;
+  final String? areaNameTe;
 
   const CustomerProfile({
     required this.id,
@@ -23,6 +29,9 @@ class CustomerProfile {
     this.image,
     this.imageUrl,
     this.isAdmin = false,
+    this.areaId,
+    this.areaName,
+    this.areaNameTe,
   });
 
   factory CustomerProfile.fromJson(Map<String, dynamic> json) {
@@ -30,6 +39,7 @@ class CustomerProfile {
     final isRealEmail = rawEmail != null &&
         rawEmail.trim().isNotEmpty &&
         !rawEmail.contains('@digitaldarsi.local');
+    final area = json['area'] as Map<String, dynamic>?;
     return CustomerProfile(
       id: (json['id'] as num).toInt(),
       firstName: json['first_name'] as String? ?? '',
@@ -42,6 +52,9 @@ class CustomerProfile {
       image: json['image'] as String?,
       imageUrl: json['image_url'] as String?,
       isAdmin: json['is_admin'] as bool? ?? false,
+      areaId: (json['area_id'] as num?)?.toInt(),
+      areaName: area?['name'] as String?,
+      areaNameTe: area?['nameTe'] as String?,
     );
   }
 }

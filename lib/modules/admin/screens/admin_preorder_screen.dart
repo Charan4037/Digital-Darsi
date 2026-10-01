@@ -5,7 +5,9 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart'
     show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart';
 import 'admin_categories_screen.dart'
     show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 import 'admin_vendors_screen.dart' show showVendorOptionPicker;
@@ -83,7 +85,7 @@ class _AdminPreorderScreenState extends State<AdminPreorderScreen> {
       _accessDenied = false;
     });
     try {
-      final rules = await _api.getPreorderRules();
+      final rules = await _api.getPreorderRules(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _all = rules;
@@ -180,7 +182,7 @@ class _AdminPreorderScreenState extends State<AdminPreorderScreen> {
     } else {
       List<AdminCategory> categories;
       try {
-        categories = await _api.getCategories();
+        categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
       } catch (e) {
         if (!mounted) return;
         _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -338,11 +340,15 @@ class _AdminPreorderScreenState extends State<AdminPreorderScreen> {
                       ],
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(
+                      // 100 alone assumes no system nav inset — on
+                      // gesture-nav devices that inset stacks on top of the
+                      // FAB's own height, leaving the last card partly
+                      // hidden behind it.
+                      padding: EdgeInsets.fromLTRB(
                         AdminSpace.lg,
                         AdminSpace.lg,
                         AdminSpace.lg,
-                        100,
+                        100 + MediaQuery.of(context).padding.bottom,
                       ),
                       children: (() {
                         final groups = _groups;
@@ -852,6 +858,9 @@ class _AdminAddEditPreorderRuleScreenState
   String? _categoryName;
   String? _pincode;
   String? _town;
+  int? _areaId;
+  String? _areaName;
+  List<AdminAreaOption> _areas = [];
 
   // Only used when adding new product/category rules (not editing an
   // existing one) — lets the admin scope the same rule settings to several
@@ -899,6 +908,21 @@ class _AdminAddEditPreorderRuleScreenState
     _categoryName = r?.categoryName;
     _pincode = r?.pincode;
     _town = r?.town;
+    _areaId = r?.areaId;
+    _areaName = r?.areaName;
+    // A brand-new rule defaults to whichever single area the admin is
+    // currently working in (the dashboard's area-selection gate) — e.g.
+    // creating a vendor-scoped rule while viewing Podili only takes effect
+    // in Podili, even if that vendor also serves other areas, rather than
+    // silently applying everywhere the vendor is reachable. Left unset when
+    // "All areas" is selected (no single area to default to) or when
+    // editing an existing rule (its own saved area always wins).
+    if (r == null && _areaId == null) {
+      final selected = AdminAreaScope.selectedAreaIds;
+      if (selected != null && selected.length == 1) {
+        _areaId = selected.first;
+      }
+    }
     _vendorCategoryFilters = (r?.vendorCategoryFilters ?? const [])
         .map(
           (f) => CategoryPickResult(
@@ -918,9 +942,10 @@ class _AdminAddEditPreorderRuleScreenState
         .toList();
 
     Future.wait([
-          _api.getCategories(),
-          _api.getVendorOptions(),
+          _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds),
+          _api.getVendorOptions(areaIds: AdminAreaScope.selectedAreaIds),
           _api.getServiceAreas(),
+          _api.getAreaOptions(),
         ])
         .then((results) {
           if (!mounted) return;
@@ -928,6 +953,11 @@ class _AdminAddEditPreorderRuleScreenState
             _categories = results[0] as List<AdminCategory>;
             _vendors = results[1] as List<AdminVendorOption>;
             _pincodes = results[2] as List<AdminServiceablePincode>;
+            _areas = results[3] as List<AdminAreaOption>;
+            if (_areaId != null && _areaName == null) {
+              final match = _areas.where((a) => a.id == _areaId);
+              if (match.isNotEmpty) _areaName = match.first.name;
+            }
             _loadingPickerData = false;
           });
         })
@@ -963,7 +993,7 @@ class _AdminAddEditPreorderRuleScreenState
       case 'category':
         return _isEdit ? _categoryId != null : _selectedCategories.isNotEmpty;
       case 'location':
-        return _pincode != null;
+        return _pincode != null || _areaId != null;
       default:
         return true;
     }
@@ -1118,6 +1148,7 @@ class _AdminAddEditPreorderRuleScreenState
       if (!_isEdit && _scopeType == 'product') {
         final result = await _api.createPreorderRulesBulkProducts(
           productIds: _selectedProducts.map((p) => p.id).toList(),
+          areaId: _areaId,
           windowDays: windowDays,
           minLeadHours: minLeadHours,
           note: note.isEmpty ? null : note,
@@ -1130,6 +1161,7 @@ class _AdminAddEditPreorderRuleScreenState
       if (!_isEdit && _scopeType == 'category') {
         final result = await _api.createPreorderRulesBulkCategories(
           categoryIds: _selectedCategories.map((c) => c.id!).toList(),
+          areaId: _areaId,
           windowDays: windowDays,
           minLeadHours: minLeadHours,
           note: note.isEmpty ? null : note,
@@ -1158,6 +1190,11 @@ class _AdminAddEditPreorderRuleScreenState
           vendorId: _scopeType == 'vendor' ? _vendorId : null,
           categoryId: _scopeType == 'category' ? _categoryId : null,
           pincode: _scopeType == 'location' ? _pincode : null,
+          // Area applies to every scope except "global" (which must never
+          // carry one — see ValidateAsync on the API side) — an optional
+          // narrowing for vendor/product/category, the primary target for
+          // location.
+          areaId: _scopeType == 'global' ? null : _areaId,
           windowDays: windowDays,
           minLeadHours: minLeadHours,
           note: note.isEmpty ? null : note,
@@ -1172,6 +1209,7 @@ class _AdminAddEditPreorderRuleScreenState
           vendorId: _scopeType == 'vendor' ? _vendorId : null,
           categoryId: _scopeType == 'category' ? _categoryId : null,
           pincode: _scopeType == 'location' ? _pincode : null,
+          areaId: _scopeType == 'global' ? null : _areaId,
           windowDays: windowDays,
           minLeadHours: minLeadHours,
           note: note.isEmpty ? null : note,
@@ -1216,9 +1254,10 @@ class _AdminAddEditPreorderRuleScreenState
             ? (_categoryName ?? 'Category #$_categoryId')
             : 'Select a category';
       case 'location':
-        return _pincode != null
-            ? '${_town != null ? '$_town — ' : ''}$_pincode'
-            : 'Select a pincode';
+        if (_pincode != null) {
+          return '${_town != null ? '$_town — ' : ''}$_pincode';
+        }
+        return _areaId != null ? 'Using Area instead (see below)' : 'Select a pincode';
       default:
         return '';
     }
@@ -1417,6 +1456,36 @@ class _AdminAddEditPreorderRuleScreenState
                     ),
                   ),
                 ),
+                if (_scopeType != 'global') ...[
+                  const SizedBox(height: AdminSpace.md),
+                  AdminFieldLabel(
+                    label: _scopeType == 'location'
+                        ? 'Area (preferred over pincode)'
+                        : 'Area (optional)',
+                    child: AdminAreaField(
+                      areas: _areas,
+                      loadingAreas: _loadingPickerData,
+                      selectedId: _areaId,
+                      selectedName: _areaName,
+                      enabled: _canWrite,
+                      emptyLabel: _scopeType == 'location'
+                          ? 'No area selected'
+                          : 'Applies everywhere this is sold',
+                      pickerTitle: 'Select Area',
+                      onChanged: (area) => setState(() {
+                        _areaId = area?.id;
+                        _areaName = area?.name;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _scopeType == 'location'
+                        ? 'Set either a pincode or an Area — Area is used when both are set, and is the recommended choice going forward.'
+                        : 'Narrows this rule to just one area — e.g. a vendor selling in both Darsi and Podili can be put under preorder in only one of them. Leave unset to apply everywhere this ${_scopeType == 'vendor' ? 'vendor sells' : _scopeType == 'product' ? 'product is sold' : 'category is sold'}.',
+                    style: TextStyle(fontSize: 11.5, color: kEyebrow),
+                  ),
+                ],
                 if (!_isEdit &&
                     _scopeType == 'category' &&
                     _selectedCategories.isNotEmpty) ...[
@@ -1926,7 +1995,15 @@ class _AdminPreorderSlotsScreenState extends State<AdminPreorderSlotsScreen> {
       backgroundColor: kPageBg,
       appBar: adminAppBar(title),
       body: ListView(
-        padding: const EdgeInsets.all(AdminSpace.lg),
+        // Bottom padding must clear the "Add Slot" FAB plus the device's
+        // system nav inset — plain AdminSpace.lg on all sides left the last
+        // slot card's edit/delete row sitting right behind the FAB.
+        padding: EdgeInsets.fromLTRB(
+          AdminSpace.lg,
+          AdminSpace.lg,
+          AdminSpace.lg,
+          100 + MediaQuery.of(context).padding.bottom,
+        ),
         children: [
           Container(
             padding: const EdgeInsets.all(12),
@@ -2875,8 +2952,12 @@ class _ProductPickerSheet extends StatefulWidget {
 
 class _ProductPickerSheetState extends State<_ProductPickerSheet> {
   final _api = AdminApiService();
+  static const _pageSize = 50;
   List<AdminProduct> _items = [];
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 1;
   String? _error;
   String _query = '';
   Timer? _debounce;
@@ -2897,16 +2978,20 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
     setState(() {
       _loading = true;
       _error = null;
+      _page = 1;
+      _hasMore = true;
     });
     try {
       final result = await _api.getProducts(
         page: 1,
-        limit: 30,
+        limit: _pageSize,
         search: _query.isEmpty ? null : _query,
+        areaIds: AdminAreaScope.selectedAreaIds,
       );
       if (!mounted) return;
       setState(() {
         _items = result.items;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
         _loading = false;
       });
     } catch (e) {
@@ -2915,6 +3000,35 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
         _error = e.toString().replaceFirst('Exception: ', '');
         _loading = false;
       });
+    }
+  }
+
+  /// Loads the next page and appends it — without this, the picker only
+  /// ever shows its first (`_pageSize`-capped) page, so an area/search with
+  /// more products than that silently hides the rest behind whatever the
+  /// default `createdAt desc` ordering happened to surface first (e.g. one
+  /// vendor's recent bulk import crowding out every other vendor's catalog).
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _page + 1;
+      final result = await _api.getProducts(
+        page: nextPage,
+        limit: _pageSize,
+        search: _query.isEmpty ? null : _query,
+        areaIds: AdminAreaScope.selectedAreaIds,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = [..._items, ...result.items];
+        _page = nextPage;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -3000,47 +3114,61 @@ class _ProductPickerSheetState extends State<_ProductPickerSheet> {
                           style: const TextStyle(fontSize: 13, color: kEyebrow),
                         ),
                       )
-                    : ListView.builder(
-                        controller: scrollController,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: _items.length,
-                        itemBuilder: (ctx, i) {
-                          final p = _items[i];
-                          return ListTile(
-                            leading: AdminThumb(
-                              url: p.imageUrl,
-                              size: 40,
-                              fallbackIcon: Icons.inventory_2_outlined,
-                            ),
-                            title: Text(
-                              p.name,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: kInk,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              '${p.sku} · ${p.categoryName}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: kEyebrow,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onTap: () => Navigator.pop(
-                              context,
-                              ProductPickResult(
-                                id: p.id,
-                                name: p.name,
-                                sku: p.sku,
-                              ),
-                            ),
-                          );
+                    : NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - 200) {
+                            _loadMore();
+                          }
+                          return false;
                         },
+                        child: ListView.builder(
+                          controller: scrollController,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: _items.length + (_hasMore ? 1 : 0),
+                          itemBuilder: (ctx, i) {
+                            if (i >= _items.length) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
+                              );
+                            }
+                            final p = _items[i];
+                            return ListTile(
+                              leading: AdminThumb(
+                                url: p.imageUrl,
+                                size: 40,
+                                fallbackIcon: Icons.inventory_2_outlined,
+                              ),
+                              title: Text(
+                                p.name,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: kInk,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                '${p.sku} · ${p.categoryName}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: kEyebrow,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => Navigator.pop(
+                                context,
+                                ProductPickResult(
+                                  id: p.id,
+                                  name: p.name,
+                                  sku: p.sku,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
               ),
             ],
@@ -3108,8 +3236,12 @@ class _MultiProductPickerSheet extends StatefulWidget {
 
 class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
   final _api = AdminApiService();
+  static const _pageSize = 50;
   List<AdminProduct> _items = [];
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 1;
   String? _error;
   String _query = '';
   Timer? _debounce;
@@ -3137,6 +3269,8 @@ class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
     setState(() {
       _loading = true;
       _error = null;
+      _page = 1;
+      _hasMore = true;
     });
     try {
       final vendorId = widget.vendorId;
@@ -3144,17 +3278,19 @@ class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
           ? await _api.getVendorProducts(
               vendorId,
               page: 1,
-              limit: 30,
+              limit: _pageSize,
               search: _query.isEmpty ? null : _query,
             )
           : await _api.getProducts(
               page: 1,
-              limit: 30,
+              limit: _pageSize,
               search: _query.isEmpty ? null : _query,
+              areaIds: AdminAreaScope.selectedAreaIds,
             );
       if (!mounted) return;
       setState(() {
         _items = result.items;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
         _loading = false;
       });
     } catch (e) {
@@ -3163,6 +3299,40 @@ class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
         _error = e.toString().replaceFirst('Exception: ', '');
         _loading = false;
       });
+    }
+  }
+
+  /// See _ProductPickerSheetState._loadMore's matching comment — same
+  /// "first page only" gap, same fix, for the multi-select picker.
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = _page + 1;
+      final vendorId = widget.vendorId;
+      final result = vendorId != null
+          ? await _api.getVendorProducts(
+              vendorId,
+              page: nextPage,
+              limit: _pageSize,
+              search: _query.isEmpty ? null : _query,
+            )
+          : await _api.getProducts(
+              page: nextPage,
+              limit: _pageSize,
+              search: _query.isEmpty ? null : _query,
+              areaIds: AdminAreaScope.selectedAreaIds,
+            );
+      if (!mounted) return;
+      setState(() {
+        _items = [..._items, ...result.items];
+        _page = nextPage;
+        _hasMore = result.meta.currentPage < result.meta.lastPage;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -3266,11 +3436,24 @@ class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
                           style: const TextStyle(fontSize: 13, color: kEyebrow),
                         ),
                       )
-                    : ListView.builder(
+                    : NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - 200) {
+                            _loadMore();
+                          }
+                          return false;
+                        },
+                        child: ListView.builder(
                         controller: scrollController,
                         padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: _items.length,
+                        itemCount: _items.length + (_hasMore ? 1 : 0),
                         itemBuilder: (ctx, i) {
+                          if (i >= _items.length) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: kAdminPrimary)),
+                            );
+                          }
                           final p = _items[i];
                           final isSelected = _selected.containsKey(p.id);
                           final isExcluded = _isExcluded(p);
@@ -3328,6 +3511,7 @@ class _MultiProductPickerSheetState extends State<_MultiProductPickerSheet> {
                             onTap: () => _toggle(p),
                           );
                         },
+                        ),
                       ),
               ),
               const Divider(height: 1),

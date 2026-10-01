@@ -6,12 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:pinput/pinput.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/api/api_service.dart';
+import '../../../data/api/auth_storage.dart';
 import '../../../data/services/push_notification_service.dart';
 import '../../../utils/constants/string_constants.dart';
 import '../../../utils/core/core.dart';
 import '../../../utils/theme/app_colors.dart';
 import '../../checkout/screens/checkout_screen.dart';
 import '../../home/screens/home_screen.dart';
+import 'area_selection_screen.dart';
 import 'profile_completion_screen.dart';
 
 /// OTP verification screen.
@@ -179,28 +181,87 @@ class _OTPScreenState extends State<OTPScreen> {
       final needsProfile = result.isNewUser ||
           (result.name == null || result.name!.trim().isEmpty);
 
-      if (needsProfile) {
+      void proceed(BuildContext ctx) {
+        if (needsProfile) {
+          Navigator.of(ctx, rootNavigator: true).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) => ProfileCompletionScreen(fromCart: widget.fromCart),
+            ),
+            (route) => false,
+          );
+          return;
+        }
+
+        // Existing user with a complete profile.
+        if (widget.fromCart) {
+          Navigator.of(ctx, rootNavigator: true).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const CheckoutScreen()),
+            (route) => false,
+          );
+        } else {
+          Navigator.of(ctx, rootNavigator: true).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const HomeScreen()),
+            (route) => false,
+          );
+        }
+      }
+
+      // Delivery-area picker now shows here, right after a successful sign-
+      // in, rather than before Login on Splash — a brand-new user sees the
+      // familiar phone-number screen immediately. AreaSelectionScreen syncs
+      // the picked area onto this now-known customer account itself.
+      //
+      // Always resolves fresh against the backend gate here — NOT the
+      // device's locally cached area. The device cache can hold an area
+      // left over from a previous customer/guest session on the same
+      // device (very much the normal case when testing multiple phone
+      // numbers on one install), which says nothing about whether THIS
+      // just-authenticated customer has their own area on file. Only the
+      // gate, now that firebaseLogin's token is stored and the backend can
+      // resolve the real customer_id, can tell apart a known existing
+      // customer (own area wins, "show to existing users") from a
+      // brand-new signup ("show to new users", admin's default).
+      final gate = await ApiService().getAreaGate();
+      final hasArea = !gate.shouldShow;
+      if (hasArea && gate.areaId != null) {
+        await ApiService().setSelectedAreaId(gate.areaId!);
+      }
+      if (!hasArea) {
+        if (!mounted) return;
         Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => ProfileCompletionScreen(fromCart: widget.fromCart),
-          ),
+          MaterialPageRoute(builder: (_) => AreaSelectionScreen(onDone: proceed)),
           (route) => false,
         );
         return;
       }
 
-      // Existing user with a complete profile.
-      if (widget.fromCart) {
-        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const CheckoutScreen()),
-          (route) => false,
-        );
-      } else {
-        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-          (route) => false,
-        );
+      // The gate resolved an area (the customer's own, or silently applied
+      // the admin's default) without showing the picker — just make sure
+      // the backend record for this now-known customer matches it.
+      // Best-effort: local storage already drives every catalog call, so a
+      // sync failure here shouldn't block login.
+      try {
+        final areaId = await ApiService().getSelectedAreaId();
+        final customerId = await AuthStorage.instance.getCustomerId();
+        if (areaId != null && customerId != null) {
+          try {
+            await ApiService().updateCustomerArea(customerId, areaId);
+          } catch (_) {
+            // One retry absorbs a transient blip (e.g. dev server restart)
+            // before giving up — same reasoning as AreaSelectionScreen's
+            // own sync, just without a user-facing warning here since this
+            // is a background reconciliation, not something the user just
+            // explicitly picked.
+            await Future.delayed(const Duration(milliseconds: 600));
+            await ApiService().updateCustomerArea(customerId, areaId);
+          }
+        }
+      } catch (e) {
+        debugPrint('[OTP] Area sync failed (non-fatal): $e');
       }
+
+      if (!mounted) return;
+      proceed(context);
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);

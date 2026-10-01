@@ -5,6 +5,8 @@ import '../../../data/api/admin_api_service.dart';
 import '../../../data/home_refresh_signal.dart';
 import '../../home/screens/home_screen.dart' show kInk, kCardBorder, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
+import '../widgets/area_picker.dart' show showMultiAreaPicker;
 import '../widgets/html_editable_field.dart';
 import '../widgets/admin_ui.dart';
 
@@ -850,6 +852,10 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
   // confirms write access — same convention used across the admin module.
   bool _canWrite = false;
 
+  // For the area-override picker — every category row shares this one list
+  // rather than each fetching it independently.
+  List<AdminAreaOption> _allAreas = [];
+
   @override
   void initState() {
     super.initState();
@@ -863,6 +869,33 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
             );
         })
         .catchError((_) {});
+    _api
+        .getAreaOptions()
+        .then((v) {
+          if (mounted) setState(() => _allAreas = v);
+        })
+        .catchError((_) {});
+  }
+
+  Future<void> _editCategoryAreas(AdminCategory cat) async {
+    final result = await showMultiAreaPicker(
+      context,
+      areas: _allAreas,
+      initialSelectedIds: cat.areas.map((a) => a.id).toList(),
+      title: 'Areas for "${cat.name}"',
+    );
+    if (result == null || !mounted) return;
+    try {
+      final updated = await _api.setCategoryAreas(
+        cat.id,
+        result.map((a) => a.id).toList(),
+      );
+      if (!mounted) return;
+      setState(() => cat.areas = updated);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
+    }
   }
 
   Future<void> _load() async {
@@ -872,7 +905,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
       _accessDenied = false;
     });
     try {
-      final categories = await _api.getCategories();
+      final categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _categories = categories;
@@ -1231,6 +1264,59 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
               ],
             ],
           ),
+          const Divider(height: 18, color: kCardBorder),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: cat.areas.isNotEmpty
+                    ? Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final a in cat.areas) _CategoryAreaChip(a.name),
+                        ],
+                      )
+                    : Text(
+                        'Visible in every area',
+                        style: AdminText.caption.copyWith(color: kEyebrow),
+                      ),
+              ),
+              if (_canWrite)
+                AdminIconAction(
+                  icon: cat.areas.isNotEmpty ? Icons.edit_outlined : Icons.add_location_alt_outlined,
+                  color: kAdminPrimary,
+                  onTap: () => _editCategoryAreas(cat),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small pill for one area override on a category row — same shape as
+/// [_CountChip] but swapped to a location icon, so an override reads at a
+/// glance instead of blending into plain text.
+class _CategoryAreaChip extends StatelessWidget {
+  final String name;
+  const _CategoryAreaChip(this.name);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.location_on_rounded, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 3),
+          Text(name, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary)),
         ],
       ),
     );
@@ -1275,6 +1361,10 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
   int? _parentId; // null = top level
   String? _parentName;
 
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
+  late List<int> _selectedAreaIds;
+
   File? _pickedLogo;
   String? _currentLogoUrl;
   bool _logoBusy = false;
@@ -1308,6 +1398,17 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
     }
     _currentLogoUrl = c?.logoUrl;
     _currentBannerUrl = c?.bannerUrl;
+
+    // Editing keeps this category's own saved areas. A brand-new category
+    // defaults to whichever area(s) the admin currently has selected
+    // (AdminAreaScope) instead of silently applying to every area — so a
+    // category created while "Podili" is selected is actually scoped to
+    // Podili from the start, not left visible everywhere until someone
+    // remembers to edit it afterward.
+    _selectedAreaIds = c != null
+        ? c.areas.map((a) => a.id).toList()
+        : List<int>.from(AdminAreaScope.selectedAreaIds ?? const []);
+
     _api
         .getMyPermissions()
         .then((v) {
@@ -1317,6 +1418,25 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
             );
         })
         .catchError((_) {});
+    _api.getAreaOptions().then((areas) {
+      if (mounted) setState(() {
+        // Merge in this category's own current areas (with their real
+        // names) alongside the picker's scoped option list — otherwise
+        // editing a category while the admin dashboard's area filter is
+        // narrowed to a subset silently drops any area the category
+        // already has outside that filter, and its chip falls back to a
+        // generic "Area #<id>" placeholder instead of the real name. See
+        // the matching fix in admin_vendors_screen.dart.
+        final merged = {for (final a in areas) a.id: a};
+        for (final a in c?.areas ?? const <AdminAreaOption>[]) {
+          merged.putIfAbsent(a.id, () => a);
+        }
+        _areas = merged.values.toList();
+        _loadingAreas = false;
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
+    });
   }
 
   // Parent category is a shared, locale-invariant selection — which parent
@@ -1490,6 +1610,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
           parentId: _parentId,
           nameTe: nameTe,
           descriptionTe: descriptionTe,
+          areaIds: _selectedAreaIds,
         );
       } else {
         result = await _api.createCategory(
@@ -1500,6 +1621,7 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
           parentId: _parentId,
           nameTe: nameTe.isEmpty ? null : nameTe,
           descriptionTe: descriptionTe.isEmpty ? null : descriptionTe,
+          areaIds: _selectedAreaIds,
         );
         if (_pickedLogo != null) {
           try {
@@ -1762,6 +1884,78 @@ class _AdminAddEditCategoryScreenState extends State<AdminAddEditCategoryScreen>
                   maxLines: 6,
                   enabled: _canWrite,
                 ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            AdminFieldLabel(
+              label: 'Restrict to Areas (optional)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: (!_canWrite || _loadingAreas) ? null : () async {
+                  final result = await showMultiAreaPicker(
+                    context,
+                    areas: _areas,
+                    title: 'Restrict This Category to Areas',
+                    initialSelectedIds: _selectedAreaIds,
+                  );
+                  if (result == null) return;
+                  setState(() => _selectedAreaIds = result.map((a) => a.id).toList());
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kCardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _selectedAreaIds.isEmpty ? Icons.map_outlined : Icons.map_rounded,
+                        size: 18,
+                        color: _selectedAreaIds.isEmpty ? kEyebrow : kAdminPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _loadingAreas
+                            ? const Text('Loading areas…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
+                            : Text(
+                                _selectedAreaIds.isEmpty
+                                    ? 'No override — visible in every area'
+                                    : '${_selectedAreaIds.length} area${_selectedAreaIds.length == 1 ? '' : 's'} only',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: _selectedAreaIds.isEmpty ? FontWeight.w500 : FontWeight.w700,
+                                  color: _selectedAreaIds.isEmpty ? kEyebrow : kInk,
+                                ),
+                              ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 20, color: kEyebrow),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_selectedAreaIds.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedAreaIds.map((id) {
+                  final match = _areas.where((a) => a.id == id);
+                  final name = match.isEmpty ? 'Area #$id' : match.first.name;
+                  return Chip(
+                    label: Text(name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    backgroundColor: kAdminPrimarySoft,
+                    deleteIcon: _canWrite ? const Icon(Icons.close_rounded, size: 16) : null,
+                    onDeleted: !_canWrite
+                        ? null
+                        : () => setState(() => _selectedAreaIds.remove(id)),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide.none,
+                  );
+                }).toList(),
               ),
             ],
             const SizedBox(height: 14),

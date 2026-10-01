@@ -4,7 +4,9 @@ import 'package:image_picker/image_picker.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart' show showMultiAreaPicker;
 import 'admin_categories_screen.dart' show showCategoryPicker;
 import 'admin_preorder_screen.dart' show showProductPicker;
 
@@ -52,7 +54,7 @@ class _AdminRoadblockScreenState extends State<AdminRoadblockScreen> {
       _accessDenied = false;
     });
     try {
-      final roadblocks = await _api.getRoadblocks();
+      final roadblocks = await _api.getRoadblocks(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       roadblocks.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
       setState(() {
@@ -147,7 +149,11 @@ class _AdminRoadblockScreenState extends State<AdminRoadblockScreen> {
                           ],
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100),
+                          // 100 alone assumes no system nav inset — on
+                          // gesture-nav devices that inset stacks on top of
+                          // the FAB's own height, leaving the last card
+                          // partly hidden behind it.
+                          padding: EdgeInsets.fromLTRB(AdminSpace.lg, AdminSpace.lg, AdminSpace.lg, 100 + MediaQuery.of(context).padding.bottom),
                           itemCount: _all.length,
                           separatorBuilder: (_, __) => const SizedBox(height: AdminSpace.sm),
                           itemBuilder: (ctx, i) {
@@ -243,6 +249,20 @@ class _RoadblockCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
+                if (roadblock.vendorId != null)
+                  _RoadblockAreaTag(icon: Icons.storefront_outlined, label: 'Via ${roadblock.vendorName ?? 'vendor #${roadblock.vendorId}'}')
+                else if (roadblock.areas.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final area in roadblock.areas)
+                        _RoadblockAreaTag(icon: Icons.location_on_rounded, label: area.name),
+                    ],
+                  )
+                else
+                  const _RoadblockAreaTag(icon: Icons.public_rounded, label: 'Visible everywhere'),
+                const SizedBox(height: 4),
                 if (canWrite)
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -253,6 +273,39 @@ class _RoadblockCard extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small pill for a popup card's area scoping — same shape/styling as
+/// every other area chip in the admin app (see AdminVendorsScreen's
+/// `_AreaChip`).
+class _RoadblockAreaTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _RoadblockAreaTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -285,10 +338,20 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
   String? _productName;
   int? _vendorId;
   String? _vendorName;
+  List<AdminAreaOption> _selectedAreas = [];
 
   // Fail-closed: every write control stays disabled/hidden until the server
   // confirms write access — same convention used across the admin module.
   bool _canWrite = false;
+
+  // Every field a gesture could touch must go through this, not _canWrite
+  // alone — leaving fields interactive during the save's network round-trip
+  // let a mid-flight dropdown tap (which does its own internal
+  // Navigator.pop to close its menu) race against _save's own
+  // Navigator.pop(context, true) once the request resolved, crashing with
+  // Flutter's "!_debugLocked" assertion — see the same fix on
+  // admin_banners_screen.dart's identical Tap Action dropdown.
+  bool get _editable => _canWrite && !_saving;
 
   @override
   void initState() {
@@ -302,6 +365,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
     _productName = r?.productName;
     _vendorId = r?.vendorId;
     _vendorName = r?.vendorName;
+    _selectedAreas = r?.areas ?? [];
     _isActive = r?.isActive ?? true;
     _api.getMyPermissions().then((p) {
       if (mounted) setState(() => _canWrite = p['roadblocks']?.canWrite ?? false);
@@ -359,6 +423,9 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
     final categoryId = _linkType == AdminBannerLinkType.category ? _categoryId : null;
     final productId = _linkType == AdminBannerLinkType.product ? _productId : null;
     final vendorId = _linkType == AdminBannerLinkType.vendor ? _vendorId : null;
+    // A vendor-linked popup's scoping is derived from that vendor's own
+    // areas, so explicit area ids are only meaningful when there's no vendor.
+    final areaIds = vendorId != null ? <int>[] : _selectedAreas.map((a) => a.id).toList();
 
     try {
       if (isEdit) {
@@ -371,6 +438,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
           productId: productId,
           vendorId: vendorId,
           isActive: _isActive,
+          areaIds: areaIds,
         );
       } else {
         await _api.createRoadblock(
@@ -382,6 +450,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
           vendorId: vendorId,
           sortOrder: widget.nextSortOrder,
           isActive: _isActive,
+          areaIds: areaIds,
         );
       }
       if (!mounted) return;
@@ -398,7 +467,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
   Future<void> _pickCategory() async {
     List<AdminCategory>? categories;
     try {
-      categories = await _api.getCategories();
+      categories = await _api.getCategories(areaIds: AdminAreaScope.selectedAreaIds);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
@@ -431,7 +500,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
   Future<void> _pickVendor() async {
     List<AdminVendorOption>? vendors;
     try {
-      vendors = await _api.getVendorOptions();
+      vendors = await _api.getVendorOptions(areaIds: AdminAreaScope.selectedAreaIds);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
@@ -454,6 +523,30 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
       _vendorId = selected.id;
       _vendorName = selected.name;
     });
+  }
+
+  /// Loaded lazily on tap (no init-time prefetch, matching _pickCategory/
+  /// _pickVendor above) — most popups never touch this field since leaving
+  /// it empty means "visible everywhere".
+  Future<void> _pickAreas() async {
+    List<AdminAreaOption>? areas;
+    try {
+      areas = await _api.getAreaOptions();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saveError = e.toString().replaceFirst('Exception: ', ''));
+      return;
+    }
+    if (!mounted) return;
+
+    final result = await showMultiAreaPicker(
+      context,
+      areas: areas,
+      initialSelectedIds: _selectedAreas.map((a) => a.id).toList(),
+      title: 'Show this popup in',
+    );
+    if (result == null || !mounted) return;
+    setState(() => _selectedAreas = result);
   }
 
   @override
@@ -512,7 +605,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
             AdminFieldLabel(
               label: 'Popup Image *  (recommended 900×1200 — bake any heading, price and button into the image)',
               child: InkWell(
-                onTap: !_canWrite ? null : _pickImage,
+                onTap: !_editable ? null : _pickImage,
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   height: 220,
@@ -547,21 +640,21 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
                 items: AdminBannerLinkType.values
                     .map((t) => DropdownMenuItem(value: t, child: Text(t.label)))
                     .toList(),
-                onChanged: !_canWrite ? null : (v) => setState(() => _linkType = v ?? _linkType),
+                onChanged: !_editable ? null : (v) => setState(() => _linkType = v ?? _linkType),
               ),
             ),
             const SizedBox(height: AdminSpace.md),
             if (_linkType == AdminBannerLinkType.url)
               AdminFieldLabel(label: 'Link URL', child: TextFormField(
                 controller: _linkCtrl,
-                enabled: _canWrite,
+                enabled: _editable,
                 decoration: adminInputDecoration('Opened when the popup is tapped'),
               ))
             else if (_linkType == AdminBannerLinkType.category)
               AdminFieldLabel(
                 label: 'Category',
                 child: InkWell(
-                  onTap: !_canWrite ? null : _pickCategory,
+                  onTap: !_editable ? null : _pickCategory,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
                     decoration: adminInputDecoration('Tap to choose a category'),
@@ -579,7 +672,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
               AdminFieldLabel(
                 label: 'Product',
                 child: InkWell(
-                  onTap: !_canWrite ? null : _pickProduct,
+                  onTap: !_editable ? null : _pickProduct,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
                     decoration: adminInputDecoration('Tap to choose a product'),
@@ -597,7 +690,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
               AdminFieldLabel(
                 label: 'Vendor',
                 child: InkWell(
-                  onTap: !_canWrite ? null : _pickVendor,
+                  onTap: !_editable ? null : _pickVendor,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
                     decoration: adminInputDecoration('Tap to choose a vendor'),
@@ -611,6 +704,28 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
                   ),
                 ),
               ),
+            if (_linkType != AdminBannerLinkType.vendor) ...[
+              const SizedBox(height: AdminSpace.md),
+              AdminFieldLabel(
+                label: 'Areas (leave empty to show everywhere)',
+                child: InkWell(
+                  onTap: !_editable ? null : _pickAreas,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InputDecorator(
+                    decoration: adminInputDecoration('Tap to choose areas'),
+                    child: Text(
+                      _selectedAreas.isEmpty
+                          ? 'All areas'
+                          : _selectedAreas.map((a) => a.name).join(', '),
+                      style: TextStyle(
+                        color: _selectedAreas.isNotEmpty ? Colors.black87 : kEyebrow,
+                        fontWeight: _selectedAreas.isNotEmpty ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AdminSpace.md),
             AdminFieldLabel(
               label: 'Active',
@@ -619,7 +734,7 @@ class _AdminAddEditRoadblockScreenState extends State<AdminAddEditRoadblockScree
                 value: _isActive,
                 activeThumbColor: kAdminPrimary,
                 title: Text(_isActive ? 'Shown on app open' : 'Hidden', style: AdminText.body),
-                onChanged: !_canWrite ? null : (v) => setState(() => _isActive = v),
+                onChanged: !_editable ? null : (v) => setState(() => _isActive = v),
               ),
             ),
             const SizedBox(height: AdminSpace.xl),

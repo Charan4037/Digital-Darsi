@@ -4,16 +4,19 @@ import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kCardBorder, kInk, kEyebrow, kMuted;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 import 'admin_banners_screen.dart';
 import 'admin_roadblock_screen.dart';
 import 'admin_app_update_screen.dart';
+import 'admin_areas_screen.dart';
 import 'admin_service_areas_screen.dart';
 import 'admin_extra_charges_screen.dart';
 import 'admin_delivery_types_screen.dart';
 import 'admin_payment_settings_screen.dart';
 import 'admin_preorder_screen.dart';
 import 'admin_min_order_screen.dart';
+import 'admin_area_selection_settings_screen.dart';
 import 'admin_categories_screen.dart';
 import 'admin_customers_screen.dart';
 import 'admin_order_detail_screen.dart';
@@ -29,10 +32,16 @@ class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key, this.onSwitchTab});
 
   @override
-  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+  State<AdminDashboardScreen> createState() => AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+// Public (not the usual leading-underscore State class) so AdminMainScreen
+// can hold a GlobalKey<AdminDashboardScreenState> and call reload() on it
+// directly — this tab lives in an IndexedStack (see AdminMainScreen) and is
+// never disposed/re-initState'd on tab switch, so nothing else would ever
+// tell it to refresh its stats after a mutation made on another tab (e.g.
+// adding or toggling a vendor) — see AdminStatsRefreshSignal.
+class AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final _api = AdminApiService();
   AdminDashboardData? _data;
   bool _loading = true;
@@ -57,6 +66,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _load();
   }
 
+  /// Public entry point for AdminMainScreen to call via GlobalKey when the
+  /// admin switches to this tab and AdminStatsRefreshSignal says something
+  /// changed elsewhere.
+  Future<void> reload() => _load();
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -64,7 +78,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       _accessDenied = false;
     });
     try {
-      final data = await _api.getDashboard();
+      final data = await _api.getDashboard(areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _data = data;
@@ -353,6 +367,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.view_carousel_rounded, label: 'Banners', color: const Color(0xFFC1502E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminBannersScreen()))),
       if (_canRead('roadblocks'))
         _ActionData(icon: Icons.filter_frames_rounded, label: 'Roadblock Popup', color: const Color(0xFF7C3AED), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRoadblockScreen()))),
+      if (_canRead('areas'))
+        _ActionData(icon: Icons.map_rounded, label: 'Areas', color: const Color(0xFF2E7DC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminAreasScreen()))),
       if (_canRead('service_areas'))
         _ActionData(icon: Icons.location_on_rounded, label: 'Service Areas', color: const Color(0xFF2E7DC1), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminServiceAreasScreen()))),
       if (_canRead('app_update'))
@@ -367,6 +383,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _ActionData(icon: Icons.event_available_rounded, label: 'Preorder', color: const Color(0xFF7A4FC9), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminPreorderScreen()))),
       if (_canRead('min_order'))
         _ActionData(icon: Icons.shopping_cart_checkout_rounded, label: 'Minimum Order', color: const Color(0xFF2E8E8E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminMinOrderScreen()))),
+      if (_canRead('area_selection_settings'))
+        _ActionData(icon: Icons.map_rounded, label: 'Area Selection Screen', color: const Color(0xFF2E7D8E), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminAreaSelectionSettingsScreen()))),
       if (_canRead('roles_admins'))
         _ActionData(icon: Icons.admin_panel_settings_rounded, label: 'Roles & Access', color: const Color(0xFF6B3550), onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AdminRolesScreen()))),
     ];

@@ -4,9 +4,12 @@ import 'package:flutter/services.dart';
 import '../../../data/api/admin_api_service.dart';
 import '../../../data/home_refresh_signal.dart';
 import '../../home/screens/home_screen.dart'
-    show kPageBg, kInk, kCardBorder, kEyebrow;
+    show kPageBg, kInk, kCardBorder, kEyebrow, kMuted;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
+import '../services/admin_stats_refresh_signal.dart';
 import '../widgets/admin_ui.dart';
+import '../widgets/area_picker.dart' show showMultiAreaPicker;
 import 'admin_categories_screen.dart'
     show showCategoryPicker, showMultiCategoryPicker, CategoryPickResult;
 import 'admin_vendor_detail_screen.dart';
@@ -421,18 +424,21 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
 
   static const _filterValues = {'Active': 'active', 'Inactive': 'inactive'};
 
+  // Newest-first by default — "what just got added" is the common admin
+  // workflow; alphabetical is opt-in via the sort menu.
+  String _sort = 'newest';
+  static const _sortLabels = {
+    'newest': 'Newest first',
+    'oldest': 'Oldest first',
+    'name_asc': 'Name A–Z',
+    'name_desc': 'Name Z–A',
+  };
+
   @override
   void initState() {
     super.initState();
     _load();
-    // Dashboard stats give the "X/Y Active" badge without a second endpoint
-    // dedicated to it — best-effort, ignore failure.
-    _api
-        .getDashboard()
-        .then((d) {
-          if (mounted) setState(() => _stats = d.stats);
-        })
-        .catchError((_) {});
+    _loadStats();
     _api
         .getMyPermissions()
         .then((v) {
@@ -464,6 +470,8 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
         page: page,
         search: _search.isEmpty ? null : _search,
         status: _filterValues[_filter],
+        areaIds: AdminAreaScope.selectedAreaIds,
+        sort: _sort,
       );
       if (!mounted) return;
       setState(() {
@@ -483,10 +491,35 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
     }
   }
 
+  /// Dashboard stats give the "X/Y Active" badge without a second endpoint
+  /// dedicated to it — best-effort, ignore failure. Re-called (not just
+  /// fetched once in initState) after anything that changes the vendor
+  /// count or active-status (add, edit, toggle) so the badge never goes
+  /// stale until the admin happens to leave and re-enter this screen.
+  Future<void> _loadStats() async {
+    try {
+      final d = await _api.getDashboard(areaIds: AdminAreaScope.selectedAreaIds);
+      if (mounted) setState(() => _stats = d.stats);
+    } catch (_) {}
+  }
+
   void _onSearchChanged(String v) {
     _search = v;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), _load);
+  }
+
+  Future<void> _pickSort() async {
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _SortPickerSheet(options: _sortLabels, selected: _sort),
+    );
+    if (result != null && result != _sort) {
+      setState(() => _sort = result);
+      _load();
+    }
   }
 
   Future<void> _toggleActive(AdminVendor vendor) async {
@@ -498,6 +531,8 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
       _showSnack(
         next ? '${vendor.name} activated' : '${vendor.name} deactivated',
       );
+      _loadStats();
+      AdminStatsRefreshSignal.markDirty();
     } catch (e) {
       if (!mounted) return;
       _showSnack(e.toString().replaceFirst('Exception: ', ''), error: true);
@@ -527,6 +562,12 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
       vendor == null ? '"${result.name}" added' : '"${result.name}" updated',
     );
     _load();
+    _loadStats();
+    // The Dashboard tab's own vendor count is a separate fetch that already
+    // happened before this vendor existed — it won't notice on its own
+    // since it lives in an IndexedStack and is never re-initState'd on tab
+    // switch. See AdminStatsRefreshSignal.
+    AdminStatsRefreshSignal.markDirty();
   }
 
   @override
@@ -568,16 +609,34 @@ class _AdminVendorsScreenState extends State<AdminVendorsScreen> {
                   onChanged: _onSearchChanged,
                 ),
                 const SizedBox(height: AdminSpace.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: AdminFilterChips(
-                    options: const ['All', 'Active', 'Inactive'],
-                    selected: _filter,
-                    onSelect: (f) {
-                      setState(() => _filter = f);
-                      _load();
-                    },
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: AdminFilterChips(
+                          options: const ['All', 'Active', 'Inactive'],
+                          selected: _filter,
+                          onSelect: (f) {
+                            setState(() => _filter = f);
+                            _load();
+                          },
+                        ),
+                      ),
+                    ),
+                    Material(
+                      color: kAdminPrimarySoft,
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _pickSort,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          child: Icon(Icons.sort_rounded, size: 18, color: kAdminPrimary),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -688,6 +747,18 @@ class _VendorCard extends StatelessWidget {
     return '₹${v.toStringAsFixed(0)}';
   }
 
+  // Same manual dd/MM/yyyy + hh:mm AM/PM style as
+  // AdminOrderDetailScreen._fmtDate, kept consistent across the admin module.
+  String _fmtJoined(DateTime d) {
+    final day = d.day.toString().padLeft(2, '0');
+    final month = d.month.toString().padLeft(2, '0');
+    final period = d.hour >= 12 ? 'PM' : 'AM';
+    final hour12 = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
+    final hh = hour12.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    return '$day/$month/${d.year} at $hh:$mm $period';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AdminCard(
@@ -712,31 +783,10 @@ class _VendorCard extends StatelessWidget {
                       child: Text(
                         vendor.name,
                         style: AdminText.title,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (vendor.sortOrder != 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: kAdminPrimary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          'Priority ${vendor.sortOrder}',
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: kAdminPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
                     const SizedBox(width: 6),
                     Transform.scale(
                       scale: 0.78,
@@ -748,17 +798,36 @@ class _VendorCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '${vendor.city} · ★ ${vendor.rating}',
-                  style: AdminText.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                if (vendor.sortOrder != 0) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: kAdminPrimary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Priority ${vendor.sortOrder}',
+                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary),
+                    ),
+                  ),
+                ],
+                if (vendor.city.isNotEmpty || vendor.rating > 0) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      if (vendor.city.isNotEmpty) vendor.city,
+                      if (vendor.rating > 0) '★ ${vendor.rating.toStringAsFixed(1)}',
+                    ].join(' · '),
+                    style: AdminText.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(
                   '${vendor.products} products · ${vendor.orders} orders · ${_fmt(vendor.revenue)}',
-                  style: AdminText.caption,
+                  style: AdminText.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -766,11 +835,36 @@ class _VendorCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     vendor.phone,
-                    style: AdminText.caption,
+                    style: AdminText.subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.event_rounded, size: 12, color: kMuted),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Joined ${_fmtJoined(vendor.joinedAt)}',
+                        style: AdminText.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                vendor.areas.isEmpty
+                    ? const StatusPill(label: 'Not visible in any area yet', color: kDanger, dense: true)
+                    : Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final area in vendor.areas) _AreaChip(area.name),
+                        ],
+                      ),
               ],
             ),
           ),
@@ -785,6 +879,98 @@ class _VendorCard extends StatelessWidget {
               ],
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Small pill for one area a vendor serves — a location pin + name, so a
+/// vendor's coverage reads at a glance instead of blending into a plain
+/// caption line. Wrapped alongside its siblings in [_VendorCard] so several
+/// areas stay scannable rather than truncating into one comma-joined string.
+class _AreaChip extends StatelessWidget {
+  final String name;
+  const _AreaChip(this.name);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kAdminPrimarySoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.location_on_rounded, size: 11, color: kAdminPrimary),
+          const SizedBox(width: 3),
+          Text(name, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: kAdminPrimary)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sort-option picker — same bottom-sheet shape as [showAreaPicker]'s
+/// single-select mode (drag handle, title + close row, divider, radio
+/// `ListTile`s) rather than a default-Material `PopupMenuButton`, so it
+/// looks like it belongs to this app instead of stock Flutter chrome.
+class _SortPickerSheet extends StatelessWidget {
+  final Map<String, String> options;
+  final String selected;
+  const _SortPickerSheet({required this.options, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: kCardBorder, borderRadius: BorderRadius.circular(4)),
+            ),
+            const SizedBox(height: 12),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Sort by', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: kInk)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final e in options.entries)
+                    ListTile(
+                      leading: Icon(
+                        e.key == selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                        color: e.key == selected ? kAdminPrimary : kEyebrow,
+                      ),
+                      title: Text(e.value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kInk)),
+                      onTap: () => Navigator.pop(context, e.key),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -815,6 +1001,9 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
   late TextEditingController _sortOrderCtrl;
   late TabController _localeTabController;
   late bool _active;
+  late List<int> _selectedAreaIds;
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
   bool _saving = false;
   String? _saveError;
 
@@ -838,6 +1027,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
     _localeTabController = TabController(length: 2, vsync: this)
       ..addListener(() => setState(() {}));
     _active = v?.active ?? true;
+    _selectedAreaIds = v?.areas.map((a) => a.id).toList() ?? [];
     _api
         .getMyPermissions()
         .then((p) {
@@ -845,6 +1035,39 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
             setState(() => _canWrite = p['vendors']?.canWrite ?? false);
         })
         .catchError((_) {});
+    _api.getAreaOptions().then((areas) {
+      if (mounted) setState(() {
+        // Merge in this vendor's own current areas (with their real names,
+        // straight from the vendor record) alongside whatever the picker's
+        // scoped option list returned. Without this, editing a vendor while
+        // the admin dashboard's area filter is narrowed to a subset (e.g.
+        // "Podili" only) makes getAreaOptions() silently drop any area the
+        // vendor already has outside that filter (e.g. "Darsi") — the chip
+        // for it then has nothing to match against and falls back to the
+        // generic "Area #<id>" placeholder instead of the real name, even
+        // though the vendor genuinely still belongs to that area.
+        final merged = {for (final a in areas) a.id: a};
+        for (final a in v?.areas ?? const <AdminAreaOption>[]) {
+          merged.putIfAbsent(a.id, () => a);
+        }
+        _areas = merged.values.toList();
+        _loadingAreas = false;
+        // New vendor, no area chosen yet: default to Darsi instead of
+        // leaving it "not visible in any area" until an admin remembers to
+        // pick one — matches the same default new-arrivals backfill applies
+        // to pre-existing vendors on the backend.
+        if (v == null && _selectedAreaIds.isEmpty) {
+          for (final area in areas) {
+            if (area.name.trim().toLowerCase() == 'darsi') {
+              _selectedAreaIds = [area.id];
+              break;
+            }
+          }
+        }
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
+    });
   }
 
   @override
@@ -884,6 +1107,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
           address: address.isEmpty ? null : address,
           active: _active,
           sortOrder: sortOrder,
+          areaIds: _selectedAreaIds,
         );
       } else {
         result = await _api.updateVendor(
@@ -894,6 +1118,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
           address: address,
           active: _active,
           sortOrder: sortOrder,
+          areaIds: _selectedAreaIds,
         );
       }
       if (!mounted) return;
@@ -1089,6 +1314,80 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
             ),
             const SizedBox(height: 14),
             AdminFieldLabel(
+              label: 'Areas',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: (!_canWrite || _loadingAreas) ? null : () async {
+                  final result = await showMultiAreaPicker(
+                    context,
+                    areas: _areas,
+                    title: 'Select Areas This Vendor Serves',
+                    initialSelectedIds: _selectedAreaIds,
+                  );
+                  if (result == null) return;
+                  setState(() => _selectedAreaIds = result.map((a) => a.id).toList());
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kCardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _selectedAreaIds.isEmpty ? Icons.map_outlined : Icons.map_rounded,
+                        size: 18,
+                        color: _selectedAreaIds.isEmpty ? kEyebrow : kAdminPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _loadingAreas
+                            ? const Text('Loading areas…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
+                            : Text(
+                                _selectedAreaIds.isEmpty
+                                    ? 'Not visible in any area yet'
+                                    : '${_selectedAreaIds.length} area${_selectedAreaIds.length == 1 ? '' : 's'} selected',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: _selectedAreaIds.isEmpty ? FontWeight.w500 : FontWeight.w700,
+                                  color: _selectedAreaIds.isEmpty ? kEyebrow : kInk,
+                                ),
+                              ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 20, color: kEyebrow),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_selectedAreaIds.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _selectedAreaIds.map((id) {
+                  final match = _areas.where((a) => a.id == id);
+                  final name = match.isEmpty ? 'Area #$id' : match.first.name;
+                  return Chip(
+                    label: Text(name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    backgroundColor: kAdminPrimarySoft,
+                    deleteIcon: _canWrite ? const Icon(Icons.close_rounded, size: 16) : null,
+                    onDeleted: !_canWrite ? null : () => setState(() => _selectedAreaIds.remove(id)),
+                  );
+                }).toList(),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'This vendor\'s products won\'t show to any customer until at least one area is selected.',
+                  style: AdminText.caption,
+                ),
+              ),
+            const SizedBox(height: 14),
+            AdminFieldLabel(
               label: 'Products visibility priority',
               child: TextFormField(
                 controller: _sortOrderCtrl,
@@ -1142,7 +1441,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Set a different priority per category',
+                          'Set priority or areas per category',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -1161,7 +1460,7 @@ class _AdminAddEditVendorScreenState extends State<AdminAddEditVendorScreen>
               ),
               const SizedBox(height: 4),
               Text(
-                'Override the priority above for specific categories — e.g. rank first in "Vegetables" while a different vendor ranks first in "Dairy".',
+                'Override the priority above, or restrict this vendor to specific areas, for individual categories — e.g. rank first in "Vegetables" while a different vendor ranks first in "Dairy", or keep "Groceries" Darsi-only.',
                 style: AdminText.caption,
               ),
             ],
@@ -1404,7 +1703,7 @@ class _AdminVendorCategoryPrioritiesScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kPageBg,
-      appBar: adminAppBar('${widget.vendorName} — Category Priority'),
+      appBar: adminAppBar('${widget.vendorName} — Category Priority & Areas'),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: kAdminPrimary))
           : _error != null
@@ -1848,6 +2147,18 @@ class _AdminAddEditVendorCategoryPriorityScreenState
   bool _loadingCategories = true;
   bool _saving = false;
   String? _saveError;
+  // Area narrowing (separate from priority/rank above) — see
+  // Models/Catalog/VendorCategoryArea.cs on the backend. Empty = no
+  // override, this category follows the vendor's own areas.
+  List<int> _selectedAreaIds = [];
+  List<AdminAreaOption> _areas = [];
+  bool _loadingAreas = true;
+  // Guards against a race on Save: in edit mode, the existing area override
+  // loads asynchronously in initState — until it lands, _selectedAreaIds is
+  // still its empty initial value, and saving early would wrongly CLEAR a
+  // real override the admin never touched. True immediately for a new/bulk
+  // override, since there's nothing pre-existing there to lose.
+  late bool _categoryAreasReady;
 
   @override
   void initState() {
@@ -1874,6 +2185,36 @@ class _AdminAddEditVendorCategoryPriorityScreenState
         .catchError((_) {
           if (mounted) setState(() => _loadingCategories = false);
         });
+    // Scoped to this vendor's own serviceable areas, not every area
+    // system-wide — a category area override can only ever narrow BELOW
+    // the vendor's own areas, never outside them (same reasoning as the
+    // product form's own "Restrict to Areas" picker).
+    _api.getVendorDetail(widget.vendorId).then((detail) {
+      if (mounted) setState(() {
+        _areas = detail.areas;
+        _loadingAreas = false;
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _loadingAreas = false);
+    });
+    // Edit mode: prefill this category's existing area override, if any.
+    _categoryAreasReady = !(_isEdit && _categoryId != null);
+    if (_isEdit && _categoryId != null) {
+      _api.getVendorCategoryAreas(widget.vendorId).then((byCategory) {
+        if (mounted) {
+          setState(() {
+            _selectedAreaIds = (byCategory[_categoryId] ?? const [])
+                .map((a) => a.id)
+                .toList();
+            _categoryAreasReady = true;
+          });
+        }
+      }).catchError((_) {
+        // Failed to load the existing override — leave _categoryAreasReady
+        // false so Save skips touching areas rather than risk clearing one
+        // it never actually saw.
+      });
+    }
   }
 
   @override
@@ -1910,6 +2251,9 @@ class _AdminAddEditVendorCategoryPriorityScreenState
           sortOrder: sortOrder,
           active: _active,
         );
+        if (_categoryAreasReady) {
+          await _api.setVendorCategoryAreas(widget.vendorId, _categoryId!, _selectedAreaIds);
+        }
         if (!mounted) return;
         Navigator.pop(context, (created: [saved], skipped: <(int, String)>[]));
       } else {
@@ -1919,6 +2263,11 @@ class _AdminAddEditVendorCategoryPriorityScreenState
           sortOrder: sortOrder,
           active: _active,
         );
+        // Same area restriction applies to every category just created in
+        // this batch — mirrors how sortOrder/active are shared across them.
+        for (final row in result.created) {
+          await _api.setVendorCategoryAreas(widget.vendorId, row.categoryId, _selectedAreaIds);
+        }
         if (!mounted) return;
         Navigator.pop(context, result);
       }
@@ -2141,6 +2490,56 @@ class _AdminAddEditVendorCategoryPriorityScreenState
                     if (n == null || n < 1) return 'Enter a positive number';
                     return null;
                   },
+                ),
+              ),
+              const SizedBox(height: AdminSpace.md),
+              AdminFieldLabel(
+                label: 'Restrict to Areas (optional)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: (!widget.canWrite || _loadingAreas) ? null : () async {
+                    final result = await showMultiAreaPicker(
+                      context,
+                      areas: _areas,
+                      title: 'Restrict This Category to Areas',
+                      initialSelectedIds: _selectedAreaIds,
+                    );
+                    if (result == null) return;
+                    setState(() => _selectedAreaIds = result.map((a) => a.id).toList());
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: kCardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _selectedAreaIds.isEmpty ? Icons.map_outlined : Icons.map_rounded,
+                          size: 18,
+                          color: _selectedAreaIds.isEmpty ? kEyebrow : kAdminPrimary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _loadingAreas
+                              ? const Text('Loading areas…', style: TextStyle(fontSize: 13.5, color: kEyebrow))
+                              : Text(
+                                  _selectedAreaIds.isEmpty
+                                      ? "No override — follows the vendor's own areas"
+                                      : '${_selectedAreaIds.length} area${_selectedAreaIds.length == 1 ? '' : 's'} only',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: _selectedAreaIds.isEmpty ? FontWeight.w500 : FontWeight.w700,
+                                    color: _selectedAreaIds.isEmpty ? kEyebrow : kInk,
+                                  ),
+                                ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, size: 20, color: kEyebrow),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: AdminSpace.md),

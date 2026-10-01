@@ -3,6 +3,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../../utils/core/currency_formatter.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk, kCardBorder;
 import '../models/admin_models.dart';
+import '../services/admin_area_scope.dart';
 import '../widgets/admin_ui.dart';
 
 /// Lets an admin review customer refund requests (submitted from the app's
@@ -66,7 +67,7 @@ class _AdminRefundsScreenState extends State<AdminRefundsScreen> {
     });
     try {
       final page = append ? _meta.currentPage + 1 : 1;
-      final result = await _api.getRefunds(state: _stateParam, page: page);
+      final result = await _api.getRefunds(state: _stateParam, page: page, areaIds: AdminAreaScope.selectedAreaIds);
       if (!mounted) return;
       setState(() {
         _refunds = append ? [..._refunds, ...result.items] : result.items;
@@ -374,6 +375,27 @@ class _RefundCard extends StatelessWidget {
             style: AdminText.subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                r.areaName != null ? Icons.location_on_rounded : Icons.location_off_rounded,
+                size: 12,
+                color: r.areaName != null ? kAdminPrimary : kEyebrow,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                // No area = the ordering customer never completed area
+                // selection at all.
+                r.areaName ?? 'No area set',
+                style: AdminText.caption.copyWith(
+                  color: r.areaName != null ? kAdminPrimary : kEyebrow,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           const Divider(height: 1, color: kCardBorder),

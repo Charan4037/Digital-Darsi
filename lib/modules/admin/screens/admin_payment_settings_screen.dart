@@ -3,6 +3,7 @@ import '../../../data/api/admin_api_service.dart';
 import '../../home/screens/home_screen.dart' show kPageBg, kEyebrow, kInk;
 import '../models/admin_models.dart' show kAdminPrimary;
 import '../widgets/admin_ui.dart';
+import 'admin_payment_method_rules_screen.dart';
 
 /// Lets an admin control which payment methods are offered at checkout (Cash
 /// on Delivery / online via Razorpay) and the Razorpay credentials used to
@@ -157,6 +158,8 @@ class _AdminPaymentSettingsScreenState extends State<AdminPaymentSettingsScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _buildMethodsCard(),
+                            const SizedBox(height: AdminSpace.md),
+                            _buildPerAreaRulesLink(),
                             const SizedBox(height: AdminSpace.lg),
                             _buildKeysCard(),
                           ],
@@ -192,8 +195,10 @@ class _AdminPaymentSettingsScreenState extends State<AdminPaymentSettingsScreen>
           ),
           const SizedBox(height: 10),
           Text(
-            'Choose which payment options customers see at checkout. Online payment '
-            'needs working Razorpay keys saved below before it can be turned on.',
+            'Quick toggle for the default (Darsi) area. Online payment needs '
+            'working Razorpay keys saved below before it can be turned on. To '
+            'set different methods for other areas, use "Manage per-area '
+            'rules" below.',
             style: AdminText.body.copyWith(color: kEyebrow),
           ),
           const SizedBox(height: 12),
@@ -239,6 +244,47 @@ class _AdminPaymentSettingsScreenState extends State<AdminPaymentSettingsScreen>
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildPerAreaRulesLink() {
+    return AdminCard(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute(builder: (_) => const AdminPaymentMethodRulesScreen()),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: kAdminPrimary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.map_outlined, color: kAdminPrimary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Manage per-area rules', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: kInk)),
+                    SizedBox(height: 2),
+                    Text('Set COD / online availability separately for each area', style: TextStyle(fontSize: 12, color: kEyebrow)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: kEyebrow),
+            ],
+          ),
+        ),
       ),
     );
   }
