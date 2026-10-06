@@ -1794,31 +1794,48 @@ class ApiService {
   ///
   /// Returns null if the endpoint isn't deployed so the caller can decide
   /// whether to trust the SDK's success callback alone (dev-only mode).
+  /// Returns true/false only when the server actually answered with a verdict.
+  /// Returns null when the outcome is unknown (transport failure, timeout, or
+  /// a non-2xx response after retries) — callers must NOT treat that as a
+  /// failed payment, because PlaceOrderAsync re-verifies the signature
+  /// server-side anyway. Each attempt uses its own HTTP client: a pooled
+  /// keep-alive socket that went stale while the Razorpay sheet was open is
+  /// exactly what makes a POST fail with "Connection closed before full header".
   Future<bool?> verifyRazorpayPayment(RazorpayPaymentDetails details) async {
-    try {
-      final response = await _post(
-        '$baseUrl/api/shop/payment/razorpay/verify',
-        headers: await _cartHeaders(),
-        body: details.toJson(),
-      );
-      if (response.statusCode == 404 || response.statusCode == 405) {
-        debugPrint('[API] Razorpay verify endpoint not found — falling back.');
-        return null;
+    const url = '/api/shop/payment/razorpay/verify';
+    final encoded = jsonEncode(details.toJson());
+    final base = await _cartHeaders();
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        final response = await auth.authenticatedRequest((authHeaders) async {
+          final client = http.Client();
+          try {
+            return await client
+                .post(Uri.parse('$baseUrl$url'),
+                    headers: {...base, ...authHeaders}, body: encoded)
+                .timeout(_requestTimeout);
+          } finally {
+            client.close();
+          }
+        });
+        if (response.statusCode == 404 || response.statusCode == 405) {
+          debugPrint('[API] Razorpay verify endpoint not found — falling back.');
+          return null;
+        }
+        if (response.statusCode >= 200 && response.statusCode < 300 && response.body.isNotEmpty) {
+          final json = jsonDecode(response.body) as Map<String, dynamic>;
+          final data = json['data'] is Map<String, dynamic>
+              ? json['data'] as Map<String, dynamic>
+              : json;
+          return (data['verified'] ?? data['success']) as bool? ?? false;
+        }
+        debugPrint('[API] verifyRazorpayPayment attempt $attempt got HTTP ${response.statusCode}');
+      } catch (e) {
+        debugPrint('[API] verifyRazorpayPayment attempt $attempt error: $e');
       }
-      if (response.statusCode >= 200 &&
-          response.statusCode < 300 &&
-          response.body.isNotEmpty) {
-        final json = jsonDecode(response.body) as Map<String, dynamic>;
-        final data = json['data'] is Map<String, dynamic>
-            ? json['data'] as Map<String, dynamic>
-            : json;
-        return (data['verified'] ?? data['success']) as bool? ?? false;
-      }
-      return false;
-    } catch (e) {
-      debugPrint('[API] verifyRazorpayPayment error: $e');
-      return false;
+      if (attempt < 3) await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
     }
+    return null;
   }
 
   /// Places the regular-items order — phase 2 (or the only phase, for a

@@ -51,6 +51,14 @@ class CartCleared extends CartEvent {
   const CartCleared();
 }
 
+/// Dispatched once an order has been placed and nothing is left in the cart.
+/// The server deactivates that cart, so this bloc must drop its own cached
+/// cart token and in-memory cart — the checkout's API client clearing its
+/// token doesn't reach this bloc's separate client.
+class CartOrderPlaced extends CartEvent {
+  const CartOrderPlaced();
+}
+
 /// Saves the customer's chosen preorder delivery date + time slot for one
 /// distinct preorder group (rule) — see ApiService.savePreorderSelection /
 /// CheckoutService.SavePreorderSelectionAsync on the API side. A cart can

@@ -35,6 +35,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     on<CartItemRemoved>(
         (event, emit) => _serialized(() => _onRemoved(event, emit)));
     on<CartCleared>((event, emit) => _serialized(() => _onCleared(event, emit)));
+    on<CartOrderPlaced>((event, emit) => _serialized(() => _onOrderPlaced(event, emit)));
     on<CartPreorderSlotSelected>(
         (event, emit) => _serialized(() => _onPreorderSlotSelected(event, emit)));
   }
@@ -206,6 +207,11 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       // Revert on failure.
       emit(state.copyWith(cart: current, errorMessage: _cleanError(e)));
     }
+  }
+
+  Future<void> _onOrderPlaced(CartOrderPlaced event, Emitter<CartState> emit) async {
+    await _api.clearCartToken();
+    emit(const CartState(status: CartStatus.success));
   }
 
   Future<void> _onCleared(CartCleared event, Emitter<CartState> emit) async {

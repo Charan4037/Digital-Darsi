@@ -204,10 +204,14 @@ class _CheckoutView extends StatelessWidget {
                   refreshedCart = await ApiService().getCart();
                 } catch (_) {}
                 if (!context.mounted) return;
-                context.read<CartBloc>().add(const CartLoadRequested());
 
                 final hasRemainingItems =
                     refreshedCart != null && refreshedCart.items.isNotEmpty;
+                if (hasRemainingItems) {
+                  context.read<CartBloc>().add(const CartLoadRequested());
+                } else {
+                  context.read<CartBloc>().add(const CartOrderPlaced());
+                }
                 if (!hasRemainingItems) {
                   Navigator.of(context).pushReplacement(
                     MaterialPageRoute(
@@ -1286,13 +1290,19 @@ class _ReviewStepState extends State<_ReviewStep> {
         signature: result.signature,
       );
 
-      // Step 4 — signature verification. This is a fast-fail UX check only —
-      // CheckoutPlaceOrderRequested below re-verifies the same signature
-      // server-side regardless, so a missing/failed check here must block,
-      // never silently proceed.
+      // The payment sheet can sit open for a long time, and the sockets pooled
+      // before it may be dead by now. Drop them so verify and place-order open
+      // fresh connections instead of failing on a stale one.
+      _api.resetHttpClients();
+
+      // Step 4 — fast-fail signature check. Only an explicit `false` from the
+      // server blocks here. A null (network drop / timeout after retries) means
+      // we don't know yet — the customer has already paid, so we still place
+      // the order; PlaceOrderAsync re-verifies the same signature server-side
+      // and rejects anything invalid, so this never creates an unpaid order.
       final verified = await _api.verifyRazorpayPayment(details);
       if (!mounted) return;
-      if (verified != true) {
+      if (verified == false) {
         _showError(
           'Payment verification failed. Please contact support if you were charged.',
         );
